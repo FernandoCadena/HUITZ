@@ -1,0 +1,229 @@
+// Package engine is HUITZ's autonomous core: it drives a task from a goal to a
+// result through a closed loop. An LLM agent plans intents (nodes in the
+// exploration graph), executes them by calling tools, and writes results back
+// as assets and findings. Every tool call is vetted by the guard (allow / deny
+// / needs-approval) and the scope policy before the sandbox runs it, counts
+// against the task budget, and appends to the audit trail. When a call needs a
+// human, the task blocks and the loop stops; it resumes once the operator
+// decides.
+//
+// The durable memory of a task is its graphs — assets, intents, commands and
+// findings — not a chat transcript. Each Run rebuilds the agent's context from
+// that stored state, which keeps resumption simple and the audit trail whole.
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/fernandocadena/huitz/internal/config"
+	"github.com/fernandocadena/huitz/internal/domain"
+	"github.com/fernandocadena/huitz/internal/guard"
+	"github.com/fernandocadena/huitz/internal/llm"
+	"github.com/fernandocadena/huitz/internal/sandbox"
+	"github.com/fernandocadena/huitz/internal/scope"
+	"github.com/fernandocadena/huitz/internal/skills"
+	"github.com/fernandocadena/huitz/internal/store"
+)
+
+// ProviderFactory builds an LLM provider for a task's profile.
+type ProviderFactory func(profile string) (llm.Provider, error)
+
+// RunnerFactory builds a sandbox runner bound to a scope policy.
+type RunnerFactory func(policy *scope.Policy) sandbox.Runner
+
+// Engine orchestrates tasks.
+type Engine struct {
+	Store    *store.Store
+	Cfg      config.Config
+	Skills   *skills.Registry
+	Guard    guard.Rules
+	Provider ProviderFactory
+	Runner   RunnerFactory
+	// EnabledSkills optionally restricts which skill IDs are offered to a task
+	// (empty = offer none by default; the operator opts in per task via the
+	// task's metadata in a later phase).
+}
+
+// New builds an Engine with default wiring from config.
+func New(st *store.Store, cfg config.Config, reg *skills.Registry) *Engine {
+	g := guard.NewDefaultRules()
+	return &Engine{
+		Store:  st,
+		Cfg:    cfg,
+		Skills: reg,
+		Guard:  g,
+		Provider: func(profile string) (llm.Provider, error) {
+			return llm.New(cfg.LLM)
+		},
+		Runner: func(policy *scope.Policy) sandbox.Runner {
+			return &sandbox.LocalRunner{AllowExec: cfg.AllowToolExec, Policy: policy}
+		},
+	}
+}
+
+// ErrNoScope is returned when a task's company has no scope rules. The engine
+// refuses to act against an unbounded target.
+var ErrNoScope = errors.New("engine: company has no scope rules; refusing to run")
+
+// Run advances a task until it completes, blocks on approval, or exhausts its
+// budget. It is safe to call again to resume a blocked/running task.
+func (e *Engine) Run(ctx context.Context, taskID string, enabledSkills []string) error {
+	task, err := e.Store.GetTask(ctx, taskID)
+	if err != nil {
+		return fmt.Errorf("load task: %w", err)
+	}
+	if task.State == domain.TaskDone || task.State == domain.TaskCanceled {
+		return nil
+	}
+	// Fall back to the task's persisted skills when the caller passes none, so
+	// a resume keeps the same enabled skills.
+	if enabledSkills == nil {
+		enabledSkills = task.Skills
+	}
+
+	rules, err := e.Store.ListScopeRules(ctx, task.CompanyID)
+	if err != nil {
+		return err
+	}
+	policy, err := scope.Compile(rules, nil)
+	if err != nil {
+		return fmt.Errorf("compile scope: %w", err)
+	}
+	if policy.Empty() {
+		_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskFailed, ErrNoScope.Error())
+		e.audit(ctx, task, "task.refused", "no scope rules defined", nil)
+		return ErrNoScope
+	}
+
+	provider, err := e.Provider(task.LLMProfile)
+	if err != nil {
+		_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskFailed, "llm: "+err.Error())
+		return err
+	}
+	runner := e.Runner(policy)
+
+	_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskRunning, "")
+	e.audit(ctx, task, "task.running", "engine loop started", map[string]string{"provider": provider.Name(), "model": provider.Model()})
+
+	a := &agent{
+		eng:      e,
+		task:     task,
+		policy:   policy,
+		provider: provider,
+		runner:   runner,
+		started:  time.Now(),
+		enabled:  enabledSkills,
+	}
+	return a.loop(ctx)
+}
+
+// agent holds the per-run state of the loop.
+type agent struct {
+	eng      *Engine
+	task     domain.Task
+	policy   *scope.Policy
+	provider llm.Provider
+	runner   sandbox.Runner
+	started  time.Time
+	enabled  []string
+
+	messages []llm.Message
+}
+
+func (a *agent) loop(ctx context.Context) error {
+	e := a.eng
+	system := a.systemPrompt(ctx)
+	a.messages = []llm.Message{{Role: llm.RoleUser, Content: a.kickoff(ctx)}}
+
+	for {
+		// Budget gate before each turn.
+		spent := a.task.Spent
+		if st := guard.CheckBudget(a.task.Budget, spent, time.Since(a.started)); !st.OK {
+			e.audit(ctx, a.task, "task.budget", st.Reason, nil)
+			return e.finish(ctx, a.task, domain.TaskDone, "stopped: "+st.Reason)
+		}
+
+		resp, err := a.provider.Chat(ctx, llm.Request{
+			System:    system,
+			Messages:  a.messages,
+			Tools:     agentTools(),
+			MaxTokens: a.eng.Cfg.LLM.MaxTokens,
+		})
+		if err != nil {
+			e.audit(ctx, a.task, "llm.error", err.Error(), nil)
+			return e.finish(ctx, a.task, domain.TaskFailed, "llm error: "+err.Error())
+		}
+		// Account for the turn.
+		a.task.Spent.Turns++
+		a.task.Spent.Tokens += resp.Usage.Total()
+		_ = e.Store.UpdateTaskSpent(ctx, a.task.ID, a.task.Spent)
+
+		// Record the assistant message (text + any tool calls) for context.
+		a.messages = append(a.messages, llm.Message{Role: llm.RoleAssistant, Content: resp.Text, ToolCalls: resp.ToolCalls})
+
+		if len(resp.ToolCalls) == 0 {
+			// The model produced only prose; nudge it once, else finish.
+			if strings.TrimSpace(resp.Text) == "" {
+				return e.finish(ctx, a.task, domain.TaskDone, "model returned no action")
+			}
+			a.messages = append(a.messages, llm.Message{Role: llm.RoleUser,
+				Content: "Continue by calling a tool, or call complete when the goal is met."})
+			continue
+		}
+
+		var blocked bool
+		for _, tc := range resp.ToolCalls {
+			result, ctrl := a.dispatch(ctx, tc)
+			a.messages = append(a.messages, llm.Message{Role: llm.RoleTool, ToolCallID: tc.ID, Content: result})
+			switch ctrl {
+			case ctrlComplete:
+				return e.finish(ctx, a.task, domain.TaskDone, result)
+			case ctrlBlock:
+				blocked = true
+			}
+		}
+		if blocked {
+			_ = e.Store.UpdateTaskState(ctx, a.task.ID, domain.TaskBlocked, "awaiting operator approval")
+			e.audit(ctx, a.task, "task.blocked", "paused for approval", nil)
+			return nil
+		}
+	}
+}
+
+// control signals from a tool dispatch.
+type control int
+
+const (
+	ctrlContinue control = iota
+	ctrlComplete
+	ctrlBlock
+)
+
+func (e *Engine) finish(ctx context.Context, t domain.Task, state domain.TaskState, msg string) error {
+	_ = e.Store.UpdateTaskState(ctx, t.ID, state, errOnFail(state, msg))
+	e.audit(ctx, t, "task."+string(state), msg, nil)
+	return nil
+}
+
+func errOnFail(state domain.TaskState, msg string) string {
+	if state == domain.TaskFailed {
+		return msg
+	}
+	return ""
+}
+
+func (e *Engine) audit(ctx context.Context, t domain.Task, kind, msg string, fields map[string]string) {
+	_ = e.Store.Audit(ctx, domain.AuditEvent{
+		CompanyID: t.CompanyID, TaskID: t.ID, Kind: kind, Message: msg, Fields: fields,
+	})
+}
+
+func mustSchema(v any) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
+}

@@ -1,0 +1,153 @@
+// Package config loads HUITZ's runtime configuration from environment
+// variables (with sane defaults) and exposes it as a single struct. No
+// credential value is ever logged; callers log Redacted() instead.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/fernandocadena/huitz/internal/domain"
+)
+
+// Config is the effective configuration for a HUITZ process.
+type Config struct {
+	// Addr is the HTTP listen address, e.g. "127.0.0.1:8799".
+	Addr string
+	// DBPath is the SQLite database file.
+	DBPath string
+	// DataDir holds per-task artifacts (command output spills, exports).
+	DataDir string
+	// APIToken authenticates API clients. Empty means a token is generated at
+	// startup and printed once (setup token).
+	APIToken string
+	// DefaultBudget bounds any task that does not set its own.
+	DefaultBudget domain.Budget
+	// LLM is the default provider profile.
+	LLM LLMProfile
+	// AllowToolExec gates real tool execution. When false the sandbox refuses
+	// to run anything (dry-run / safe default for a fresh install).
+	AllowToolExec bool
+}
+
+// LLMProfile configures one model endpoint.
+type LLMProfile struct {
+	// Provider is "anthropic", "openai" (OpenAI-compatible) or "ollama".
+	Provider string
+	// BaseURL overrides the provider default (required for openai-compatible
+	// gateways and Ollama).
+	BaseURL string
+	// Model is the model identifier.
+	Model string
+	// APIKey authenticates to the provider. Secret.
+	APIKey string
+	// MaxTokens caps a single completion.
+	MaxTokens int
+}
+
+// Redacted is a log-safe view of Config: secrets become "set"/"unset".
+type Redacted struct {
+	Addr          string `json:"addr"`
+	DBPath        string `json:"db_path"`
+	DataDir       string `json:"data_dir"`
+	APIToken      string `json:"api_token"`
+	LLMProvider   string `json:"llm_provider"`
+	LLMModel      string `json:"llm_model"`
+	LLMKey        string `json:"llm_key"`
+	AllowToolExec bool   `json:"allow_tool_exec"`
+}
+
+// Redact returns a log-safe snapshot.
+func (c Config) Redact() Redacted {
+	r := Redacted{
+		Addr:          c.Addr,
+		DBPath:        c.DBPath,
+		DataDir:       c.DataDir,
+		APIToken:      secretState(c.APIToken),
+		LLMProvider:   c.LLM.Provider,
+		LLMModel:      c.LLM.Model,
+		LLMKey:        secretState(c.LLM.APIKey),
+		AllowToolExec: c.AllowToolExec,
+	}
+	return r
+}
+
+func secretState(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "unset"
+	}
+	return "set"
+}
+
+// Load builds a Config from the environment, applying defaults.
+func Load() (Config, error) {
+	c := Config{
+		Addr:     env("HUITZ_ADDR", "127.0.0.1:8799"),
+		DBPath:   env("HUITZ_DB", "huitz.db"),
+		DataDir:  env("HUITZ_DATA_DIR", "huitz-data"),
+		APIToken: strings.TrimSpace(os.Getenv("HUITZ_API_TOKEN")),
+		DefaultBudget: domain.Budget{
+			Turns:     envInt("HUITZ_BUDGET_TURNS", 40),
+			Tokens:    envInt("HUITZ_BUDGET_TOKENS", 400000),
+			ToolCalls: envInt("HUITZ_BUDGET_TOOL_CALLS", 120),
+			WallClock: time.Duration(envInt("HUITZ_BUDGET_WALL_MINUTES", 30)) * time.Minute,
+		},
+		LLM: LLMProfile{
+			Provider:  strings.ToLower(env("HUITZ_LLM_PROVIDER", "anthropic")),
+			BaseURL:   strings.TrimSpace(os.Getenv("HUITZ_LLM_BASE_URL")),
+			Model:     env("HUITZ_LLM_MODEL", "claude-sonnet-4-5"),
+			APIKey:    strings.TrimSpace(os.Getenv("HUITZ_LLM_API_KEY")),
+			MaxTokens: envInt("HUITZ_LLM_MAX_TOKENS", 4096),
+		},
+		AllowToolExec: envBool("HUITZ_ALLOW_TOOL_EXEC", false),
+	}
+	if err := c.validate(); err != nil {
+		return Config{}, err
+	}
+	return c, nil
+}
+
+func (c Config) validate() error {
+	if c.Addr == "" {
+		return errors.New("HUITZ_ADDR must not be empty")
+	}
+	switch c.LLM.Provider {
+	case "anthropic", "openai", "ollama":
+	default:
+		return fmt.Errorf("HUITZ_LLM_PROVIDER %q is not one of anthropic, openai, ollama", c.LLM.Provider)
+	}
+	if c.DefaultBudget.Turns <= 0 {
+		return errors.New("HUITZ_BUDGET_TURNS must be positive")
+	}
+	return nil
+}
+
+func env(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
+	}
+	return def
+}
+
+func envInt(k string, def int) int {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	return def
+}
+
+func envBool(k string, def bool) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(k))) {
+	case "1", "true", "on", "yes":
+		return true
+	case "0", "false", "off", "no":
+		return false
+	}
+	return def
+}

@@ -1,0 +1,140 @@
+-- HUITZ schema (SQLite). The two graphs that ARTEX keeps separate live here as
+-- well: the shared asset graph (assets, asset_edges) says what exists; the
+-- per-task exploration graph (intents) says what was tried and why. Findings
+-- bind back to the commands that prove them, and every autonomous step appends
+-- to audit_events.
+
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS companies (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    created_at  TIMESTAMP NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS scope_rules (
+    id          TEXT PRIMARY KEY,
+    company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL,            -- domain | cidr
+    value       TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_scope_company ON scope_rules(company_id);
+
+-- Asset graph -------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS assets (
+    id          TEXT PRIMARY KEY,
+    company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL,
+    value       TEXT NOT NULL,
+    attrs       TEXT NOT NULL DEFAULT '{}',   -- JSON object
+    first_task  TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMP NOT NULL,
+    updated_at  TIMESTAMP NOT NULL,
+    UNIQUE(company_id, kind, value)
+);
+CREATE INDEX IF NOT EXISTS idx_assets_company ON assets(company_id);
+
+CREATE TABLE IF NOT EXISTS asset_edges (
+    id          TEXT PRIMARY KEY,
+    company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    from_id     TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    to_id       TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    relation    TEXT NOT NULL,
+    created_at  TIMESTAMP NOT NULL,
+    UNIQUE(company_id, from_id, to_id, relation)
+);
+
+-- Tasks and exploration graph --------------------------------------------
+CREATE TABLE IF NOT EXISTS tasks (
+    id            TEXT PRIMARY KEY,
+    company_id    TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    goal          TEXT NOT NULL,
+    state         TEXT NOT NULL,
+    llm_profile   TEXT NOT NULL DEFAULT '',
+    skills        TEXT NOT NULL DEFAULT '[]',  -- JSON array of enabled skill IDs
+    budget        TEXT NOT NULL DEFAULT '{}',  -- JSON domain.Budget
+    spent         TEXT NOT NULL DEFAULT '{}',  -- JSON domain.Budget
+    error         TEXT NOT NULL DEFAULT '',
+    created_at    TIMESTAMP NOT NULL,
+    updated_at    TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_company ON tasks(company_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_state ON tasks(state);
+
+CREATE TABLE IF NOT EXISTS intents (
+    id          TEXT PRIMARY KEY,
+    task_id     TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    parent_id   TEXT NOT NULL DEFAULT '',
+    summary     TEXT NOT NULL,
+    rationale   TEXT NOT NULL DEFAULT '',
+    state       TEXT NOT NULL,
+    result      TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMP NOT NULL,
+    updated_at  TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_intents_task ON intents(task_id);
+
+-- Tool execution (evidence primitive) ------------------------------------
+CREATE TABLE IF NOT EXISTS commands (
+    id          TEXT PRIMARY KEY,
+    task_id     TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    intent_id   TEXT NOT NULL DEFAULT '',
+    argv        TEXT NOT NULL,            -- JSON array
+    exit_code   INTEGER NOT NULL DEFAULT 0,
+    stdout      TEXT NOT NULL DEFAULT '',
+    stderr      TEXT NOT NULL DEFAULT '',
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    truncated   INTEGER NOT NULL DEFAULT 0,
+    started_at  TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_commands_task ON commands(task_id);
+
+-- Findings ---------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS findings (
+    id           TEXT PRIMARY KEY,
+    company_id   TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    task_id      TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    title        TEXT NOT NULL,
+    severity     TEXT NOT NULL,
+    state        TEXT NOT NULL,
+    summary      TEXT NOT NULL DEFAULT '',
+    evidence     TEXT NOT NULL DEFAULT '',
+    fingerprint  TEXT NOT NULL,
+    asset_ids    TEXT NOT NULL DEFAULT '[]',   -- JSON array
+    command_ids  TEXT NOT NULL DEFAULT '[]',   -- JSON array
+    created_at   TIMESTAMP NOT NULL,
+    updated_at   TIMESTAMP NOT NULL,
+    UNIQUE(company_id, fingerprint)
+);
+CREATE INDEX IF NOT EXISTS idx_findings_company ON findings(company_id);
+
+-- Approvals (human-in-the-loop brakes) -----------------------------------
+CREATE TABLE IF NOT EXISTS approvals (
+    id          TEXT PRIMARY KEY,
+    task_id     TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    intent_id   TEXT NOT NULL DEFAULT '',
+    reason      TEXT NOT NULL,
+    argv        TEXT NOT NULL DEFAULT '[]',   -- JSON array
+    state       TEXT NOT NULL,
+    decided_by  TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMP NOT NULL,
+    decided_at  TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_approvals_task ON approvals(task_id);
+CREATE INDEX IF NOT EXISTS idx_approvals_state ON approvals(state);
+
+-- Audit trail ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS audit_events (
+    id          TEXT PRIMARY KEY,
+    company_id  TEXT NOT NULL DEFAULT '',
+    task_id     TEXT NOT NULL DEFAULT '',
+    kind        TEXT NOT NULL,
+    message     TEXT NOT NULL DEFAULT '',
+    fields      TEXT NOT NULL DEFAULT '{}',   -- JSON object
+    at          TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_task ON audit_events(task_id);
+CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_events(at);

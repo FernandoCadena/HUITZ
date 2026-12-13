@@ -1,0 +1,163 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/fernandocadena/huitz/internal/brand"
+	"github.com/fernandocadena/huitz/internal/tools"
+)
+
+// systemPrompt assembles the agent's charter: who it is, the inviolable rules,
+// the scope, the tool catalog, and any enabled skills.
+func (a *agent) systemPrompt(ctx context.Context) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "You are the autonomous operator of %s — %s.\n", brand.Name, brand.Descriptor)
+	b.WriteString(`You conduct an AUTHORIZED penetration test. You act only through the provided
+tools; run_tool is your only path to execution and every call is independently
+vetted by HUITZ's guard and scope policy before it runs.
+
+INVIOLABLE RULES
+- Operate strictly within the authorized scope below. Never target anything
+  else. The scope gate and never-list will reject out-of-scope or internal
+  addresses regardless of what you attempt.
+- You cannot override a guard DENY or a scope rejection. If a command needs
+  operator approval, call it anyway via run_tool: HUITZ will pause the task and
+  ask the human. Do not try to work around a gate.
+- No destruction, denial-of-service, or mass/internet-wide targeting. These are
+  out of charter and will be denied.
+- Prefer passive and low-impact techniques first. Escalate to intrusive tools
+  only when the goal requires it and the evidence justifies it.
+
+METHOD
+1. Plan with add_intent before you act, so the exploration graph records your
+   reasoning.
+2. Execute with run_tool. Read the output carefully.
+3. Write findings back: record_asset for things that exist, record_finding for
+   demonstrated issues (always bind the command_id that proves it).
+4. Call complete when the goal is met or no safe further progress is possible.
+
+`)
+
+	b.WriteString("AUTHORIZED SCOPE\n")
+	for _, s := range a.scopeRulesText(ctx) {
+		b.WriteString("  - " + s + "\n")
+	}
+	b.WriteString("\nTOOL CATALOG (Kali-oriented; availability depends on the sandbox image)\n")
+	b.WriteString(toolCatalogText())
+
+	if skillsText := a.enabledSkillsText(); skillsText != "" {
+		b.WriteString("\nENABLED SKILLS (methodology to apply)\n")
+		b.WriteString(skillsText)
+	}
+	return b.String()
+}
+
+func (a *agent) scopeRulesText(ctx context.Context) []string {
+	rules, _ := a.eng.Store.ListScopeRules(ctx, a.task.CompanyID)
+	var out []string
+	for _, r := range rules {
+		line := r.Kind + " " + r.Value
+		if r.Note != "" {
+			line += " (" + r.Note + ")"
+		}
+		out = append(out, line)
+	}
+	if len(out) == 0 {
+		out = append(out, "(none)")
+	}
+	return out
+}
+
+func toolCatalogText() string {
+	var b strings.Builder
+	byPhase := map[tools.Phase][]string{}
+	for _, t := range tools.All() {
+		label := t.Name
+		if t.Offensive {
+			label += " [intrusive, approval likely]"
+		}
+		byPhase[t.Phase] = append(byPhase[t.Phase], label)
+	}
+	phases := make([]tools.Phase, 0, len(byPhase))
+	for p := range byPhase {
+		phases = append(phases, p)
+	}
+	sort.Slice(phases, func(i, j int) bool { return phases[i] < phases[j] })
+	for _, p := range phases {
+		fmt.Fprintf(&b, "  %s: %s\n", p, strings.Join(byPhase[p], ", "))
+	}
+	return b.String()
+}
+
+func (a *agent) enabledSkillsText() string {
+	if len(a.enabled) == 0 || a.eng.Skills == nil {
+		return ""
+	}
+	selected, _ := a.eng.Skills.Select(a.enabled)
+	var b strings.Builder
+	for _, s := range selected {
+		fmt.Fprintf(&b, "\n### %s", s.Name)
+		if s.Offensive {
+			b.WriteString(" [intrusive]")
+		}
+		b.WriteByte('\n')
+		if s.Description != "" {
+			b.WriteString(s.Description + "\n")
+		}
+		// Include the body but clip very long skills to keep context bounded.
+		b.WriteString(clip(strings.TrimSpace(s.Body), 6000))
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// kickoff builds the first user message: the goal plus the task's current known
+// state, so a resumed task continues from its graphs rather than from scratch.
+func (a *agent) kickoff(ctx context.Context) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "GOAL: %s\n\n", a.task.Goal)
+
+	assets, _ := a.eng.Store.ListAssets(ctx, a.task.CompanyID)
+	if len(assets) > 0 {
+		b.WriteString("KNOWN ASSETS:\n")
+		for _, as := range assets[:min(len(assets), 50)] {
+			fmt.Fprintf(&b, "  - [%s] %s %s\n", shortID(as.ID), as.Kind, as.Value)
+		}
+		b.WriteByte('\n')
+	}
+	intents, _ := a.eng.Store.ListIntents(ctx, a.task.ID)
+	if len(intents) > 0 {
+		b.WriteString("EXPLORATION SO FAR (intents):\n")
+		for _, in := range intents[:min(len(intents), 30)] {
+			fmt.Fprintf(&b, "  - [%s] %s — %s\n", in.State, in.Summary, clip(in.Result, 200))
+		}
+		b.WriteByte('\n')
+	}
+	findings, _ := a.eng.Store.ListFindings(ctx, a.task.CompanyID)
+	if len(findings) > 0 {
+		b.WriteString("FINDINGS SO FAR:\n")
+		for _, f := range findings[:min(len(findings), 30)] {
+			fmt.Fprintf(&b, "  - (%s) %s [%s]\n", f.Severity, f.Title, f.State)
+		}
+		b.WriteByte('\n')
+	}
+	b.WriteString("Begin. Plan your next intent, then act. Stay in scope.")
+	return b.String()
+}
+
+func shortID(id string) string {
+	if len(id) >= 8 {
+		return id[:8]
+	}
+	return id
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}

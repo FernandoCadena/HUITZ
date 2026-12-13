@@ -1,0 +1,262 @@
+// Package domain holds HUITZ's core types: the objects shared across the
+// engine, the stores, the guardrails and the API. It depends on nothing else
+// in the project so every other package can import it freely.
+package domain
+
+import "time"
+
+// ---------------------------------------------------------------------------
+// Engagements, scope and targets
+// ---------------------------------------------------------------------------
+
+// Company is an engagement tenant. Every asset, task and finding belongs to
+// exactly one company, which keeps one authorized engagement isolated from the
+// next.
+type Company struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ScopeRule is a single authorization boundary for a company: a domain
+// (optionally a wildcard) or a CIDR that the operator has confirmed is in
+// scope. The engine may only act against addresses this permits.
+type ScopeRule struct {
+	ID        string `json:"id"`
+	CompanyID string `json:"company_id"`
+	// Kind is "domain" or "cidr".
+	Kind string `json:"kind"`
+	// Value is the domain (e.g. "example.com" or "*.example.com") or the CIDR
+	// (e.g. "203.0.113.0/24").
+	Value     string    `json:"value"`
+	Note      string    `json:"note,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ---------------------------------------------------------------------------
+// Assets (the "what exists" graph)
+// ---------------------------------------------------------------------------
+
+// AssetKind enumerates the node types in the shared asset graph.
+type AssetKind string
+
+const (
+	AssetDomain     AssetKind = "domain"
+	AssetHost       AssetKind = "host" // an IP address
+	AssetService    AssetKind = "service"
+	AssetEndpoint   AssetKind = "endpoint" // a URL / HTTP route
+	AssetCredential AssetKind = "credential"
+)
+
+// Asset is one node in the shared asset graph: something that exists about the
+// target. Assets are deduplicated per company by (Kind, Value).
+type Asset struct {
+	ID        string            `json:"id"`
+	CompanyID string            `json:"company_id"`
+	Kind      AssetKind         `json:"kind"`
+	Value     string            `json:"value"`
+	Attrs     map[string]string `json:"attrs,omitempty"`
+	// FirstTask records which task discovered the asset.
+	FirstTask string    `json:"first_task,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// AssetEdge links two assets (e.g. a domain resolves-to a host, a host runs a
+// service). Edges make the asset graph navigable.
+type AssetEdge struct {
+	ID        string `json:"id"`
+	CompanyID string `json:"company_id"`
+	FromID    string `json:"from_id"`
+	ToID      string `json:"to_id"`
+	// Relation is e.g. "resolves_to", "runs", "serves", "exposes".
+	Relation  string    `json:"relation"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ---------------------------------------------------------------------------
+// Tasks and the exploration graph (the "what was tried" graph)
+// ---------------------------------------------------------------------------
+
+// TaskState is the lifecycle of an engagement task.
+type TaskState string
+
+const (
+	TaskPending  TaskState = "pending"
+	TaskRunning  TaskState = "running"
+	TaskBlocked  TaskState = "blocked" // waiting on operator approval
+	TaskDone     TaskState = "done"
+	TaskFailed   TaskState = "failed"
+	TaskCanceled TaskState = "canceled"
+)
+
+// Task is one autonomous engagement run against a scope, driven by a goal.
+type Task struct {
+	ID        string    `json:"id"`
+	CompanyID string    `json:"company_id"`
+	Goal      string    `json:"goal"`
+	State     TaskState `json:"state"`
+	// LLMProfile names the model profile the engine should drive this task with.
+	LLMProfile string `json:"llm_profile"`
+	// Skills are the enabled skill IDs offered to the agent for this task.
+	Skills []string `json:"skills,omitempty"`
+	// Budget caps autonomous spend so a run cannot loop forever.
+	Budget Budget `json:"budget"`
+	// Spent tracks consumption against Budget.
+	Spent     Budget    `json:"spent"`
+	Error     string    `json:"error,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Budget bounds a task's autonomous activity.
+type Budget struct {
+	// Turns is the maximum number of planner/worker LLM turns.
+	Turns int `json:"turns"`
+	// Tokens is the maximum number of LLM tokens (prompt + completion).
+	Tokens int `json:"tokens"`
+	// ToolCalls is the maximum number of tool executions.
+	ToolCalls int `json:"tool_calls"`
+	// WallClock is the maximum run duration.
+	WallClock time.Duration `json:"wall_clock"`
+}
+
+// IntentState is the lifecycle of a single exploration node.
+type IntentState string
+
+const (
+	IntentProposed IntentState = "proposed"
+	IntentRunning  IntentState = "running"
+	IntentBlocked  IntentState = "blocked"
+	IntentDone     IntentState = "done"
+	IntentFailed   IntentState = "failed"
+	IntentSkipped  IntentState = "skipped"
+)
+
+// Intent is one node in a task's exploration graph: a concrete thing the
+// planner decided to try, how it turned out, and why. Intents form a DAG via
+// ParentID so the audit trail shows how the test advanced.
+type Intent struct {
+	ID       string `json:"id"`
+	TaskID   string `json:"task_id"`
+	ParentID string `json:"parent_id,omitempty"`
+	// Summary is the planner's one-line description of the intent.
+	Summary string `json:"summary"`
+	// Rationale is why the planner chose it.
+	Rationale string      `json:"rationale,omitempty"`
+	State     IntentState `json:"state"`
+	// Result is the worker's structured outcome once the intent has run.
+	Result    string    `json:"result,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ---------------------------------------------------------------------------
+// Tool execution and evidence
+// ---------------------------------------------------------------------------
+
+// Command is one tool execution: the exact argv a worker ran, bounded by the
+// sandbox, with its captured output. Commands are the primitive unit of
+// evidence for everything the engine does.
+type Command struct {
+	ID       string   `json:"id"`
+	TaskID   string   `json:"task_id"`
+	IntentID string   `json:"intent_id,omitempty"`
+	Argv     []string `json:"argv"`
+	ExitCode int      `json:"exit_code"`
+	Stdout   string   `json:"stdout"`
+	Stderr   string   `json:"stderr"`
+	// Duration is how long the command ran.
+	Duration time.Duration `json:"duration"`
+	// Truncated reports whether output was clipped to the capture limit.
+	Truncated bool      `json:"truncated"`
+	StartedAt time.Time `json:"started_at"`
+}
+
+// Severity grades a finding.
+type Severity string
+
+const (
+	SevInfo     Severity = "info"
+	SevLow      Severity = "low"
+	SevMedium   Severity = "medium"
+	SevHigh     Severity = "high"
+	SevCritical Severity = "critical"
+)
+
+// FindingState tracks a finding through verification.
+type FindingState string
+
+const (
+	FindingProposed  FindingState = "proposed"
+	FindingConfirmed FindingState = "confirmed"
+	FindingRetesting FindingState = "retesting"
+	FindingResolved  FindingState = "resolved"
+	FindingRejected  FindingState = "rejected"
+)
+
+// Finding is a vulnerability the engine believes it has demonstrated, bound to
+// the assets it affects and the commands that prove it.
+type Finding struct {
+	ID        string       `json:"id"`
+	CompanyID string       `json:"company_id"`
+	TaskID    string       `json:"task_id"`
+	Title     string       `json:"title"`
+	Severity  Severity     `json:"severity"`
+	State     FindingState `json:"state"`
+	Summary   string       `json:"summary"`
+	// Evidence quotes the exact output that justifies the finding.
+	Evidence string `json:"evidence,omitempty"`
+	// Fingerprint deduplicates equivalent findings across retests.
+	Fingerprint string   `json:"fingerprint"`
+	AssetIDs    []string `json:"asset_ids,omitempty"`
+	// CommandIDs bind the finding to the tool executions that produced it.
+	CommandIDs []string  `json:"command_ids,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// ---------------------------------------------------------------------------
+// Approvals and audit (the brakes)
+// ---------------------------------------------------------------------------
+
+// ApprovalState is the lifecycle of a human-in-the-loop gate.
+type ApprovalState string
+
+const (
+	ApprovalPending  ApprovalState = "pending"
+	ApprovalApproved ApprovalState = "approved"
+	ApprovalDenied   ApprovalState = "denied"
+	ApprovalExpired  ApprovalState = "expired"
+)
+
+// Approval is a request for operator sign-off before the engine runs an action
+// the guardrails flagged as requiring a human. The task blocks until it is
+// resolved.
+type Approval struct {
+	ID       string `json:"id"`
+	TaskID   string `json:"task_id"`
+	IntentID string `json:"intent_id,omitempty"`
+	// Reason is why approval is required (e.g. "argv not on allowlist").
+	Reason string `json:"reason"`
+	// Argv is the command awaiting approval, when the gate is a tool call.
+	Argv      []string      `json:"argv,omitempty"`
+	State     ApprovalState `json:"state"`
+	DecidedBy string        `json:"decided_by,omitempty"`
+	CreatedAt time.Time     `json:"created_at"`
+	DecidedAt *time.Time    `json:"decided_at,omitempty"`
+}
+
+// AuditEvent is one immutable line in the engagement's audit trail. Every
+// autonomous decision, gate and tool call appends one.
+type AuditEvent struct {
+	ID        string `json:"id"`
+	CompanyID string `json:"company_id,omitempty"`
+	TaskID    string `json:"task_id,omitempty"`
+	// Kind is a short machine key, e.g. "task.created", "tool.run",
+	// "gate.denied", "approval.requested", "finding.proposed".
+	Kind    string            `json:"kind"`
+	Message string            `json:"message"`
+	Fields  map[string]string `json:"fields,omitempty"`
+	At      time.Time         `json:"at"`
+}

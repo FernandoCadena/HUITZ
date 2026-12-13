@@ -1,0 +1,236 @@
+// Package sandbox executes catalog tools under bounds: a wall-clock timeout,
+// a capture cap on output, and a best-effort scope pre-check on any target
+// found in the argv. In Phase 1 execution is a local subprocess, so the
+// authoritative network boundary is not yet enforced here — the guard (argv
+// allow/deny/approval) and the AllowExec switch are the primary brakes, and
+// the scope pre-check rejects commands whose argv names an out-of-scope host.
+// A Docker backend with a scope-enforcing egress proxy is the Phase 2 upgrade;
+// Runner is the seam for it.
+package sandbox
+
+import (
+	"context"
+	"errors"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/fernandocadena/huitz/internal/domain"
+	"github.com/fernandocadena/huitz/internal/scope"
+)
+
+// Request is one tool execution.
+type Request struct {
+	TaskID   string
+	IntentID string
+	Argv     []string
+	// Timeout bounds the run; <=0 uses DefaultTimeout.
+	Timeout time.Duration
+}
+
+// Result is the captured outcome.
+type Result struct {
+	Command domain.Command
+	// Refused is set with a reason when the sandbox declined to run (scope,
+	// exec disabled). Refused runs still return a Command with ExitCode -1 so
+	// the audit trail records the attempt.
+	Refused string
+}
+
+const (
+	// DefaultTimeout bounds a single tool run.
+	DefaultTimeout = 5 * time.Minute
+	// MaxTimeout is the hard ceiling.
+	MaxTimeout = 20 * time.Minute
+	// captureCap limits stdout/stderr stored per stream.
+	captureCap = 256 << 10 // 256 KiB
+)
+
+// Runner executes requests. LocalRunner is the Phase 1 implementation; a
+// DockerRunner will satisfy the same interface in Phase 2.
+type Runner interface {
+	Run(ctx context.Context, req Request) (Result, error)
+}
+
+// LocalRunner runs tools as local subprocesses.
+type LocalRunner struct {
+	// AllowExec gates real execution. When false, every Run is refused (safe
+	// default for a fresh install / dry runs).
+	AllowExec bool
+	// Policy is the scope policy for the owning company; argv targets are
+	// checked against it. Nil disables the pre-check (not recommended).
+	Policy *scope.Policy
+}
+
+// Run executes the request under its bounds.
+func (r *LocalRunner) Run(ctx context.Context, req Request) (Result, error) {
+	cmd := domain.Command{
+		TaskID:    req.TaskID,
+		IntentID:  req.IntentID,
+		Argv:      req.Argv,
+		ExitCode:  -1,
+		StartedAt: time.Now().UTC(),
+	}
+	if len(req.Argv) == 0 {
+		return Result{Command: cmd, Refused: "empty argv"}, nil
+	}
+
+	// Scope pre-check on any host/URL token in the argv.
+	if r.Policy != nil {
+		for _, host := range ExtractTargets(req.Argv) {
+			if d := r.Policy.AllowHost(host); !d.Allowed {
+				cmd.Stderr = "sandbox refused: " + d.Reason
+				return Result{Command: cmd, Refused: d.Reason}, nil
+			}
+		}
+	}
+
+	if !r.AllowExec {
+		cmd.Stderr = "tool execution is disabled (HUITZ_ALLOW_TOOL_EXEC=0)"
+		return Result{Command: cmd, Refused: "execution disabled"}, nil
+	}
+
+	timeout := req.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	if timeout > MaxTimeout {
+		timeout = MaxTimeout
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	start := time.Now()
+	ec := exec.CommandContext(runCtx, req.Argv[0], req.Argv[1:]...)
+	var out, errbuf capBuffer
+	out.cap, errbuf.cap = captureCap, captureCap
+	ec.Stdout = &out
+	ec.Stderr = &errbuf
+	runErr := ec.Run()
+	cmd.Duration = time.Since(start)
+	cmd.Stdout = out.String()
+	cmd.Stderr = errbuf.String()
+	cmd.Truncated = out.truncated || errbuf.truncated
+
+	switch {
+	case runErr == nil:
+		cmd.ExitCode = 0
+	case errors.Is(runCtx.Err(), context.DeadlineExceeded):
+		cmd.ExitCode = 124
+		if cmd.Stderr == "" {
+			cmd.Stderr = "timed out after " + timeout.String()
+		}
+	default:
+		var ee *exec.ExitError
+		if errors.As(runErr, &ee) {
+			cmd.ExitCode = ee.ExitCode()
+		} else {
+			// Program not found or not executable: report, do not crash.
+			cmd.ExitCode = 127
+			if cmd.Stderr == "" {
+				cmd.Stderr = runErr.Error()
+			}
+		}
+	}
+	return Result{Command: cmd}, nil
+}
+
+// ExtractTargets pulls candidate host names and IPs out of an argv so the scope
+// pre-check can vet them. It recognizes bare hosts/IPs and URLs; it is
+// deliberately conservative (flags and non-host tokens are ignored).
+func ExtractTargets(argv []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(h string) {
+		h = strings.ToLower(strings.TrimSpace(h))
+		if h == "" || seen[h] {
+			return
+		}
+		seen[h] = true
+		out = append(out, h)
+	}
+	for _, tok := range argv[1:] {
+		if tok == "" || strings.HasPrefix(tok, "-") {
+			continue
+		}
+		if i := strings.Index(tok, "://"); i >= 0 {
+			rest := tok[i+3:]
+			rest = strings.TrimPrefix(rest, "//")
+			host := rest
+			if j := strings.IndexAny(rest, "/?#"); j >= 0 {
+				host = rest[:j]
+			}
+			if at := strings.LastIndex(host, "@"); at >= 0 {
+				host = host[at+1:]
+			}
+			host = strings.Trim(host, "[]")
+			if h, _, err := splitHostMaybePort(host); err == nil {
+				host = h
+			}
+			add(host)
+			continue
+		}
+		if looksLikeHost(tok) {
+			h := tok
+			if hh, _, err := splitHostMaybePort(tok); err == nil {
+				h = hh
+			}
+			add(strings.Trim(h, "[]"))
+		}
+	}
+	return out
+}
+
+func looksLikeHost(tok string) bool {
+	// A token with a dot or colon and no path/space that isn't a flag.
+	if strings.ContainsAny(tok, " \t/\\") {
+		return false
+	}
+	return strings.Contains(tok, ".") || strings.Contains(tok, ":")
+}
+
+// splitHostMaybePort splits host:port, tolerating a bare host (no port).
+func splitHostMaybePort(s string) (host, port string, err error) {
+	// IPv6 literal with brackets.
+	if strings.HasPrefix(s, "[") {
+		if i := strings.LastIndex(s, "]"); i >= 0 {
+			host = s[1:i]
+			if strings.HasPrefix(s[i+1:], ":") {
+				port = s[i+2:]
+			}
+			return host, port, nil
+		}
+	}
+	// Exactly one colon → host:port; more colons → bare IPv6.
+	if strings.Count(s, ":") == 1 {
+		h, p, found := strings.Cut(s, ":")
+		if found {
+			return h, p, nil
+		}
+	}
+	return s, "", errors.New("no port")
+}
+
+// capBuffer accumulates up to cap bytes, flagging truncation.
+type capBuffer struct {
+	buf       []byte
+	cap       int
+	truncated bool
+}
+
+func (c *capBuffer) Write(p []byte) (int, error) {
+	if len(c.buf) >= c.cap {
+		c.truncated = true
+		return len(p), nil // discard but report full write to the process
+	}
+	room := c.cap - len(c.buf)
+	if len(p) > room {
+		c.buf = append(c.buf, p[:room]...)
+		c.truncated = true
+	} else {
+		c.buf = append(c.buf, p...)
+	}
+	return len(p), nil
+}
+
+func (c *capBuffer) String() string { return string(c.buf) }

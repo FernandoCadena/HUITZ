@@ -1,0 +1,169 @@
+// Command huitz runs the HUITZ backend: the SQLite stores, the autonomous
+// engine, and the JSON HTTP API. HUITZ — AI Offensive Security — automates
+// authorized penetration testing by driving AI models through a guarded loop.
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/fernandocadena/huitz/internal/api"
+	"github.com/fernandocadena/huitz/internal/brand"
+	"github.com/fernandocadena/huitz/internal/config"
+	"github.com/fernandocadena/huitz/internal/engine"
+	"github.com/fernandocadena/huitz/internal/skills"
+	"github.com/fernandocadena/huitz/internal/store"
+)
+
+var version = "0.1.0"
+
+func main() {
+	cmd := "serve"
+	if len(os.Args) > 1 {
+		cmd = os.Args[1]
+	}
+	switch cmd {
+	case "serve":
+		if err := serve(); err != nil {
+			fmt.Fprintln(os.Stderr, "huitz:", err)
+			os.Exit(1)
+		}
+	case "version", "-v", "--version":
+		fmt.Printf("%s %s (%s)\n", brand.Name, version, brand.Descriptor)
+	case "help", "-h", "--help":
+		usage()
+	default:
+		fmt.Fprintln(os.Stderr, "unknown command:", cmd)
+		usage()
+		os.Exit(2)
+	}
+}
+
+func usage() {
+	fmt.Print(`HUITZ — AI Offensive Security
+
+Usage:
+  huitz serve      Run the API server and autonomous engine (default)
+  huitz version    Print the version
+  huitz help       Show this help
+
+Configuration is read from the environment (see README): HUITZ_ADDR, HUITZ_DB,
+HUITZ_LLM_PROVIDER, HUITZ_LLM_MODEL, HUITZ_LLM_API_KEY, HUITZ_API_TOKEN,
+HUITZ_ALLOW_TOOL_EXEC, HUITZ_SKILLS_DIR, ...
+`)
+}
+
+func serve() error {
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
+
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	// Setup token: generate one if none configured, and print it once.
+	generated := false
+	if cfg.APIToken == "" {
+		cfg.APIToken = randomToken()
+		generated = true
+	}
+
+	st, err := store.Open(cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
+		return fmt.Errorf("create data dir: %w", err)
+	}
+
+	// Load skills: built-in dir plus an optional operator dir.
+	reg := skills.NewRegistry()
+	skillsDir := envOr("HUITZ_SKILLS_DIR", "skills")
+	if err := reg.LoadDir(skillsDir); err != nil {
+		slog.Warn("loading skills", "dir", skillsDir, "err", err.Error())
+	}
+
+	eng := engine.New(st, cfg, reg)
+	srv := api.New(st, eng, reg, cfg, version)
+
+	httpSrv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	// Banner + effective config.
+	color := isTTY(os.Stderr)
+	fmt.Fprint(os.Stderr, brand.Banner(version, color))
+	slog.Info("config", slogArgs(cfg.Redact())...)
+	slog.Info("skills loaded", "count", len(reg.List()), "dir", skillsDir)
+	if !cfg.AllowToolExec {
+		slog.Warn("tool execution is DISABLED (safe default); set HUITZ_ALLOW_TOOL_EXEC=1 to enable real tool runs")
+	}
+	if generated {
+		fmt.Fprintf(os.Stderr, "\n  Setup token (use as 'Authorization: Bearer <token>'):\n    %s\n\n", cfg.APIToken)
+	}
+	slog.Info("listening", "addr", cfg.Addr)
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() {
+		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+
+	select {
+	case <-ctx.Done():
+		slog.Info("shutting down")
+		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return httpSrv.Shutdown(shutCtx)
+	case err := <-errCh:
+		return err
+	}
+}
+
+func randomToken() string {
+	b := make([]byte, 24)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return filepath.Clean(v)
+	}
+	return def
+}
+
+func slogArgs(r config.Redacted) []any {
+	return []any{
+		"addr", r.Addr, "db", r.DBPath, "data_dir", r.DataDir,
+		"api_token", r.APIToken, "llm_provider", r.LLMProvider,
+		"llm_model", r.LLMModel, "llm_key", r.LLMKey, "allow_tool_exec", r.AllowToolExec,
+	}
+}
+
+// isTTY reports whether f is a terminal (best-effort; false disables color).
+func isTTY(f *os.File) bool {
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return fi.Mode()&os.ModeCharDevice != 0
+}

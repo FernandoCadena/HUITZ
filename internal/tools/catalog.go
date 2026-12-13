@@ -1,0 +1,138 @@
+// Package tools is HUITZ's catalog of offensive tooling, modeled on the Kali
+// Linux suite. Each entry describes a program the worker may drive: what it is
+// for, which phase it belongs to, and a conservative set of argv prefixes that
+// are safe to run autonomously. The catalog is descriptive; the guard package
+// decides at runtime whether a specific argv may run, and the sandbox executes
+// it under scope. Nothing here grants execution by itself.
+package tools
+
+import "sort"
+
+// Phase groups tools by where they fit in an engagement.
+type Phase string
+
+const (
+	PhaseRecon   Phase = "recon"       // passive/active discovery
+	PhaseScan    Phase = "scan"        // port/service/vuln scanning
+	PhaseWeb     Phase = "web"         // web app testing
+	PhaseContent Phase = "content"     // content/dir discovery
+	PhaseExploit Phase = "exploit"     // exploitation
+	PhaseCreds   Phase = "credentials" // auth attacks
+	PhasePost    Phase = "post"        // post-exploitation
+	PhaseUtility Phase = "utility"     // helpers (curl, dig, ...)
+)
+
+// Tool describes one catalog entry.
+type Tool struct {
+	// Name is the program as invoked (and as installed on Kali).
+	Name string `json:"name"`
+	// Phase is the engagement phase it serves.
+	Phase Phase `json:"phase"`
+	// Summary is a one-line description for the planner.
+	Summary string `json:"summary"`
+	// SafePrefixes are argv prefixes considered safe to run without operator
+	// approval (read-only / low-impact invocations). Empty means the tool
+	// always needs approval. These seed guard.Rules.AllowPrefixes; an operator
+	// can extend or clear them.
+	SafePrefixes [][]string `json:"safe_prefixes,omitempty"`
+	// Offensive marks tools whose primary use is intrusive (exploitation,
+	// credential attacks). They never carry SafePrefixes and always route to
+	// approval, by charter.
+	Offensive bool `json:"offensive"`
+}
+
+// catalog is the built-in Kali-oriented tool set. It is intentionally broad;
+// presence here does not imply the binary is installed — the sandbox reports a
+// missing-executable error the planner can react to.
+var catalog = []Tool{
+	// ---- recon ----
+	{Name: "dig", Phase: PhaseRecon, Summary: "DNS lookups", SafePrefixes: [][]string{{"dig"}}},
+	{Name: "host", Phase: PhaseRecon, Summary: "DNS lookup utility", SafePrefixes: [][]string{{"host"}}},
+	{Name: "whois", Phase: PhaseRecon, Summary: "domain/IP registration", SafePrefixes: [][]string{{"whois"}}},
+	{Name: "dnsrecon", Phase: PhaseRecon, Summary: "DNS enumeration"},
+	{Name: "dnsx", Phase: PhaseRecon, Summary: "fast DNS toolkit", SafePrefixes: [][]string{{"dnsx"}}},
+	{Name: "subfinder", Phase: PhaseRecon, Summary: "passive subdomain discovery", SafePrefixes: [][]string{{"subfinder"}}},
+	{Name: "amass", Phase: PhaseRecon, Summary: "attack-surface mapping"},
+	{Name: "theharvester", Phase: PhaseRecon, Summary: "OSINT email/host gathering"},
+	{Name: "fierce", Phase: PhaseRecon, Summary: "DNS reconnaissance"},
+
+	// ---- scan ----
+	{Name: "nmap", Phase: PhaseScan, Summary: "port/service/version scanner", SafePrefixes: [][]string{{"nmap", "-sT"}, {"nmap", "-sV"}, {"nmap", "-Pn"}}},
+	{Name: "masscan", Phase: PhaseScan, Summary: "fast port scanner"},
+	{Name: "naabu", Phase: PhaseScan, Summary: "fast port scanner (projectdiscovery)", SafePrefixes: [][]string{{"naabu"}}},
+	{Name: "nuclei", Phase: PhaseScan, Summary: "template-based vulnerability scanner", SafePrefixes: [][]string{{"nuclei"}}},
+	{Name: "nikto", Phase: PhaseScan, Summary: "web server scanner"},
+	{Name: "wpscan", Phase: PhaseScan, Summary: "WordPress scanner"},
+
+	// ---- web ----
+	{Name: "httpx", Phase: PhaseWeb, Summary: "HTTP probe/fingerprint", SafePrefixes: [][]string{{"httpx"}}},
+	{Name: "whatweb", Phase: PhaseWeb, Summary: "web technology fingerprint", SafePrefixes: [][]string{{"whatweb"}}},
+	{Name: "wafw00f", Phase: PhaseWeb, Summary: "WAF detection", SafePrefixes: [][]string{{"wafw00f"}}},
+	{Name: "sqlmap", Phase: PhaseWeb, Summary: "SQL injection exploitation", Offensive: true},
+	{Name: "dalfox", Phase: PhaseWeb, Summary: "XSS scanner", Offensive: true},
+	{Name: "arjun", Phase: PhaseWeb, Summary: "HTTP parameter discovery", SafePrefixes: [][]string{{"arjun"}}},
+
+	// ---- content discovery ----
+	{Name: "gobuster", Phase: PhaseContent, Summary: "directory/DNS/vhost brute force"},
+	{Name: "ffuf", Phase: PhaseContent, Summary: "web fuzzer"},
+	{Name: "feroxbuster", Phase: PhaseContent, Summary: "recursive content discovery"},
+	{Name: "dirb", Phase: PhaseContent, Summary: "web content scanner"},
+	{Name: "katana", Phase: PhaseContent, Summary: "web crawler", SafePrefixes: [][]string{{"katana"}}},
+	{Name: "gau", Phase: PhaseContent, Summary: "fetch known URLs", SafePrefixes: [][]string{{"gau"}}},
+
+	// ---- exploitation ----
+	{Name: "metasploit", Phase: PhaseExploit, Summary: "exploitation framework (msfconsole)", Offensive: true},
+	{Name: "msfvenom", Phase: PhaseExploit, Summary: "payload generation", Offensive: true},
+	{Name: "searchsploit", Phase: PhaseExploit, Summary: "exploit-db search", SafePrefixes: [][]string{{"searchsploit"}}},
+	{Name: "commix", Phase: PhaseExploit, Summary: "command-injection exploitation", Offensive: true},
+
+	// ---- credential attacks ----
+	{Name: "hydra", Phase: PhaseCreds, Summary: "network login brute force", Offensive: true},
+	{Name: "medusa", Phase: PhaseCreds, Summary: "parallel login brute force", Offensive: true},
+	{Name: "john", Phase: PhaseCreds, Summary: "password cracking (John the Ripper)", Offensive: true},
+	{Name: "hashcat", Phase: PhaseCreds, Summary: "GPU password cracking", Offensive: true},
+
+	// ---- utilities ----
+	{Name: "curl", Phase: PhaseUtility, Summary: "HTTP client", SafePrefixes: [][]string{{"curl"}}},
+	{Name: "openssl", Phase: PhaseUtility, Summary: "TLS inspection", SafePrefixes: [][]string{{"openssl", "s_client"}}},
+	{Name: "nc", Phase: PhaseUtility, Summary: "netcat (banner grab)"},
+}
+
+var byName = func() map[string]Tool {
+	m := make(map[string]Tool, len(catalog))
+	for _, t := range catalog {
+		m[t.Name] = t
+	}
+	return m
+}()
+
+// All returns the full catalog sorted by phase then name.
+func All() []Tool {
+	out := append([]Tool{}, catalog...)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Phase != out[j].Phase {
+			return out[i].Phase < out[j].Phase
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
+// Lookup returns the catalog entry for a program name, if known.
+func Lookup(name string) (Tool, bool) {
+	t, ok := byName[name]
+	return t, ok
+}
+
+// DefaultSafePrefixes collects the safe argv prefixes of every non-offensive
+// tool, for seeding guard.Rules. Operators can trim this to taste.
+func DefaultSafePrefixes() [][]string {
+	var out [][]string
+	for _, t := range catalog {
+		if t.Offensive {
+			continue
+		}
+		out = append(out, t.SafePrefixes...)
+	}
+	return out
+}

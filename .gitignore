@@ -1,0 +1,12 @@
+# Binaries
+/huitz
+*.exe
+
+# Runtime data
+*.db
+*.db-shm
+*.db-wal
+/huitz-data/
+
+# Env
+.env

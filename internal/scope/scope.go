@@ -1,0 +1,145 @@
+// Package scope decides whether a target address is inside an engagement's
+// authorized boundary. It is the first brake on HUITZ's autonomy: the engine
+// and the sandbox consult a Policy before acting against any host, and the
+// never-list is enforced ahead of any allow rule so reserved and internal
+// ranges can never be reached even if an operator mistypes a scope rule.
+package scope
+
+import (
+	"fmt"
+	"net"
+	"net/netip"
+	"strings"
+
+	"github.com/fernandocadena/huitz/internal/domain"
+)
+
+// Policy is a compiled, immutable scope decision function for one company.
+type Policy struct {
+	domains []domainRule
+	cidrs   []netip.Prefix
+	never   []netip.Prefix
+}
+
+type domainRule struct {
+	// suffix is the bare domain; wildcard reports whether subdomains match.
+	suffix   string
+	wildcard bool
+}
+
+// DefaultNever are ranges no engagement may ever reach: loopback, link-local
+// (incl. cloud metadata 169.254.169.254), private RFC1918 / ULA, and
+// unspecified. They are enforced regardless of scope rules.
+var DefaultNever = []string{
+	"127.0.0.0/8", "::1/128",
+	"169.254.0.0/16", "fe80::/10",
+	"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+	"fc00::/7",
+	"0.0.0.0/8", "::/128",
+}
+
+// Compile builds a Policy from a company's scope rules plus the never-list.
+// extraNever lets the operator add site-specific forbidden ranges.
+func Compile(rules []domain.ScopeRule, extraNever []string) (*Policy, error) {
+	p := &Policy{}
+	for _, r := range rules {
+		switch r.Kind {
+		case "domain":
+			p.domains = append(p.domains, parseDomainRule(r.Value))
+		case "cidr":
+			pfx, err := netip.ParsePrefix(strings.TrimSpace(r.Value))
+			if err != nil {
+				return nil, fmt.Errorf("scope rule %s: invalid cidr %q: %w", r.ID, r.Value, err)
+			}
+			p.cidrs = append(p.cidrs, pfx.Masked())
+		default:
+			return nil, fmt.Errorf("scope rule %s: unknown kind %q", r.ID, r.Kind)
+		}
+	}
+	for _, c := range append(append([]string{}, DefaultNever...), extraNever...) {
+		pfx, err := netip.ParsePrefix(strings.TrimSpace(c))
+		if err != nil {
+			return nil, fmt.Errorf("never-list: invalid cidr %q: %w", c, err)
+		}
+		p.never = append(p.never, pfx.Masked())
+	}
+	return p, nil
+}
+
+func parseDomainRule(v string) domainRule {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if strings.HasPrefix(v, "*.") {
+		return domainRule{suffix: v[2:], wildcard: true}
+	}
+	return domainRule{suffix: v}
+}
+
+// Decision is the result of a scope check.
+type Decision struct {
+	Allowed bool
+	// Reason explains a denial (empty when allowed).
+	Reason string
+}
+
+// AllowHost decides a hostname. A literal IP is checked against the never-list
+// and CIDR rules; a domain name is checked against the domain rules. A name
+// that only matches via resolution is the sandbox's concern — this is the
+// textual scope gate.
+func (p *Policy) AllowHost(host string) Decision {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return Decision{Reason: "empty host"}
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return p.AllowIP(ip)
+	}
+	// Domain name.
+	for _, d := range p.domains {
+		if !d.wildcard && host == d.suffix {
+			return Decision{Allowed: true}
+		}
+		if d.wildcard && strings.HasSuffix(host, "."+d.suffix) {
+			return Decision{Allowed: true}
+		}
+	}
+	return Decision{Reason: "host not in scope: " + host}
+}
+
+// AllowIP decides a parsed IP against the never-list (first) then CIDR rules.
+func (p *Policy) AllowIP(ip netip.Addr) Decision {
+	ip = ip.Unmap()
+	for _, n := range p.never {
+		if prefixContains(n, ip) {
+			return Decision{Reason: "address in never-list (reserved/internal): " + ip.String()}
+		}
+	}
+	for _, c := range p.cidrs {
+		if prefixContains(c, ip) {
+			return Decision{Allowed: true}
+		}
+	}
+	return Decision{Reason: "address not in scope: " + ip.String()}
+}
+
+// AllowAddr decides a "host:port" or bare host string.
+func (p *Policy) AllowAddr(addr string) Decision {
+	host := addr
+	if h, _, err := net.SplitHostPort(addr); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	return p.AllowHost(host)
+}
+
+func prefixContains(pfx netip.Prefix, ip netip.Addr) bool {
+	if pfx.Addr().Is4() != ip.Is4() {
+		return false
+	}
+	return pfx.Contains(ip)
+}
+
+// Empty reports whether the policy authorizes nothing (no scope rules). The
+// engine refuses to run a task whose company has an empty scope.
+func (p *Policy) Empty() bool {
+	return len(p.domains) == 0 && len(p.cidrs) == 0
+}
