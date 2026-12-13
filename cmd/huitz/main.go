@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/engine"
 	"github.com/fernandocadena/huitz/internal/skills"
 	"github.com/fernandocadena/huitz/internal/store"
+	"github.com/fernandocadena/huitz/internal/tools"
 )
 
 var version = "0.1.0"
@@ -38,6 +40,8 @@ func main() {
 			fmt.Fprintln(os.Stderr, "huitz:", err)
 			os.Exit(1)
 		}
+	case "doctor":
+		doctor()
 	case "version", "-v", "--version":
 		fmt.Printf("%s %s (%s)\n", brand.Name, version, brand.Descriptor)
 	case "help", "-h", "--help":
@@ -54,6 +58,7 @@ func usage() {
 
 Usage:
   huitz serve      Run the API server and autonomous engine (default)
+  huitz doctor     Report which catalog (Kali) tools are installed on this host
   huitz version    Print the version
   huitz help       Show this help
 
@@ -61,6 +66,24 @@ Configuration is read from the environment (see README): HUITZ_ADDR, HUITZ_DB,
 HUITZ_LLM_PROVIDER, HUITZ_LLM_MODEL, HUITZ_LLM_API_KEY, HUITZ_API_TOKEN,
 HUITZ_ALLOW_TOOL_EXEC, HUITZ_SKILLS_DIR, ...
 `)
+}
+
+// doctor reports host tool coverage so an operator knows what HUITZ can drive
+// on this machine (intended to run natively on Kali Linux).
+func doctor() {
+	cov := tools.Survey()
+	fmt.Printf("%s doctor — host tool coverage\n", brand.Name)
+	fmt.Printf("  installed: %d / %d catalog tools\n", cov.Installed, cov.Total)
+	fmt.Println("\n  present:")
+	for _, i := range tools.Discover() {
+		if i.Present {
+			fmt.Printf("    ✓ %-14s %s\n", i.Name, i.Path)
+		}
+	}
+	if len(cov.Missing) > 0 {
+		fmt.Println("\n  missing (install on Kali to widen coverage):")
+		fmt.Printf("    %s\n", strings.Join(cov.Missing, ", "))
+	}
 }
 
 func serve() error {

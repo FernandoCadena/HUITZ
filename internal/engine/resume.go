@@ -50,6 +50,9 @@ func (e *Engine) Decide(ctx context.Context, approvalID string, approved bool, b
 			_ = e.Store.UpdateTaskSpent(ctx, task.ID, task.Spent)
 			e.audit(ctx, task, "approval.approved", strings.Join(appr.Argv, " "),
 				map[string]string{"approval_id": appr.ID, "command_id": cmd.ID, "by": by, "exit": fmt.Sprint(cmd.ExitCode)})
+			if len(appr.Argv) > 0 {
+				_ = e.ingestCommand(ctx, task.CompanyID, task.ID, policy, baseExe(appr.Argv[0]), cmd)
+			}
 		}
 	} else {
 		e.audit(ctx, task, "approval.denied", strings.Join(appr.Argv, " "),

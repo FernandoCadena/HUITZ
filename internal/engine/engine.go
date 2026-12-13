@@ -61,7 +61,13 @@ func New(st *store.Store, cfg config.Config, reg *skills.Registry) *Engine {
 			return llm.New(cfg.LLM)
 		},
 		Runner: func(policy *scope.Policy) sandbox.Runner {
-			return &sandbox.LocalRunner{AllowExec: cfg.AllowToolExec, Policy: policy}
+			return &sandbox.LocalRunner{
+				AllowExec: cfg.AllowToolExec,
+				Policy:    policy,
+				DataDir:   cfg.DataDir,
+				RunUser:   cfg.RunUser,
+				Wrap:      cfg.SandboxWrap,
+			}
 		},
 	}
 }

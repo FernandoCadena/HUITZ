@@ -45,7 +45,7 @@ METHOD
 	for _, s := range a.scopeRulesText(ctx) {
 		b.WriteString("  - " + s + "\n")
 	}
-	b.WriteString("\nTOOL CATALOG (Kali-oriented; availability depends on the sandbox image)\n")
+	b.WriteString("\nTOOL CATALOG (Kali suite; ✓ = installed on this host, prefer these)\n")
 	b.WriteString(toolCatalogText())
 
 	if skillsText := a.enabledSkillsText(); skillsText != "" {
@@ -74,8 +74,11 @@ func (a *agent) scopeRulesText(ctx context.Context) []string {
 func toolCatalogText() string {
 	var b strings.Builder
 	byPhase := map[tools.Phase][]string{}
-	for _, t := range tools.All() {
+	for _, t := range tools.Discover() {
 		label := t.Name
+		if t.Present {
+			label = "✓" + label
+		}
 		if t.Offensive {
 			label += " [intrusive, approval likely]"
 		}

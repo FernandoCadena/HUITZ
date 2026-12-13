@@ -46,13 +46,16 @@ const (
 	captureCap = 256 << 10 // 256 KiB
 )
 
-// Runner executes requests. LocalRunner is the Phase 1 implementation; a
-// DockerRunner will satisfy the same interface in Phase 2.
+// Runner executes requests.
 type Runner interface {
 	Run(ctx context.Context, req Request) (Result, error)
 }
 
-// LocalRunner runs tools as local subprocesses.
+// LocalRunner runs tools as local subprocesses. HUITZ is intended to run
+// natively on the operator's Kali host and reuse its installed suite, so this
+// is the primary runner. It hardens execution with a per-task working
+// directory, a scrubbed environment, resource limits, optional privilege drop
+// to an unprivileged user, and an optional firejail/bwrap wrapper.
 type LocalRunner struct {
 	// AllowExec gates real execution. When false, every Run is refused (safe
 	// default for a fresh install / dry runs).
@@ -60,6 +63,14 @@ type LocalRunner struct {
 	// Policy is the scope policy for the owning company; argv targets are
 	// checked against it. Nil disables the pre-check (not recommended).
 	Policy *scope.Policy
+	// DataDir is the base for per-task working directories. Empty uses a
+	// temp dir per run.
+	DataDir string
+	// RunUser, when set and HUITZ is root, is the user tools are dropped to.
+	RunUser string
+	// Wrap selects an isolation wrapper: "", "none", "firejail", "bwrap" or
+	// "auto".
+	Wrap string
 }
 
 // Run executes the request under its bounds.
@@ -100,8 +111,18 @@ func (r *LocalRunner) Run(ctx context.Context, req Request) (Result, error) {
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	// Build the hardened command: wrappers (rlimits, optional firejail/bwrap)
+	// in front of the real argv, a per-task working dir, a scrubbed env, and a
+	// privilege drop when configured. The recorded Command keeps the original
+	// argv so the audit trail shows the real tool invocation, not the wrappers.
+	workdir := r.workdir(req.TaskID)
+	finalArgv := r.wrapArgv(req.Argv, int(timeout.Seconds()))
+
 	start := time.Now()
-	ec := exec.CommandContext(runCtx, req.Argv[0], req.Argv[1:]...)
+	ec := exec.CommandContext(runCtx, finalArgv[0], finalArgv[1:]...)
+	ec.Dir = workdir
+	ec.Env = scrubbedEnv(workdir)
+	r.applyIsolation(ec) // platform-specific: process group + privilege drop
 	var out, errbuf capBuffer
 	out.cap, errbuf.cap = captureCap, captureCap
 	ec.Stdout = &out

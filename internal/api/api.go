@@ -329,7 +329,12 @@ func (s *Server) decideApproval(w http.ResponseWriter, r *http.Request) {
 // ---- handlers: catalog ----
 
 func (s *Server) listTools(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, tools.All())
+	// Report discovery (installed + resolved path) so operators see which of
+	// the host's Kali suite HUITZ can actually drive.
+	writeJSON(w, 200, map[string]any{
+		"coverage": tools.Survey(),
+		"tools":    tools.Discover(),
+	})
 }
 
 func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {

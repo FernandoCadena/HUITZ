@@ -1,0 +1,138 @@
+package sandbox
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+)
+
+// Resource-limit defaults applied via prlimit when available. These bound a
+// single tool run so a misbehaving tool cannot exhaust the host.
+const (
+	rlimitNproc  = 512
+	rlimitFsize  = 1 << 30 // 1 GiB per output file
+	rlimitAS     = 4 << 30 // 4 GiB address space
+	rlimitNofile = 4096
+	cpuSlackSecs = 30 // CPU-seconds allowed beyond the wall timeout
+)
+
+// workdir returns (creating) the per-task working directory the tool runs in.
+// When DataDir is empty a temp dir is used. On a privilege drop the directory
+// is chowned so the unprivileged user can write to it.
+func (r *LocalRunner) workdir(taskID string) string {
+	var dir string
+	if r.DataDir != "" && taskID != "" {
+		dir = filepath.Join(r.DataDir, "tasks", taskID, "work")
+	} else {
+		d, err := os.MkdirTemp("", "huitz-run-")
+		if err != nil {
+			return os.TempDir()
+		}
+		dir = d
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return os.TempDir()
+	}
+	r.chownForDrop(dir) // platform-specific; no-op unless dropping privileges
+	return dir
+}
+
+// scrubbedEnv returns a minimal environment, dropping all inherited variables
+// (including HUITZ_* and any provider API keys) so a tool never sees HUITZ's
+// secrets. HOME/TMPDIR point at the task working directory.
+func scrubbedEnv(workdir string) []string {
+	return []string{
+		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"HOME=" + workdir,
+		"TMPDIR=" + workdir,
+		"LANG=C.UTF-8",
+		"LC_ALL=C.UTF-8",
+		"HUITZ_SANDBOX=1",
+	}
+}
+
+// wrapArgv prepends resource-limit and optional isolation wrappers in front of
+// the real argv, using only tools that are installed. The real argv is always
+// the tail, so the recorded command stays truthful.
+func (r *LocalRunner) wrapArgv(argv []string, wallSecs int) []string {
+	final := append([]string{}, argv...)
+
+	// Resource limits via prlimit (util-linux; present on Kali).
+	if path, err := exec.LookPath("prlimit"); err == nil {
+		cpu := wallSecs + cpuSlackSecs
+		if cpu <= 0 {
+			cpu = 60
+		}
+		pre := []string{path,
+			"--cpu=" + strconv.Itoa(cpu),
+			"--nproc=" + strconv.Itoa(rlimitNproc),
+			"--fsize=" + strconv.Itoa(rlimitFsize),
+			"--as=" + strconv.Itoa(rlimitAS),
+			"--nofile=" + strconv.Itoa(rlimitNofile),
+			"--",
+		}
+		final = append(pre, final...)
+	}
+
+	// Optional filesystem isolation wrapper (outermost).
+	if wrap := r.pickWrapper(); wrap != nil {
+		final = append(wrap, final...)
+	}
+	return final
+}
+
+// pickWrapper returns the isolation wrapper prefix, or nil when disabled or the
+// selected wrapper is not installed. Network stays reachable (tools need it);
+// the wrapper restricts the filesystem.
+func (r *LocalRunner) pickWrapper() []string {
+	choice := r.Wrap
+	if choice == "" || choice == "none" {
+		return nil
+	}
+	firejail, haveFJ := lookInstalled("firejail")
+	bwrap, haveBW := lookInstalled("bwrap")
+
+	switch choice {
+	case "auto":
+		if haveFJ {
+			return firejailPrefix(firejail)
+		}
+		if haveBW {
+			return bwrapPrefix(bwrap)
+		}
+		return nil
+	case "firejail":
+		if haveFJ {
+			return firejailPrefix(firejail)
+		}
+	case "bwrap":
+		if haveBW {
+			return bwrapPrefix(bwrap)
+		}
+	}
+	return nil
+}
+
+func firejailPrefix(path string) []string {
+	// Keep network, drop a default profile's surprises, give a private home.
+	return []string{path, "--quiet", "--noprofile", "--private"}
+}
+
+func bwrapPrefix(path string) []string {
+	// Read-only root, writable cwd, own PID namespace, shared network.
+	return []string{path,
+		"--ro-bind", "/", "/",
+		"--dev", "/dev",
+		"--proc", "/proc",
+		"--tmpfs", "/tmp",
+		"--unshare-pid",
+		"--share-net",
+		"--die-with-parent",
+	}
+}
+
+func lookInstalled(name string) (string, bool) {
+	p, err := exec.LookPath(name)
+	return p, err == nil
+}

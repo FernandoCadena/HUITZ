@@ -49,11 +49,38 @@ cmd/huitz ── API HTTP (JSON, bearer token)
    es inapelable; `allow` solo por prefijo de argv bendecido; todo lo demás va a
    **aprobación humana**.
 3. **Budgets** — turnos, tokens, tool-calls y wall-clock por task.
-4. **Sandbox** — timeout + captura acotada; `HUITZ_ALLOW_TOOL_EXEC=0` por
-   defecto (dry-run seguro en instalación nueva).
+4. **Sandbox** — ejecución endurecida al correr nativo en Kali: workdir por
+   task, env limpio (sin filtrar secretos/HUITZ_*), rlimits vía `prlimit`, drop
+   opcional a un usuario sin privilegios, y wrapper opcional `firejail`/`bwrap`.
+   `HUITZ_ALLOW_TOOL_EXEC=0` por defecto (dry-run seguro).
 5. **Auditoría** — bitácora inmutable de cada decisión, gate y comando.
 
-## Quick start
+## Instalación en Kali (recomendada)
+
+HUITZ está pensada para correr **nativa en Kali Linux** y reutilizar su suite ya
+instalada. Desde un checkout del repo:
+
+```bash
+sudo ./deploy/install-kali.sh
+```
+
+Instala HUITZ en `/opt/huitz`, crea el usuario de servicio `huitz`, el estado en
+`/var/lib/huitz`, la config en `/etc/huitz/huitz.env` y un servicio systemd.
+Luego edita la config y arranca:
+
+```bash
+sudo nano /etc/huitz/huitz.env     # LLM key, API token, HUITZ_ALLOW_TOOL_EXEC=1
+sudo systemctl start huitz
+journalctl -u huitz -f
+```
+
+Comprueba qué herramientas del catálogo están instaladas:
+
+```bash
+huitz doctor
+```
+
+## Quick start (desde fuente)
 
 ```bash
 go build -o huitz ./cmd/huitz
@@ -98,6 +125,8 @@ curl -s -XPOST localhost:8799/api/approvals/<id>/decide -H "$TOK" -d '{"approved
 | `HUITZ_LLM_MODEL` | `claude-sonnet-4-5` | Modelo |
 | `HUITZ_LLM_API_KEY` | — | Clave del proveedor |
 | `HUITZ_ALLOW_TOOL_EXEC` | `false` | Habilita ejecución real de tools |
+| `HUITZ_SANDBOX_WRAP` | `none` | Wrapper de aislamiento: `none`·`firejail`·`bwrap`·`auto` |
+| `HUITZ_RUN_USER` | — | Usuario al que se baja cada tool (si HUITZ corre como root) |
 | `HUITZ_SKILLS_DIR` | `skills` | Directorio de skills a cargar |
 | `HUITZ_BUDGET_*` | varios | `TURNS`, `TOKENS`, `TOOL_CALLS`, `WALL_MINUTES` |
 
@@ -115,10 +144,18 @@ sandbox, budget y auditoría.
 - **Fase 1 (hecho):** dominio, config, store SQLite, scope+guard+budgets,
   proveedores LLM, catálogo Kali, skills cargables, motor autónomo con
   aprobación/resume, API HTTP + CLI. Tests de las piezas de seguridad.
-- **Fase 2:** backend de sandbox con Docker + egress proxy que imponga el scope
-  a nivel de red; captura de tráfico (MITM) como evidencia; retests de findings.
-- **Fase 3:** separación real planner/worker, notificaciones, reportes, soporte
+- **Fase 2 (hecho):** ejecución nativa en Kali — descubrimiento de tools
+  (`huitz doctor`), sandbox endurecido (workdir, env limpio, rlimits, drop de
+  privilegios, firejail/bwrap opcional), ingestión automática de salidas
+  (nmap XML, httpx/dnsx/subfinder JSON) al grafo de assets filtrada por scope,
+  e instalador systemd. Tests nuevos.
+- **Fase 3 (pendiente):** captura de tráfico (MITM) como evidencia por finding,
+  retests de findings, separación real planner/worker, notificaciones, reportes,
   PostgreSQL conmutable, y un dashboard mínimo opcional (tokens de marca listos).
+
+> Nota de seguridad (Kali-native): al correr sin un egress proxy, el scope a
+> nivel de red no se impone por sandbox de red. Los frenos primarios son el
+> pre-check de scope sobre el argv + guard (deny/approval) + budgets + auditoría.
 
 ## Licencia
 

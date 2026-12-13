@@ -153,8 +153,20 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 			return "sandbox refused: " + res.Refused, ctrlContinue
 		}
 		a.eng.audit(ctx, a.task, "tool.run", strings.Join(in.Argv, " "), map[string]string{"command_id": cmd.ID, "exit": fmt.Sprint(cmd.ExitCode)})
-		return formatCommandResult(cmd), ctrlContinue
+		out := formatCommandResult(cmd)
+		if summary := a.ingestOutput(ctx, baseExe(in.Argv[0]), cmd); summary != "" {
+			out += summary
+		}
+		return out, ctrlContinue
 	}
+}
+
+// baseExe returns the program's base name (so "/usr/bin/nmap" ingests as nmap).
+func baseExe(p string) string {
+	if i := strings.LastIndexAny(p, "/\\"); i >= 0 {
+		return p[i+1:]
+	}
+	return p
 }
 
 func (a *agent) doAddIntent(ctx context.Context, input json.RawMessage) (string, control) {

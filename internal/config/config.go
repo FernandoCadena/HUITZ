@@ -32,6 +32,12 @@ type Config struct {
 	// AllowToolExec gates real tool execution. When false the sandbox refuses
 	// to run anything (dry-run / safe default for a fresh install).
 	AllowToolExec bool
+	// RunUser, when set and HUITZ runs as root, is the unprivileged user tools
+	// are dropped to before exec (recommended on Kali: a dedicated "huitz" user).
+	RunUser string
+	// SandboxWrap selects an optional isolation wrapper: "none" (default),
+	// "firejail", "bwrap" or "auto" (use whichever is installed).
+	SandboxWrap string
 }
 
 // LLMProfile configures one model endpoint.
@@ -104,6 +110,8 @@ func Load() (Config, error) {
 			MaxTokens: envInt("HUITZ_LLM_MAX_TOKENS", 4096),
 		},
 		AllowToolExec: envBool("HUITZ_ALLOW_TOOL_EXEC", false),
+		RunUser:       strings.TrimSpace(os.Getenv("HUITZ_RUN_USER")),
+		SandboxWrap:   strings.ToLower(env("HUITZ_SANDBOX_WRAP", "none")),
 	}
 	if err := c.validate(); err != nil {
 		return Config{}, err

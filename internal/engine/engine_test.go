@@ -107,6 +107,63 @@ func TestEngineHappyPath(t *testing.T) {
 	}
 }
 
+// After an allowed tool runs, HUITZ auto-ingests its output into the asset
+// graph (scope-filtered).
+func TestEngineAutoIngestsAssets(t *testing.T) {
+	st, _ := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	defer st.Close()
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	_, _ = st.AddScopeRule(ctx, co.ID, "cidr", "203.0.113.0/24", "")
+	_, _ = st.AddScopeRule(ctx, co.ID, "domain", "*.example.com", "")
+	task, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "scan",
+		Budget: domain.Budget{Turns: 10, ToolCalls: 10, WallClock: time.Minute}})
+
+	nmapXML := `<nmaprun><host><address addr="203.0.113.5" addrtype="ipv4"/>` +
+		`<hostnames><hostname name="web.example.com"/></hostnames>` +
+		`<ports><port protocol="tcp" portid="443"><state state="open"/><service name="https"/></port></ports></host></nmaprun>`
+
+	xmlRunner := runnerFunc(func(ctx context.Context, req sandbox.Request) (sandbox.Result, error) {
+		return sandbox.Result{Command: domain.Command{TaskID: req.TaskID, Argv: req.Argv, ExitCode: 0, Stdout: nmapXML, StartedAt: time.Now()}}, nil
+	})
+
+	fp := &fakeProvider{responses: []llm.Response{
+		{ToolCalls: []llm.ToolCall{call("run_tool", map[string]any{"argv": []string{"nmap", "-sT", "-oX", "-", "203.0.113.5"}, "rationale": "scan"})}},
+		{ToolCalls: []llm.ToolCall{call("complete", map[string]string{"summary": "done"})}},
+	}}
+	eng := &Engine{
+		Store: st, Cfg: config.Config{}, Skills: skills.NewRegistry(),
+		Guard:    guard.Rules{AllowPrefixes: [][]string{{"nmap", "-sT"}}, DenyExecutables: guard.DefaultDenyExecutables},
+		Provider: func(string) (llm.Provider, error) { return fp, nil },
+		Runner:   func(*scope.Policy) sandbox.Runner { return xmlRunner },
+	}
+	if err := eng.Run(ctx, task.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	assets, _ := st.ListAssets(ctx, co.ID)
+	var host, dom, svc int
+	for _, a := range assets {
+		switch a.Kind {
+		case domain.AssetHost:
+			host++
+		case domain.AssetDomain:
+			dom++
+		case domain.AssetService:
+			svc++
+		}
+	}
+	if host != 1 || dom != 1 || svc != 1 {
+		t.Fatalf("auto-ingest mismatch: host=%d dom=%d svc=%d (assets=%d)", host, dom, svc, len(assets))
+	}
+}
+
+// runnerFunc adapts a func to the sandbox.Runner interface.
+type runnerFunc func(context.Context, sandbox.Request) (sandbox.Result, error)
+
+func (f runnerFunc) Run(ctx context.Context, req sandbox.Request) (sandbox.Result, error) {
+	return f(ctx, req)
+}
+
 // An intrusive command with no blessed prefix must block the task for approval,
 // and approving it must resume and finish.
 func TestEngineApprovalGateBlocksAndResumes(t *testing.T) {

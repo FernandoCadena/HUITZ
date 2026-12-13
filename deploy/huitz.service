@@ -1,0 +1,28 @@
+[Unit]
+Description=HUITZ — AI Offensive Security (autonomous pentesting engine)
+Documentation=https://github.com/FernandoCadena/HUITZ
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# HUITZ runs as a service account; tools are dropped to HUITZ_RUN_USER at exec.
+User=huitz
+Group=huitz
+WorkingDirectory=/opt/huitz
+EnvironmentFile=/etc/huitz/huitz.env
+ExecStart=/opt/huitz/huitz serve
+Restart=on-failure
+RestartSec=3
+
+# Hardening of the service process itself (the tools it spawns are bounded by
+# HUITZ's own sandbox: rlimits, scrubbed env, optional firejail/bwrap).
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/huitz /var/lib/huitz
+StateDirectory=huitz
+
+[Install]
+WantedBy=multi-user.target
