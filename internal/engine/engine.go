@@ -52,6 +52,7 @@ type Engine struct {
 // New builds an Engine with default wiring from config.
 func New(st *store.Store, cfg config.Config, reg *skills.Registry) *Engine {
 	g := guard.NewDefaultRules()
+	g.AllowPrefixes = append(g.AllowPrefixes, cfg.AllowPrefixes...)
 	return &Engine{
 		Store:  st,
 		Cfg:    cfg,

@@ -147,8 +147,31 @@ func (a *agent) kickoff(ctx context.Context) string {
 		}
 		b.WriteByte('\n')
 	}
+	// Recent command output, so a resumed task (e.g. after an approval) sees the
+	// evidence it already gathered rather than re-running tools.
+	cmds, _ := a.eng.Store.ListCommands(ctx, a.task.ID)
+	if n := len(cmds); n > 0 {
+		b.WriteString("RECENT COMMAND OUTPUT:\n")
+		start := 0
+		if n > 5 {
+			start = n - 5
+		}
+		for _, c := range cmds[start:] {
+			fmt.Fprintf(&b, "  $ %s  (exit=%d)\n%s\n", strings.Join(c.Argv, " "), c.ExitCode, indentClip(c.Stdout+c.Stderr, 1500))
+		}
+		b.WriteByte('\n')
+	}
 	b.WriteString("Begin. Plan your next intent, then act. Stay in scope.")
 	return b.String()
+}
+
+// indentClip clips text and indents each line for readable context blocks.
+func indentClip(s string, n int) string {
+	s = clip(strings.TrimSpace(s), n)
+	if s == "" {
+		return "    (no output)"
+	}
+	return "    " + strings.ReplaceAll(s, "\n", "\n    ")
 }
 
 func shortID(id string) string {

@@ -125,6 +125,7 @@ curl -s -XPOST localhost:8799/api/approvals/<id>/decide -H "$TOK" -d '{"approved
 | `HUITZ_LLM_MODEL` | `claude-sonnet-4-5` | Modelo |
 | `HUITZ_LLM_API_KEY` | — | Clave del proveedor |
 | `HUITZ_ALLOW_TOOL_EXEC` | `false` | Habilita ejecución real de tools |
+| `HUITZ_ALLOW_PREFIXES` | — | Prefijos de argv bendecidos (autorun sin aprobación), ej. `nmap -sT; httpx; curl -I` |
 | `HUITZ_SANDBOX_WRAP` | `none` | Wrapper de aislamiento: `none`·`firejail`·`bwrap`·`auto` |
 | `HUITZ_RUN_USER` | — | Usuario al que se baja cada tool (si HUITZ corre como root) |
 | `HUITZ_SKILLS_DIR` | `skills` | Directorio de skills a cargar |

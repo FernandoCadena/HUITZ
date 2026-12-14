@@ -38,6 +38,10 @@ type Config struct {
 	// SandboxWrap selects an optional isolation wrapper: "none" (default),
 	// "firejail", "bwrap" or "auto" (use whichever is installed).
 	SandboxWrap string
+	// AllowPrefixes are operator-blessed argv prefixes that may run without
+	// approval. Parsed from HUITZ_ALLOW_PREFIXES: prefixes separated by ';',
+	// argv tokens within a prefix by spaces (e.g. "nmap -sT; httpx; curl -I").
+	AllowPrefixes [][]string
 }
 
 // LLMProfile configures one model endpoint.
@@ -112,6 +116,7 @@ func Load() (Config, error) {
 		AllowToolExec: envBool("HUITZ_ALLOW_TOOL_EXEC", false),
 		RunUser:       strings.TrimSpace(os.Getenv("HUITZ_RUN_USER")),
 		SandboxWrap:   strings.ToLower(env("HUITZ_SANDBOX_WRAP", "none")),
+		AllowPrefixes: parsePrefixes(os.Getenv("HUITZ_ALLOW_PREFIXES")),
 	}
 	if err := c.validate(); err != nil {
 		return Config{}, err
@@ -148,6 +153,18 @@ func envInt(k string, def int) int {
 		}
 	}
 	return def
+}
+
+// parsePrefixes splits "nmap -sT; httpx; curl -I" into argv prefixes.
+func parsePrefixes(v string) [][]string {
+	var out [][]string
+	for _, part := range strings.Split(v, ";") {
+		fields := strings.Fields(part)
+		if len(fields) > 0 {
+			out = append(out, fields)
+		}
+	}
+	return out
 }
 
 func envBool(k string, def bool) bool {
