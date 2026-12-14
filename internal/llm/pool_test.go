@@ -11,8 +11,8 @@ import (
 type stubProvider struct{ name string }
 
 func (s stubProvider) Chat(context.Context, Request) (Response, error) { return Response{}, nil }
-func (s stubProvider) Name() string                                   { return "stub" }
-func (s stubProvider) Model() string                                  { return s.name }
+func (s stubProvider) Name() string                                    { return "stub" }
+func (s stubProvider) Model() string                                   { return s.name }
 
 func poolOf(profs ...config.LLMProfile) *Pool {
 	p := &Pool{threshold: 2, cooldown: 50 * time.Millisecond}
