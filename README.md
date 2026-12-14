@@ -250,8 +250,14 @@ Varios playbooks de ARTEX están, a su vez, adaptados de terceros (p. ej.
   Conocimiento/RSI **(hecho)** — el agente guarda lecciones reutilizables con
   `record_lesson` (scope `generic` o una tech/tipo de objetivo); se recuerdan en
   el prompt de runs futuros cuando aplican al objetivo, con contador de uso, y el
-  operador las cura (`GET`/`POST /api/lessons`, toggle enable). Pendiente de
-  Tier 3: MCP.
+  operador las cura (`GET`/`POST /api/lessons`, toggle enable).
+  MCP **(hecho, solo-lectura)** — con `HUITZ_MCP_ENABLED=1` HUITZ expone un
+  endpoint Model Context Protocol (JSON-RPC 2.0, bearer) en `POST /mcp` con tools
+  de consulta (`huitz_list_companies/_findings/_assets/_coverage`,
+  `huitz_verify_evidence`). **No se expone ejecución de tools por MCP** — correr
+  herramientas sigue detrás de scope/guard/approval. Consumir servidores MCP
+  externos queda como futuro (ejecutar tools de terceros sortearía los frenos).
+  **Tier 3 completo.**
 - **Tier 4 (pendiente):** 
   reportes, notificaciones, enriquecimiento, templates de task, archivado con
   integridad, screenshots, scheduler, PostgreSQL conmutable, Ghidra self-hosted.

@@ -60,6 +60,12 @@ type Config struct {
 	// to the planner (planner-worker mode only; 0 = a sensible default).
 	WorkerToolCalls int
 
+	// MCPEnabled exposes a read-only Model Context Protocol endpoint at /mcp
+	// (JSON-RPC 2.0, bearer-auth) so MCP clients can query engagements, assets,
+	// findings and verify evidence. Tool execution is never exposed over MCP; it
+	// stays behind HUITZ's scope/guard/approval. Default false.
+	MCPEnabled bool
+
 	// Web UI.
 	// WebEnabled serves the browser UI (default true).
 	WebEnabled bool
@@ -161,6 +167,7 @@ func Load() (Config, error) {
 
 		Orchestrator:    strings.ToLower(env("HUITZ_ORCHESTRATOR", "single")),
 		WorkerToolCalls: envInt("HUITZ_WORKER_TOOL_CALLS", 6),
+		MCPEnabled:      envBool("HUITZ_MCP_ENABLED", false),
 
 		WebEnabled:          envBool("HUITZ_WEB_ENABLED", true),
 		CookieSecure:        envBool("HUITZ_COOKIE_SECURE", false),

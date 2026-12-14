@@ -17,6 +17,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/config"
 	"github.com/fernandocadena/huitz/internal/domain"
 	"github.com/fernandocadena/huitz/internal/engine"
+	"github.com/fernandocadena/huitz/internal/mcp"
 	"github.com/fernandocadena/huitz/internal/skills"
 	"github.com/fernandocadena/huitz/internal/store"
 	"github.com/fernandocadena/huitz/internal/tools"
@@ -82,6 +83,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/agents", s.auth(s.upsertAgent))
 	mux.HandleFunc("GET /api/tools", s.auth(s.listTools))
 	mux.HandleFunc("GET /api/skills", s.auth(s.listSkills))
+
+	// MCP (opt-in): a read-only Model Context Protocol endpoint, bearer-auth.
+	// Tool execution is never exposed here.
+	if s.Cfg.MCPEnabled {
+		mcpSrv := &mcp.Server{Store: s.Store, Evidence: s.Engine.Evidence, Version: s.Version}
+		mux.HandleFunc("POST /mcp", s.auth(mcpSrv.Handler()))
+	}
 
 	return logging(mux)
 }
