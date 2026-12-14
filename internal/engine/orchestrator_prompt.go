@@ -60,6 +60,11 @@ RULES OF ENGAGEMENT
 `, brand.Name, brand.Descriptor)
 
 	b.WriteString("GOAL: " + p.task.Goal + "\n\n")
+	if ls := p.eng.relevantLessons(ctx, p.task, 8); len(ls) > 0 {
+		b.WriteString("LESSONS FROM PAST RUNS (hints, not orders)\n")
+		b.WriteString(lessonsText(ls))
+		b.WriteByte('\n')
+	}
 	b.WriteString("AUTHORIZED SCOPE\n")
 	for _, s := range (&agent{eng: p.eng, task: p.task}).scopeRulesText(ctx) {
 		b.WriteString("  - " + s + "\n")

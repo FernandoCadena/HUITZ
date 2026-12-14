@@ -93,6 +93,15 @@ func buildToolSpecs() []llm.ToolSpec {
 			}, "title", "severity", "summary"),
 		},
 		{
+			Name:        "record_lesson",
+			Description: "Save a short, reusable lesson for future runs when you learn something that generalizes: a technique that worked, a dead end to avoid, or a tip. Set scope to a lowercase tag it applies to (a tech or target kind like \"wordpress\", or \"generic\"). Keep it one or two sentences. Do not record target-specific secrets.",
+			Schema: obj(map[string]any{
+				"scope": str,
+				"kind":  str,
+				"text":  str,
+			}, "text"),
+		},
+		{
 			Name:        "ask_operator",
 			Description: "Pause and ask the operator a question when you genuinely need a human decision, a credential hint, or a clarification that changes what you do next — not for routine progress. The task blocks until the operator answers; their answer is injected back when the task resumes. Use sparingly.",
 			Schema:      obj(map[string]any{"question": str}, "question"),
@@ -121,6 +130,8 @@ func (a *agent) dispatch(ctx context.Context, tc llm.ToolCall) (string, control)
 		return a.doRecordFinding(ctx, tc.Input)
 	case "ask_operator":
 		return a.doAskOperator(ctx, tc.Input)
+	case "record_lesson":
+		return a.doRecordLesson(ctx, tc.Input)
 	case "complete":
 		var in struct {
 			Summary string `json:"summary"`
@@ -362,6 +373,42 @@ func (a *agent) doAskOperator(ctx context.Context, input json.RawMessage) (strin
 		return "QUESTION QUEUED (" + q.ID + ") for the operator; continue with other work and do not wait on it.", ctrlContinue
 	}
 	return "BLOCKED: asked the operator \"" + in.Question + "\" (question " + q.ID + "). The task will pause until it is answered.", ctrlBlock
+}
+
+func (a *agent) doRecordLesson(ctx context.Context, input json.RawMessage) (string, control) {
+	var in struct {
+		Scope string `json:"scope"`
+		Kind  string `json:"kind"`
+		Text  string `json:"text"`
+	}
+	_ = json.Unmarshal(input, &in)
+	if strings.TrimSpace(in.Text) == "" {
+		return "record_lesson requires text", ctrlContinue
+	}
+	scope := strings.ToLower(strings.TrimSpace(in.Scope))
+	if scope == "" {
+		scope = "generic"
+	}
+	l, err := a.eng.Store.UpsertLesson(ctx, domain.Lesson{
+		Scope: scope, Kind: normalizeLessonKind(in.Kind), Text: strings.TrimSpace(in.Text),
+		Source: a.task.ID, Enabled: true,
+	})
+	if err != nil {
+		return "could not record lesson: " + err.Error(), ctrlContinue
+	}
+	a.eng.audit(ctx, a.task, "lesson.recorded", in.Text, map[string]string{"lesson_id": l.ID, "scope": scope})
+	return "lesson saved: " + l.ID, ctrlContinue
+}
+
+func normalizeLessonKind(s string) domain.LessonKind {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "worked", "works", "effective":
+		return domain.LessonWorked
+	case "avoid", "pitfall", "deadend", "dead-end":
+		return domain.LessonAvoid
+	default:
+		return domain.LessonTip
+	}
 }
 
 // recentTrafficEvidence returns the ids of up to n most recent traffic-evidence

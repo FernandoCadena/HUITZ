@@ -75,6 +75,9 @@ func (s *Server) Handler() http.Handler {
 
 	// Catalog.
 	mux.HandleFunc("GET /api/llm/pool", s.auth(s.llmPool))
+	mux.HandleFunc("GET /api/lessons", s.auth(s.listLessons))
+	mux.HandleFunc("POST /api/lessons", s.auth(s.upsertLesson))
+	mux.HandleFunc("POST /api/lessons/{id}/enable", s.auth(s.enableLesson))
 	mux.HandleFunc("GET /api/agents", s.auth(s.listAgents))
 	mux.HandleFunc("POST /api/agents", s.auth(s.upsertAgent))
 	mux.HandleFunc("GET /api/tools", s.auth(s.listTools))

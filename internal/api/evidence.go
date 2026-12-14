@@ -39,6 +39,52 @@ func (s *Server) listTaskEvidence(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, resp)
 }
 
+// listLessons returns reusable lessons (most-used first).
+func (s *Server) listLessons(w http.ResponseWriter, r *http.Request) {
+	ls, err := s.Store.ListLessons(r.Context(), false)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if ls == nil {
+		ls = []domain.Lesson{}
+	}
+	writeJSON(w, 200, ls)
+}
+
+// upsertLesson records or refreshes a lesson.
+func (s *Server) upsertLesson(w http.ResponseWriter, r *http.Request) {
+	var in domain.Lesson
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, 400, "invalid body")
+		return
+	}
+	if in.Text == "" {
+		writeErr(w, 400, "text is required")
+		return
+	}
+	in.Enabled = true
+	l, err := s.Store.UpsertLesson(r.Context(), in)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, l)
+}
+
+// enableLesson toggles a lesson on/off for operator curation.
+func (s *Server) enableLesson(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	if err := s.Store.SetLessonEnabled(r.Context(), r.PathValue("id"), in.Enabled); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"id": r.PathValue("id"), "enabled": in.Enabled})
+}
+
 // llmPool reports the LLM pool's profiles and live health.
 func (s *Server) llmPool(w http.ResponseWriter, r *http.Request) {
 	if s.Engine.Pool == nil {

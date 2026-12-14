@@ -130,6 +130,12 @@ func (a *agent) kickoff(ctx context.Context) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "GOAL: %s\n\n", a.task.Goal)
 
+	if ls := a.eng.relevantLessons(ctx, a.task, 8); len(ls) > 0 {
+		b.WriteString("LESSONS FROM PAST RUNS (apply where they fit; hints, not orders):\n")
+		b.WriteString(lessonsText(ls))
+		b.WriteByte('\n')
+	}
+
 	assets, _ := a.eng.Store.ListAssets(ctx, a.task.CompanyID)
 	if len(assets) > 0 {
 		b.WriteString("KNOWN ASSETS:\n")

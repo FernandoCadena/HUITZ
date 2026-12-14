@@ -326,6 +326,34 @@ type AgentProfile struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// LessonKind classifies a lesson learned across runs.
+type LessonKind string
+
+const (
+	// LessonWorked is a technique/approach that proved effective.
+	LessonWorked LessonKind = "worked"
+	// LessonAvoid is a dead end or pitfall to skip next time.
+	LessonAvoid LessonKind = "avoid"
+	// LessonTip is a general note.
+	LessonTip LessonKind = "tip"
+)
+
+// Lesson is reusable knowledge distilled from a run and recalled into future
+// runs' prompts. Scope is a lowercase tag the lesson applies to ("generic", or a
+// tech/target kind like "wordpress", "jboss"); a generic lesson always applies,
+// a tagged one applies when its tag appears in the goal or known assets.
+type Lesson struct {
+	ID        string     `json:"id"`
+	Scope     string     `json:"scope"`
+	Kind      LessonKind `json:"kind"`
+	Text      string     `json:"text"`
+	Source    string     `json:"source,omitempty"` // task id it came from
+	Uses      int        `json:"uses"`
+	Enabled   bool       `json:"enabled"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+}
+
 // ---------------------------------------------------------------------------
 // Evidence ledger (tamper-evident "receipts")
 // ---------------------------------------------------------------------------

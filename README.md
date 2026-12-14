@@ -247,7 +247,11 @@ Varios playbooks de ARTEX están, a su vez, adaptados de terceros (p. ej.
   enruta cada rol al perfil preferido sano, con health por fallos consecutivos,
   cooldown y fallback, y lo audita. Visible en `GET /api/llm/pool`. Así puedes
   usar un modelo grande para planear y uno rápido/barato para los workers.
-  Pendiente de Tier 3: conocimiento/RSI (lecciones), MCP.
+  Conocimiento/RSI **(hecho)** — el agente guarda lecciones reutilizables con
+  `record_lesson` (scope `generic` o una tech/tipo de objetivo); se recuerdan en
+  el prompt de runs futuros cuando aplican al objetivo, con contador de uso, y el
+  operador las cura (`GET`/`POST /api/lessons`, toggle enable). Pendiente de
+  Tier 3: MCP.
 - **Tier 4 (pendiente):** 
   reportes, notificaciones, enriquecimiento, templates de task, archivado con
   integridad, screenshots, scheduler, PostgreSQL conmutable, Ghidra self-hosted.

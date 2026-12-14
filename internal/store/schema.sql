@@ -247,3 +247,19 @@ CREATE TABLE IF NOT EXISTS agents (
     created_at   TIMESTAMP NOT NULL,
     updated_at   TIMESTAMP NOT NULL
 );
+
+-- Lessons: reusable knowledge distilled from runs and recalled into future
+-- prompts (HUITZ's lightweight cross-run self-improvement memory).
+CREATE TABLE IF NOT EXISTS lessons (
+    id          TEXT PRIMARY KEY,
+    scope       TEXT NOT NULL DEFAULT 'generic',
+    kind        TEXT NOT NULL DEFAULT 'tip',
+    text        TEXT NOT NULL,
+    source      TEXT NOT NULL DEFAULT '',
+    uses        INTEGER NOT NULL DEFAULT 0,
+    enabled     INTEGER NOT NULL DEFAULT 1,
+    created_at  TIMESTAMP NOT NULL,
+    updated_at  TIMESTAMP NOT NULL,
+    UNIQUE(scope, text)
+);
+CREATE INDEX IF NOT EXISTS idx_lessons_scope ON lessons(scope);

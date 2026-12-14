@@ -289,3 +289,39 @@ func TestMultiAgentDispatch(t *testing.T) {
 		t.Fatalf("state = %s, want done", got.State)
 	}
 }
+
+// A recorded lesson is recalled into a future task's context by scope relevance,
+// and its recall counter bumps.
+func TestLessonsRecordAndRecall(t *testing.T) {
+	ctx := context.Background()
+	eng, st, co, task := retestEngine(t, &fakeProvider{})
+	a := &agent{eng: eng, task: task}
+
+	// Agent records two lessons: one generic, one scoped to "wordpress".
+	if _, c := a.doRecordLesson(ctx, mustInput(map[string]string{"scope": "generic", "kind": "tip", "text": "enumerate before exploiting"})); c != ctrlContinue {
+		t.Fatal("record generic")
+	}
+	if _, c := a.doRecordLesson(ctx, mustInput(map[string]string{"scope": "wordpress", "kind": "worked", "text": "check xmlrpc.php"})); c != ctrlContinue {
+		t.Fatal("record wp")
+	}
+
+	// A task whose goal mentions wordpress should recall both.
+	wp, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "test the wordpress login"})
+	got := eng.relevantLessons(ctx, wp, 8)
+	if len(got) != 2 {
+		t.Fatalf("wordpress task recalled %d lessons, want 2", len(got))
+	}
+	// A task unrelated recalls only the generic one.
+	other, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "scan an smtp server"})
+	got = eng.relevantLessons(ctx, other, 8)
+	if len(got) != 1 || got[0].Scope != "generic" {
+		t.Fatalf("unrelated task recalled %+v, want only generic", got)
+	}
+	// Recall bumped uses.
+	all, _ := st.ListLessons(ctx, true)
+	for _, l := range all {
+		if l.Uses == 0 {
+			t.Fatalf("lesson %q never counted a use", l.Text)
+		}
+	}
+}

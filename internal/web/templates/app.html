@@ -50,6 +50,23 @@
     <p class="muted">The planner can dispatch workers under these personas (planner-worker mode).</p>
   </section>
   {{end}}
+
+  {{with .Data.Lessons}}
+  <section class="panel">
+    <h2>Lessons <span class="muted">({{len .}})</span></h2>
+    <table class="audit">
+      <tbody>
+      {{range .}}<tr>
+        <td><span class="badge {{if eq (printf "%s" .Kind) "worked"}}done{{else if eq (printf "%s" .Kind) "avoid"}}sev-high{{else}}muted{{end}}">{{.Kind}}</span></td>
+        <td><code>{{.Scope}}</code></td>
+        <td>{{.Text}}{{if not .Enabled}} <span class="muted">(disabled)</span>{{end}}</td>
+        <td class="muted">×{{.Uses}}</td>
+      </tr>{{end}}
+      </tbody>
+    </table>
+    <p class="muted">Recalled into future runs' prompts when they fit the target.</p>
+  </section>
+  {{end}}
 </main>
 {{template "foot" .}}
 </body></html>{{end}}
