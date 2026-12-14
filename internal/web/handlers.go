@@ -1,0 +1,504 @@
+package web
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/fernandocadena/huitz/internal/brand"
+	"github.com/fernandocadena/huitz/internal/domain"
+	"github.com/fernandocadena/huitz/internal/skills"
+	"github.com/fernandocadena/huitz/internal/webauth"
+)
+
+// view is the data every template receives.
+type view struct {
+	Title     string
+	User      *domain.User
+	CSRF      string
+	Err       string
+	OK        string
+	BrandName string
+	Tagline   string
+	Data      any
+}
+
+func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, v view) {
+	if u := userFrom(r); u != nil && v.User == nil {
+		v.User = u
+	}
+	if sess := sessionFrom(r); sess != nil && v.CSRF == "" {
+		v.CSRF = sess.CSRFToken
+	}
+	v.BrandName = brand.Name
+	v.Tagline = brand.Descriptor
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := s.tmpl.ExecuteTemplate(w, name, v); err != nil {
+		slog.Error("template render failed", "tmpl", name, "err", err.Error())
+	}
+}
+
+func (s *Server) renderError(w http.ResponseWriter, r *http.Request, code int, msg string) {
+	w.WriteHeader(code)
+	s.render(w, r, "error", view{Title: "Error", Err: msg})
+}
+
+// ---- login CSRF (pre-session, double-submit cookie) ----
+
+const loginCSRFCookie = "huitz_lcsrf"
+
+func (s *Server) issueLoginCSRF(w http.ResponseWriter, r *http.Request) string {
+	if c, err := r.Cookie(loginCSRFCookie); err == nil && len(c.Value) >= 32 {
+		return c.Value
+	}
+	tok := webauth.NewToken()
+	http.SetCookie(w, &http.Cookie{
+		Name: loginCSRFCookie, Value: tok, Path: "/login",
+		HttpOnly: true, Secure: s.Cfg.CookieSecure, SameSite: http.SameSiteLaxMode,
+		MaxAge: 600,
+	})
+	return tok
+}
+
+func (s *Server) checkLoginCSRF(r *http.Request) bool {
+	c, err := r.Cookie(loginCSRFCookie)
+	if err != nil || c.Value == "" {
+		return false
+	}
+	if err := r.ParseForm(); err != nil {
+		return false
+	}
+	if !webauth.ConstantTimeEqual(r.PostFormValue("csrf"), c.Value) {
+		return false
+	}
+	return sameOriginOK(r)
+}
+
+// sameOriginOK is a defense-in-depth check on top of the CSRF token. When the
+// browser sends an Origin it must match this host. A missing Origin, or the
+// opaque value "null" (which Chromium emits under a strict no-referrer policy),
+// carries no origin to compare, so the token alone governs — it is sufficient
+// on its own, since a foreign origin can neither read nor set our cookies.
+func sameOriginOK(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" || origin == "null" {
+		return true
+	}
+	return strings.HasSuffix(origin, "://"+r.Host)
+}
+
+// ---- auth handlers ----
+
+func (s *Server) getLogin(w http.ResponseWriter, r *http.Request) {
+	// Already authenticated? Go home.
+	if _, _, ok := s.currentUser(r); ok {
+		redirect(w, r, "/")
+		return
+	}
+	tok := s.issueLoginCSRF(w, r)
+	s.render(w, r, "login", view{Title: "Sign in", CSRF: tok})
+}
+
+func (s *Server) postLogin(w http.ResponseWriter, r *http.Request) {
+	if !s.checkLoginCSRF(r) {
+		s.renderError(w, r, http.StatusForbidden, "CSRF validation failed. Reload the login page and try again.")
+		return
+	}
+	username := strings.TrimSpace(r.PostFormValue("username"))
+	password := r.PostFormValue("password")
+	fail := func() {
+		// Uniform message + constant-ish path: never reveal which half was wrong.
+		tok := s.issueLoginCSRF(w, r)
+		w.WriteHeader(http.StatusUnauthorized)
+		s.render(w, r, "login", view{Title: "Sign in", CSRF: tok, Err: "Invalid credentials."})
+	}
+
+	user, err := s.Store.GetUserByUsername(r.Context(), username)
+	if err != nil {
+		// Spend work on a dummy hash to blunt username enumeration by timing.
+		_ = webauth.VerifyPassword("$2a$12$0000000000000000000000000000000000000000000000000000x", password)
+		fail()
+		return
+	}
+	if user.LockedUntil != nil && user.LockedUntil.After(time.Now()) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		s.render(w, r, "login", view{Title: "Sign in", CSRF: s.issueLoginCSRF(w, r),
+			Err: "Account temporarily locked after repeated failures. Try again later."})
+		return
+	}
+	if !webauth.VerifyPassword(user.PasswordHash, password) {
+		_ = s.Store.RecordLoginFailure(r.Context(), user.ID, lockThreshold, lockDuration)
+		fail()
+		return
+	}
+	_ = s.Store.ClearLoginFailures(r.Context(), user.ID)
+
+	// Clear the login CSRF cookie now that it is spent.
+	http.SetCookie(w, &http.Cookie{Name: loginCSRFCookie, Value: "", Path: "/login", MaxAge: -1})
+
+	if err := s.startSession(w, r, user.ID, user.MFAEnabled); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not start session.")
+		return
+	}
+	switch {
+	case user.MFAEnabled:
+		redirect(w, r, "/mfa")
+	case user.MustChange:
+		redirect(w, r, "/change-password")
+	default:
+		redirect(w, r, "/")
+	}
+}
+
+func (s *Server) postLogout(w http.ResponseWriter, r *http.Request) {
+	if sess := sessionFrom(r); sess != nil {
+		_ = s.Store.DeleteSession(r.Context(), sess.ID)
+	}
+	s.clearSessionCookie(w)
+	redirect(w, r, "/login")
+}
+
+func (s *Server) getMFAChallenge(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, "mfa", view{Title: "Two-factor"})
+}
+
+func (s *Server) postMFAChallenge(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	sess := sessionFrom(r)
+	code := strings.TrimSpace(r.PostFormValue("code"))
+	if !webauth.VerifyTOTP(user.MFASecret, code) {
+		w.WriteHeader(http.StatusUnauthorized)
+		s.render(w, r, "mfa", view{Title: "Two-factor", Err: "Invalid code."})
+		return
+	}
+	_ = s.Store.ClearSessionMFAPending(r.Context(), sess.ID)
+	if user.MustChange {
+		redirect(w, r, "/change-password")
+		return
+	}
+	redirect(w, r, "/")
+}
+
+func (s *Server) getChangePassword(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, "change_password", view{Title: "Change password"})
+}
+
+func (s *Server) postChangePassword(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	np := r.PostFormValue("new_password")
+	cp := r.PostFormValue("confirm_password")
+	if np != cp {
+		s.render(w, r, "change_password", view{Title: "Change password", Err: "Passwords do not match."})
+		return
+	}
+	if msg := webauth.PasswordPolicy(np, user.Username); msg != "" {
+		s.render(w, r, "change_password", view{Title: "Change password", Err: msg})
+		return
+	}
+	hash, err := webauth.HashPassword(np)
+	if err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not hash password.")
+		return
+	}
+	if err := s.Store.SetPassword(r.Context(), user.ID, hash); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not update password.")
+		return
+	}
+	// Invalidate every session (including this one) then mint a fresh, fully
+	// authenticated session so other devices are logged out.
+	_ = s.Store.DeleteUserSessions(r.Context(), user.ID)
+	if err := s.startSession(w, r, user.ID, false); err != nil {
+		s.clearSessionCookie(w)
+		redirect(w, r, "/login")
+		return
+	}
+	redirect(w, r, "/")
+}
+
+// ---- app handlers ----
+
+type dashboardData struct {
+	Companies []domain.Company
+	Tasks     []domain.Task
+	Findings  []domain.Finding
+	SevCount  map[string]int
+	Skills    []skills.Skill
+}
+
+func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	companies, _ := s.Store.ListCompanies(ctx)
+	tasks, _ := s.Store.ListTasks(ctx, "")
+	findings, _ := s.Store.ListFindings(ctx, "")
+	sev := map[string]int{}
+	for _, f := range findings {
+		sev[string(f.Severity)]++
+	}
+	if len(tasks) > 10 {
+		tasks = tasks[:10]
+	}
+	s.render(w, r, "dashboard", view{Title: "Dashboard", Data: dashboardData{
+		Companies: companies, Tasks: tasks, Findings: findings, SevCount: sev,
+		Skills: s.Skills.List(),
+	}})
+}
+
+func (s *Server) postCompany(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	if name == "" {
+		s.renderError(w, r, http.StatusBadRequest, "Company name is required.")
+		return
+	}
+	c, err := s.Store.CreateCompany(r.Context(), name)
+	if err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, err.Error())
+		return
+	}
+	redirect(w, r, "/companies/"+c.ID)
+}
+
+type companyData struct {
+	Company  domain.Company
+	Scope    []domain.ScopeRule
+	Assets   []domain.Asset
+	Tasks    []domain.Task
+	Findings []domain.Finding
+	Skills   []skills.Skill
+}
+
+func (s *Server) getCompany(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id := r.PathValue("id")
+	c, err := s.Store.GetCompany(ctx, id)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "Engagement not found.")
+		return
+	}
+	scope, _ := s.Store.ListScopeRules(ctx, id)
+	assets, _ := s.Store.ListAssets(ctx, id)
+	tasks, _ := s.Store.ListTasks(ctx, id)
+	findings, _ := s.Store.ListFindings(ctx, id)
+	s.render(w, r, "company", view{Title: c.Name, Data: companyData{
+		Company: c, Scope: scope, Assets: assets, Tasks: tasks, Findings: findings,
+		Skills: s.Skills.List(),
+	}})
+}
+
+func (s *Server) postScope(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id := r.PathValue("id")
+	kind := strings.TrimSpace(r.PostFormValue("kind"))
+	value := strings.TrimSpace(r.PostFormValue("value"))
+	note := strings.TrimSpace(r.PostFormValue("note"))
+	if kind != "domain" && kind != "cidr" {
+		s.renderError(w, r, http.StatusBadRequest, "Scope kind must be domain or cidr.")
+		return
+	}
+	if value == "" {
+		s.renderError(w, r, http.StatusBadRequest, "Scope value is required.")
+		return
+	}
+	if _, err := s.Store.AddScopeRule(ctx, id, kind, value, note); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, err.Error())
+		return
+	}
+	redirect(w, r, "/companies/"+id)
+}
+
+func (s *Server) postTask(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	companyID := strings.TrimSpace(r.PostFormValue("company_id"))
+	goal := strings.TrimSpace(r.PostFormValue("goal"))
+	if companyID == "" || goal == "" {
+		s.renderError(w, r, http.StatusBadRequest, "Engagement and goal are required.")
+		return
+	}
+	// A task cannot run without scope: refuse early with a clear message.
+	if rules, _ := s.Store.ListScopeRules(ctx, companyID); len(rules) == 0 {
+		s.renderError(w, r, http.StatusBadRequest,
+			"This engagement has no authorized scope yet. Add at least one in-scope domain or CIDR before launching a task.")
+		return
+	}
+	selSkills := r.PostForm["skills"]
+	task, err := s.Store.CreateTask(ctx, domain.Task{
+		CompanyID:  companyID,
+		Goal:       goal,
+		LLMProfile: strings.TrimSpace(r.PostFormValue("llm_profile")),
+		Skills:     selSkills,
+		Budget:     s.Cfg.DefaultBudget,
+	})
+	if err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.startTask(task.ID, selSkills)
+	redirect(w, r, "/tasks/"+task.ID)
+}
+
+// startTask runs the engine loop for a task in the background.
+func (s *Server) startTask(taskID string, enabledSkills []string) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+		defer cancel()
+		if err := s.Engine.Run(ctx, taskID, enabledSkills); err != nil {
+			slog.Warn("web: task run ended with error", "task", taskID, "err", err.Error())
+		}
+	}()
+}
+
+type taskData struct {
+	Task      domain.Task
+	Company   domain.Company
+	Intents   []domain.Intent
+	Commands  []domain.Command
+	Findings  []domain.Finding
+	Approvals []domain.Approval
+	Audit     []domain.AuditEvent
+}
+
+func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id := r.PathValue("id")
+	t, err := s.Store.GetTask(ctx, id)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "Task not found.")
+		return
+	}
+	company, _ := s.Store.GetCompany(ctx, t.CompanyID)
+	intents, _ := s.Store.ListIntents(ctx, id)
+	commands, _ := s.Store.ListCommands(ctx, id)
+	findings, _ := s.Store.ListFindings(ctx, t.CompanyID)
+	approvals, _ := s.Store.ListApprovals(ctx, id, false)
+	audit, _ := s.Store.ListAudit(ctx, id, 200)
+	// findings for this task only
+	var tf []domain.Finding
+	for _, f := range findings {
+		if f.TaskID == id {
+			tf = append(tf, f)
+		}
+	}
+	s.render(w, r, "task", view{Title: "Task", Data: taskData{
+		Task: t, Company: company, Intents: intents, Commands: commands,
+		Findings: tf, Approvals: approvals, Audit: audit,
+	}})
+}
+
+func (s *Server) postDecide(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id := r.PathValue("id")
+	approved := r.PostFormValue("decision") == "approve"
+	ap, err := s.Store.GetApproval(ctx, id)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "Approval not found.")
+		return
+	}
+	by := "web"
+	if u := userFrom(r); u != nil {
+		by = u.Username
+	}
+	// Resume the engine asynchronously; Decide records the decision and, when
+	// approved, continues the run.
+	task, _ := s.Store.GetTask(ctx, ap.TaskID)
+	go func(skills []string) {
+		rctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+		defer cancel()
+		if err := s.Engine.Decide(rctx, id, approved, by, skills); err != nil {
+			slog.Warn("web: approval resume ended with error", "approval", id, "err", err.Error())
+		}
+	}(task.Skills)
+	redirect(w, r, "/tasks/"+ap.TaskID)
+}
+
+// ---- settings & MFA ----
+
+type settingsData struct {
+	PendingSecret string
+	OTPAuthURI    string
+}
+
+func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, "settings", view{Title: "Settings"})
+}
+
+func (s *Server) postSettingsPassword(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	cur := r.PostFormValue("current_password")
+	if !webauth.VerifyPassword(user.PasswordHash, cur) {
+		s.render(w, r, "settings", view{Title: "Settings", Err: "Current password is incorrect."})
+		return
+	}
+	np := r.PostFormValue("new_password")
+	if np != r.PostFormValue("confirm_password") {
+		s.render(w, r, "settings", view{Title: "Settings", Err: "New passwords do not match."})
+		return
+	}
+	if msg := webauth.PasswordPolicy(np, user.Username); msg != "" {
+		s.render(w, r, "settings", view{Title: "Settings", Err: msg})
+		return
+	}
+	hash, err := webauth.HashPassword(np)
+	if err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not hash password.")
+		return
+	}
+	_ = s.Store.SetPassword(r.Context(), user.ID, hash)
+	s.render(w, r, "settings", view{Title: "Settings", OK: "Password updated."})
+}
+
+func (s *Server) postMFAEnroll(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	secret := webauth.NewTOTPSecret()
+	// Store disabled until the operator proves a working code.
+	if err := s.Store.SetMFA(r.Context(), user.ID, secret, false); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not start MFA enrollment.")
+		return
+	}
+	s.render(w, r, "settings", view{Title: "Settings", Data: settingsData{
+		PendingSecret: secret,
+		OTPAuthURI:    webauth.TOTPURI("HUITZ", user.Username, secret),
+	}})
+}
+
+func (s *Server) postMFAActivate(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	// Re-read to get the freshly enrolled secret.
+	fresh, err := s.Store.GetUser(r.Context(), user.ID)
+	if err != nil || fresh.MFASecret == "" {
+		s.renderError(w, r, http.StatusBadRequest, "Start MFA enrollment first.")
+		return
+	}
+	code := strings.TrimSpace(r.PostFormValue("code"))
+	if !webauth.VerifyTOTP(fresh.MFASecret, code) {
+		s.render(w, r, "settings", view{Title: "Settings", Err: "Code did not verify. Try again.",
+			Data: settingsData{PendingSecret: fresh.MFASecret, OTPAuthURI: webauth.TOTPURI("HUITZ", user.Username, fresh.MFASecret)}})
+		return
+	}
+	_ = s.Store.SetMFA(r.Context(), user.ID, fresh.MFASecret, true)
+	s.render(w, r, "settings", view{Title: "Settings", OK: "Two-factor authentication enabled."})
+}
+
+func (s *Server) postMFADisable(w http.ResponseWriter, r *http.Request) {
+	user := userFrom(r)
+	// Require the account password to turn MFA off.
+	if !webauth.VerifyPassword(user.PasswordHash, r.PostFormValue("current_password")) {
+		s.render(w, r, "settings", view{Title: "Settings", Err: "Password is incorrect; MFA not changed."})
+		return
+	}
+	_ = s.Store.SetMFA(r.Context(), user.ID, "", false)
+	s.render(w, r, "settings", view{Title: "Settings", OK: "Two-factor authentication disabled."})
+}
+
+// sortedSkills returns skills grouped offensive-last for display.
+func sortedSkills(all []skills.Skill) []skills.Skill {
+	out := append([]skills.Skill(nil), all...)
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Offensive != out[j].Offensive {
+			return !out[i].Offensive
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}

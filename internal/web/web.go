@@ -1,0 +1,290 @@
+// Package web serves HUITZ's browser UI. It is deliberately server-rendered
+// (html/template, no SPA, no client JS) so the attack surface is small and the
+// defenses are simple to get right: auto-escaped output, a strict
+// Content-Security-Policy with no inline scripts, opaque server-side sessions
+// in a hardened cookie, synchronizer-token CSRF on every mutation, same-origin
+// checks, and login lockout. The browser never sees the API bearer token; it
+// authenticates with a session cookie, and the UI talks to the store and
+// engine directly through these handlers.
+package web
+
+import (
+	"context"
+	"embed"
+	"html/template"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/fernandocadena/huitz/internal/config"
+	"github.com/fernandocadena/huitz/internal/domain"
+	"github.com/fernandocadena/huitz/internal/engine"
+	"github.com/fernandocadena/huitz/internal/skills"
+	"github.com/fernandocadena/huitz/internal/store"
+	"github.com/fernandocadena/huitz/internal/webauth"
+)
+
+//go:embed templates/*.html static/*
+var assets embed.FS
+
+const (
+	sessionCookie = "huitz_session"
+	sessionTTL    = 12 * time.Hour
+	lockThreshold = 5
+	lockDuration  = 15 * time.Minute
+)
+
+// Server renders and serves the web UI.
+type Server struct {
+	Store   *store.Store
+	Engine  *engine.Engine
+	Skills  *skills.Registry
+	Cfg     config.Config
+	Version string
+
+	tmpl *template.Template
+}
+
+// New builds the web Server, parsing the embedded templates.
+func New(st *store.Store, eng *engine.Engine, reg *skills.Registry, cfg config.Config, version string) (*Server, error) {
+	t, err := template.New("").Funcs(funcs()).ParseFS(assets, "templates/*.html")
+	if err != nil {
+		return nil, err
+	}
+	return &Server{Store: st, Engine: eng, Skills: reg, Cfg: cfg, Version: version, tmpl: t}, nil
+}
+
+// SeedDefaultUser creates the bootstrap operator account when no user exists.
+// The password is hashed; must_change follows config so the shipped default
+// credential is rotated on first login by default.
+func (s *Server) SeedDefaultUser(ctx context.Context) error {
+	n, err := s.Store.CountUsers(ctx)
+	if err != nil || n > 0 {
+		return err
+	}
+	hash, err := webauth.HashPassword(s.Cfg.DefaultPass)
+	if err != nil {
+		return err
+	}
+	_, err = s.Store.CreateUser(ctx, domain.User{
+		Username:     s.Cfg.DefaultUser,
+		PasswordHash: hash,
+		MustChange:   s.Cfg.ForcePasswordChange,
+	})
+	if err == nil {
+		slog.Warn("seeded default operator account — change its password",
+			"user", s.Cfg.DefaultUser, "force_change", s.Cfg.ForcePasswordChange)
+	}
+	return err
+}
+
+// Routes returns the web handler tree wrapped in security-header middleware.
+func (s *Server) Routes() http.Handler {
+	mux := http.NewServeMux()
+
+	// Static assets (CSS). Served with long cache; they are versioned by content.
+	mux.Handle("GET /static/", http.FileServerFS(assets))
+
+	// Public auth routes.
+	mux.HandleFunc("GET /login", s.getLogin)
+	mux.HandleFunc("POST /login", s.postLogin)
+	mux.HandleFunc("POST /logout", s.protected(s.postLogout))
+	mux.HandleFunc("GET /mfa", s.protected(s.getMFAChallenge))
+	mux.HandleFunc("POST /mfa", s.protected(s.postMFAChallenge))
+
+	// Forced password change (allowed while must_change).
+	mux.HandleFunc("GET /change-password", s.protected(s.getChangePassword))
+	mux.HandleFunc("POST /change-password", s.protected(s.postChangePassword))
+
+	// App.
+	mux.HandleFunc("GET /{$}", s.protected(s.getDashboard))
+	mux.HandleFunc("POST /companies", s.protected(s.postCompany))
+	mux.HandleFunc("GET /companies/{id}", s.protected(s.getCompany))
+	mux.HandleFunc("POST /companies/{id}/scope", s.protected(s.postScope))
+	mux.HandleFunc("POST /tasks", s.protected(s.postTask))
+	mux.HandleFunc("GET /tasks/{id}", s.protected(s.getTask))
+	mux.HandleFunc("POST /approvals/{id}/decide", s.protected(s.postDecide))
+	mux.HandleFunc("GET /settings", s.protected(s.getSettings))
+	mux.HandleFunc("POST /settings/password", s.protected(s.postSettingsPassword))
+	mux.HandleFunc("POST /settings/mfa/enroll", s.protected(s.postMFAEnroll))
+	mux.HandleFunc("POST /settings/mfa/activate", s.protected(s.postMFAActivate))
+	mux.HandleFunc("POST /settings/mfa/disable", s.protected(s.postMFADisable))
+
+	return s.securityHeaders(mux)
+}
+
+// ---- middleware ----
+
+// securityHeaders applies a strict, uniform set of response headers.
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		// No inline scripts/styles are used, so the CSP can be strict.
+		h.Set("Content-Security-Policy",
+			"default-src 'none'; img-src 'self' data:; style-src 'self'; "+
+				"form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Permissions-Policy", "geolocation=(), camera=(), microphone=(), interest-cohort=()")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		if s.Cfg.CookieSecure {
+			h.Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ctxKey is the type for request-context values.
+type ctxKey int
+
+const (
+	ctxUser ctxKey = iota
+	ctxSession
+)
+
+// protected wraps a handler with session authentication and the forced-change /
+// MFA gates. Unauthenticated requests redirect to /login.
+func (s *Server) protected(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sess, user, ok := s.currentUser(r)
+		if !ok {
+			redirect(w, r, "/login")
+			return
+		}
+		// CSRF + same-origin on every mutating request.
+		if r.Method == http.MethodPost {
+			if !s.checkCSRF(r, sess) {
+				s.renderError(w, r, http.StatusForbidden, "CSRF validation failed. Reload and try again.")
+				return
+			}
+		}
+		path := r.URL.Path
+		// Half-authenticated (awaiting TOTP): only the MFA challenge and logout.
+		if sess.MFAPending && path != "/mfa" && path != "/logout" {
+			redirect(w, r, "/mfa")
+			return
+		}
+		// Must change password: only the change-password page and logout.
+		if !sess.MFAPending && user.MustChange && path != "/change-password" && path != "/logout" {
+			redirect(w, r, "/change-password")
+			return
+		}
+		ctx := context.WithValue(r.Context(), ctxUser, &user)
+		ctx = context.WithValue(ctx, ctxSession, &sess)
+		h(w, r.WithContext(ctx))
+	}
+}
+
+// currentUser resolves the session cookie to a session and user.
+func (s *Server) currentUser(r *http.Request) (domain.Session, domain.User, bool) {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil || c.Value == "" {
+		return domain.Session{}, domain.User{}, false
+	}
+	sess, err := s.Store.GetSession(r.Context(), webauth.HashToken(c.Value))
+	if err != nil {
+		return domain.Session{}, domain.User{}, false
+	}
+	user, err := s.Store.GetUser(r.Context(), sess.UserID)
+	if err != nil {
+		return domain.Session{}, domain.User{}, false
+	}
+	return sess, user, true
+}
+
+func userFrom(r *http.Request) *domain.User {
+	if u, ok := r.Context().Value(ctxUser).(*domain.User); ok {
+		return u
+	}
+	return nil
+}
+
+func sessionFrom(r *http.Request) *domain.Session {
+	if s, ok := r.Context().Value(ctxSession).(*domain.Session); ok {
+		return s
+	}
+	return nil
+}
+
+// checkCSRF enforces the synchronizer token and a same-origin check.
+func (s *Server) checkCSRF(r *http.Request, sess domain.Session) bool {
+	if err := r.ParseForm(); err != nil {
+		return false
+	}
+	token := r.PostFormValue("csrf")
+	if token == "" || !webauth.ConstantTimeEqual(token, sess.CSRFToken) {
+		return false
+	}
+	// Same-origin defense in depth on top of the synchronizer token.
+	return sameOriginOK(r)
+}
+
+// ---- cookies & sessions ----
+
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID string, mfaPending bool) error {
+	raw := webauth.NewToken()
+	sess := domain.Session{
+		ID:         webauth.HashToken(raw),
+		UserID:     userID,
+		CSRFToken:  webauth.NewToken(),
+		MFAPending: mfaPending,
+		ExpiresAt:  time.Now().UTC().Add(sessionTTL),
+	}
+	if err := s.Store.CreateSession(r.Context(), sess); err != nil {
+		return err
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    raw,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   s.Cfg.CookieSecure,
+		SameSite: http.SameSiteLaxMode,
+		Expires:  sess.ExpiresAt,
+		MaxAge:   int(sessionTTL.Seconds()),
+	})
+	return nil
+}
+
+func (s *Server) clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: "", Path: "/",
+		HttpOnly: true, Secure: s.Cfg.CookieSecure, SameSite: http.SameSiteLaxMode, MaxAge: -1,
+	})
+}
+
+// ---- helpers ----
+
+func redirect(w http.ResponseWriter, r *http.Request, to string) {
+	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+func funcs() template.FuncMap {
+	return template.FuncMap{
+		"shortID": func(id string) string {
+			if len(id) >= 8 {
+				return id[:8]
+			}
+			return id
+		},
+		"join":       strings.Join,
+		"sortSkills": sortedSkills,
+		"hasString": func(xs []string, v string) bool {
+			for _, x := range xs {
+				if x == v {
+					return true
+				}
+			}
+			return false
+		},
+		"fmtTime": func(t time.Time) string {
+			if t.IsZero() {
+				return "—"
+			}
+			return t.UTC().Format("2006-01-02 15:04 MST")
+		},
+	}
+}

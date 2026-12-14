@@ -247,6 +247,35 @@ type Approval struct {
 	DecidedAt *time.Time    `json:"decided_at,omitempty"`
 }
 
+// ---------------------------------------------------------------------------
+// Web UI authentication
+// ---------------------------------------------------------------------------
+
+// User is a web-UI operator account.
+type User struct {
+	ID           string     `json:"id"`
+	Username     string     `json:"username"`
+	PasswordHash string     `json:"-"` // never serialized
+	MFASecret    string     `json:"-"` // never serialized
+	MFAEnabled   bool       `json:"mfa_enabled"`
+	MustChange   bool       `json:"must_change"`
+	FailedCount  int        `json:"-"`
+	LockedUntil  *time.Time `json:"-"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+}
+
+// Session is an opaque server-side session. ID is the sha256 of the raw cookie
+// token; the raw token is never stored.
+type Session struct {
+	ID         string    `json:"-"`
+	UserID     string    `json:"user_id"`
+	CSRFToken  string    `json:"-"`
+	MFAPending bool      `json:"mfa_pending"`
+	CreatedAt  time.Time `json:"created_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
 // AuditEvent is one immutable line in the engagement's audit trail. Every
 // autonomous decision, gate and tool call appends one.
 type AuditEvent struct {

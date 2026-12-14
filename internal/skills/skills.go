@@ -118,9 +118,17 @@ func (r *Registry) LoadDir(dir string) error {
 			return fmt.Errorf("parse skill %s: %w", path, err)
 		}
 		folder := filepath.Base(filepath.Dir(path))
+		isSkillFile := strings.EqualFold(strings.TrimSuffix(base, filepath.Ext(base)), "skill")
+		// A markdown file is a skill only if it is a SKILL.md, or it carries
+		// identifying frontmatter (name/description). This keeps vendored skill
+		// packs' companion docs — references/, reference.md, wordlists, examples —
+		// out of the registry instead of loading them as empty skills.
+		if !isSkillFile && s.Name == "" && s.Description == "" {
+			return nil
+		}
 		// For a SKILL.md the folder names the skill; otherwise the file does.
 		if s.ID == "" {
-			if strings.EqualFold(strings.TrimSuffix(base, filepath.Ext(base)), "skill") {
+			if isSkillFile {
 				s.ID = folder
 			} else {
 				s.ID = strings.TrimSuffix(base, filepath.Ext(base))

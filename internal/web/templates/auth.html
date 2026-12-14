@@ -1,0 +1,49 @@
+{{define "login"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body class="centered">
+<main class="card">
+  <h1 class="logo">{{.BrandName}}</h1>
+  <p class="sub">{{.Tagline}}</p>
+  {{template "flash" .}}
+  <form method="post" action="/login" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Operator<input type="text" name="username" autofocus autocomplete="username" required></label>
+    <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+    <button type="submit" class="primary">Sign in</button>
+  </form>
+</main>
+{{template "foot" .}}
+</body></html>{{end}}
+
+{{define "mfa"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body class="centered">
+<main class="card">
+  <h1 class="logo">{{.BrandName}}</h1>
+  <p class="sub">Two-factor verification</p>
+  {{template "flash" .}}
+  <form method="post" action="/mfa" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>6-digit code<input type="text" name="code" inputmode="numeric" pattern="[0-9]*" autofocus required></label>
+    <button type="submit" class="primary">Verify</button>
+  </form>
+  <form method="post" action="/logout" class="inline">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit" class="linkbtn">Cancel</button>
+  </form>
+</main>
+{{template "foot" .}}
+</body></html>{{end}}
+
+{{define "change_password"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body class="centered">
+<main class="card">
+  <h1 class="logo">{{.BrandName}}</h1>
+  <p class="sub">Set a new password</p>
+  <p class="hint">The shipped default credential must be replaced before you continue.</p>
+  {{template "flash" .}}
+  <form method="post" action="/change-password" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>New password<input type="password" name="new_password" autocomplete="new-password" required minlength="10"></label>
+    <label>Confirm<input type="password" name="confirm_password" autocomplete="new-password" required minlength="10"></label>
+    <button type="submit" class="primary">Update password</button>
+  </form>
+  <p class="hint">At least 10 characters, and different from your operator name.</p>
+</main>
+{{template "foot" .}}
+</body></html>{{end}}

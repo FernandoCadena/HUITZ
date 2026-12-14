@@ -25,6 +25,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/skills"
 	"github.com/fernandocadena/huitz/internal/store"
 	"github.com/fernandocadena/huitz/internal/tools"
+	"github.com/fernandocadena/huitz/internal/web"
 )
 
 var version = "0.1.0"
@@ -121,9 +122,33 @@ func serve() error {
 	eng := engine.New(st, cfg, reg)
 	srv := api.New(st, eng, reg, cfg, version)
 
+	// Root handler: the JSON API owns /api, /healthz and /version; the web UI,
+	// when enabled, owns everything else. Mounting the API as a subtree keeps
+	// its bearer-token auth entirely separate from the web UI's session auth.
+	apiH := srv.Handler()
+	handler := apiH
+	webEnabled := cfg.WebEnabled
+	if webEnabled {
+		websrv, err := web.New(st, eng, reg, cfg, version)
+		if err != nil {
+			return fmt.Errorf("init web ui: %w", err)
+		}
+		if err := websrv.SeedDefaultUser(context.Background()); err != nil {
+			return fmt.Errorf("seed default user: %w", err)
+		}
+		_ = st.PurgeExpiredSessions(context.Background())
+
+		root := http.NewServeMux()
+		root.Handle("/api/", apiH)
+		root.Handle("/healthz", apiH)
+		root.Handle("/version", apiH)
+		root.Handle("/", websrv.Routes())
+		handler = root
+	}
+
 	httpSrv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           srv.Handler(),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -132,6 +157,15 @@ func serve() error {
 	fmt.Fprint(os.Stderr, brand.Banner(version, color))
 	slog.Info("config", slogArgs(cfg.Redact())...)
 	slog.Info("skills loaded", "count", len(reg.List()), "dir", skillsDir)
+	if webEnabled {
+		slog.Info("web ui enabled", "url", "http://"+cfg.Addr+"/", "cookie_secure", cfg.CookieSecure)
+		if n, _ := st.CountUsers(context.Background()); n > 0 && cfg.ForcePasswordChange {
+			slog.Warn("default operator seeded if first run; it must change its password on first login",
+				"user", cfg.DefaultUser)
+		}
+	} else {
+		slog.Info("web ui disabled (HUITZ_WEB_ENABLED=0); JSON API only")
+	}
 	if !cfg.AllowToolExec {
 		slog.Warn("tool execution is DISABLED (safe default); set HUITZ_ALLOW_TOOL_EXEC=1 to enable real tool runs")
 	}

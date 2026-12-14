@@ -1,0 +1,38 @@
+{{define "head"}}<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{.Title}} · {{.BrandName}}</title>
+<link rel="stylesheet" href="/static/huitz.css">
+</head>{{end}}
+
+{{define "nav"}}<header class="topbar">
+  <a class="brand" href="/">
+    <span class="mark">⟡</span>
+    <span class="brandname">{{.BrandName}}</span>
+    <span class="brandsub">{{.Tagline}}</span>
+  </a>
+  <nav class="mainnav">
+    <a href="/">Dashboard</a>
+    <a href="/settings">Settings</a>
+    <form method="post" action="/logout" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="linkbtn">Sign out{{if .User}} ({{.User.Username}}){{end}}</button>
+    </form>
+  </nav>
+</header>{{end}}
+
+{{define "foot"}}<footer class="foot">
+  <span>{{.BrandName}} — autonomous offensive security. Authorized engagements only.</span>
+</footer>{{end}}
+
+{{define "flash"}}{{if .Err}}<div class="flash err">{{.Err}}</div>{{end}}{{if .OK}}<div class="flash ok">{{.OK}}</div>{{end}}{{end}}
+
+{{define "error"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body class="centered">
+<main class="card">
+  <h1 class="logo">{{.BrandName}}</h1>
+  {{template "flash" .}}
+  <p><a href="/">Back to dashboard</a></p>
+</main>
+{{template "foot" .}}
+</body></html>{{end}}

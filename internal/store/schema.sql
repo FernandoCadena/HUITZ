@@ -138,3 +138,31 @@ CREATE TABLE IF NOT EXISTS audit_events (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_task ON audit_events(task_id);
 CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_events(at);
+
+-- Web UI authentication -------------------------------------------------
+CREATE TABLE IF NOT EXISTS users (
+    id             TEXT PRIMARY KEY,
+    username       TEXT NOT NULL UNIQUE,
+    password_hash  TEXT NOT NULL,            -- bcrypt
+    mfa_secret     TEXT NOT NULL DEFAULT '', -- base32 TOTP secret (empty = none)
+    mfa_enabled    INTEGER NOT NULL DEFAULT 0,
+    must_change    INTEGER NOT NULL DEFAULT 0,
+    failed_count   INTEGER NOT NULL DEFAULT 0,
+    locked_until   TIMESTAMP,
+    created_at     TIMESTAMP NOT NULL,
+    updated_at     TIMESTAMP NOT NULL
+);
+
+-- Opaque server-side sessions. id is sha256(token) so a DB leak never yields a
+-- usable cookie; the raw token lives only in the client cookie.
+CREATE TABLE IF NOT EXISTS sessions (
+    id          TEXT PRIMARY KEY,           -- sha256(raw token) hex
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    csrf_token  TEXT NOT NULL,
+    -- mfa_pending marks a half-authenticated session awaiting a TOTP code.
+    mfa_pending INTEGER NOT NULL DEFAULT 0,
+    created_at  TIMESTAMP NOT NULL,
+    expires_at  TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);

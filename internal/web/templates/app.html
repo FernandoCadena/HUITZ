@@ -1,0 +1,230 @@
+{{define "dashboard"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body>
+{{template "nav" .}}
+<main class="wrap">
+  {{template "flash" .}}
+  <h1>Dashboard</h1>
+
+  <section class="grid">
+    <div class="tile"><span class="num">{{len .Data.Companies}}</span><span class="lbl">Engagements</span></div>
+    <div class="tile"><span class="num">{{len .Data.Tasks}}</span><span class="lbl">Recent tasks</span></div>
+    <div class="tile"><span class="num">{{len .Data.Findings}}</span><span class="lbl">Findings</span></div>
+    <div class="tile"><span class="num">{{len .Data.Skills}}</span><span class="lbl">Skills loaded</span></div>
+  </section>
+
+  <section class="panel">
+    <h2>Engagements</h2>
+    <form method="post" action="/companies" class="row">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="text" name="name" placeholder="New engagement name" required>
+      <button type="submit" class="primary">Create</button>
+    </form>
+    <ul class="list">
+      {{range .Data.Companies}}<li><a href="/companies/{{.ID}}">{{.Name}}</a> <span class="muted">{{fmtTime .CreatedAt}}</span></li>{{else}}<li class="muted">No engagements yet.</li>{{end}}
+    </ul>
+  </section>
+
+  <section class="panel">
+    <h2>Recent tasks</h2>
+    <table>
+      <thead><tr><th>Goal</th><th>State</th><th>Created</th></tr></thead>
+      <tbody>
+      {{range .Data.Tasks}}<tr><td><a href="/tasks/{{.ID}}">{{.Goal}}</a></td><td><span class="badge {{.State}}">{{.State}}</span></td><td class="muted">{{fmtTime .CreatedAt}}</td></tr>{{else}}<tr><td colspan="3" class="muted">No tasks yet.</td></tr>{{end}}
+      </tbody>
+    </table>
+  </section>
+</main>
+{{template "foot" .}}
+</body></html>{{end}}
+
+
+{{define "company"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body>
+{{template "nav" .}}
+<main class="wrap">
+  {{template "flash" .}}
+  <h1>{{.Data.Company.Name}}</h1>
+  <p class="muted">Engagement {{shortID .Data.Company.ID}}</p>
+
+  <section class="panel">
+    <h2>Authorized scope</h2>
+    <p class="hint">The engine may act only against addresses these rules permit. A task cannot launch with empty scope.</p>
+    <form method="post" action="/companies/{{.Data.Company.ID}}/scope" class="row">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <select name="kind"><option value="domain">domain</option><option value="cidr">cidr</option></select>
+      <input type="text" name="value" placeholder="example.com, *.example.com or 203.0.113.0/24" required>
+      <input type="text" name="note" placeholder="note (optional)">
+      <button type="submit" class="primary">Add</button>
+    </form>
+    <ul class="list">
+      {{range .Data.Scope}}<li><code>{{.Kind}}</code> <strong>{{.Value}}</strong> <span class="muted">{{.Note}}</span></li>{{else}}<li class="muted">No scope rules — add one before launching a task.</li>{{end}}
+    </ul>
+  </section>
+
+  <section class="panel">
+    <h2>Launch autonomous task</h2>
+    <form method="post" action="/tasks">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="company_id" value="{{.Data.Company.ID}}">
+      <label>Goal<textarea name="goal" rows="2" placeholder="e.g. Enumerate the web surface and triage authentication weaknesses" required></textarea></label>
+      <label>Model profile (optional)<input type="text" name="llm_profile" placeholder="default"></label>
+      <fieldset class="skills">
+        <legend>Skills ({{len .Data.Skills}} available — offensive ones are flagged; intrusive steps still require approval)</legend>
+        <div class="skillgrid">
+        {{range sortSkills .Data.Skills}}<label class="chk"><input type="checkbox" name="skills" value="{{.ID}}"> <span>{{.ID}}{{if .Offensive}} <em class="off">offensive</em>{{end}}</span></label>{{end}}
+        </div>
+      </fieldset>
+      <button type="submit" class="primary">Launch</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Assets <span class="muted">({{len .Data.Assets}})</span></h2>
+    <table>
+      <thead><tr><th>Kind</th><th>Value</th><th>First seen</th></tr></thead>
+      <tbody>
+      {{range .Data.Assets}}<tr><td><code>{{.Kind}}</code></td><td>{{.Value}}</td><td class="muted">{{fmtTime .CreatedAt}}</td></tr>{{else}}<tr><td colspan="3" class="muted">No assets discovered yet.</td></tr>{{end}}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Tasks</h2>
+    <table>
+      <thead><tr><th>Goal</th><th>State</th><th>Created</th></tr></thead>
+      <tbody>
+      {{range .Data.Tasks}}<tr><td><a href="/tasks/{{.ID}}">{{.Goal}}</a></td><td><span class="badge {{.State}}">{{.State}}</span></td><td class="muted">{{fmtTime .CreatedAt}}</td></tr>{{else}}<tr><td colspan="3" class="muted">No tasks yet.</td></tr>{{end}}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Findings <span class="muted">({{len .Data.Findings}})</span></h2>
+    <ul class="list">
+      {{range .Data.Findings}}<li><span class="badge sev-{{.Severity}}">{{.Severity}}</span> <strong>{{.Title}}</strong> <span class="muted">{{.State}}</span></li>{{else}}<li class="muted">No findings yet.</li>{{end}}
+    </ul>
+  </section>
+</main>
+{{template "foot" .}}
+</body></html>{{end}}
+
+
+{{define "task"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body>
+{{template "nav" .}}
+<main class="wrap">
+  {{template "flash" .}}
+  <h1>Task <span class="badge {{.Data.Task.State}}">{{.Data.Task.State}}</span></h1>
+  <p><a href="/companies/{{.Data.Company.ID}}">{{.Data.Company.Name}}</a></p>
+  <blockquote>{{.Data.Task.Goal}}</blockquote>
+  {{if .Data.Task.Error}}<div class="flash err">{{.Data.Task.Error}}</div>{{end}}
+  <p class="muted">Budget: {{.Data.Task.Spent.Turns}}/{{.Data.Task.Budget.Turns}} turns · {{.Data.Task.Spent.ToolCalls}}/{{.Data.Task.Budget.ToolCalls}} tool calls · skills: {{if .Data.Task.Skills}}{{join .Data.Task.Skills ", "}}{{else}}none{{end}}</p>
+
+  {{with .Data.Approvals}}
+  <section class="panel approvals">
+    <h2>Approvals</h2>
+    {{range .}}
+    <div class="approval {{if eq (printf "%s" .State) "pending"}}pending{{end}}">
+      <div><strong>{{.State}}</strong> — {{.Reason}}</div>
+      {{if .Argv}}<pre class="argv">{{join .Argv " "}}</pre>{{end}}
+      {{if eq (printf "%s" .State) "pending"}}
+      <form method="post" action="/approvals/{{.ID}}/decide" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button type="submit" name="decision" value="approve" class="primary">Approve</button>
+      </form>
+      <form method="post" action="/approvals/{{.ID}}/decide" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button type="submit" name="decision" value="deny" class="danger">Deny</button>
+      </form>
+      {{else}}<span class="muted">decided by {{.DecidedBy}}</span>{{end}}
+    </div>
+    {{end}}
+  </section>
+  {{end}}
+
+  <section class="panel">
+    <h2>Findings <span class="muted">({{len .Data.Findings}})</span></h2>
+    {{range .Data.Findings}}
+    <details class="finding">
+      <summary><span class="badge sev-{{.Severity}}">{{.Severity}}</span> {{.Title}} <span class="muted">{{.State}}</span></summary>
+      <p>{{.Summary}}</p>
+      {{if .Evidence}}<pre class="evidence">{{.Evidence}}</pre>{{end}}
+      <p class="muted">Evidence commands: {{len .CommandIDs}}</p>
+    </details>
+    {{else}}<p class="muted">No findings yet.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <h2>Exploration <span class="muted">({{len .Data.Intents}} intents)</span></h2>
+    <ul class="list">
+      {{range .Data.Intents}}<li><span class="badge {{.State}}">{{.State}}</span> {{.Summary}}{{if .Rationale}} <span class="muted">— {{.Rationale}}</span>{{end}}</li>{{else}}<li class="muted">No intents yet.</li>{{end}}
+    </ul>
+  </section>
+
+  <section class="panel">
+    <h2>Commands <span class="muted">({{len .Data.Commands}})</span></h2>
+    {{range .Data.Commands}}
+    <details class="cmd">
+      <summary><code>{{join .Argv " "}}</code> <span class="muted">exit {{.ExitCode}}</span></summary>
+      {{if .Stdout}}<pre>{{.Stdout}}</pre>{{end}}
+      {{if .Stderr}}<pre class="stderr">{{.Stderr}}</pre>{{end}}
+    </details>
+    {{else}}<p class="muted">No commands executed.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <h2>Audit</h2>
+    <table class="audit">
+      <tbody>
+      {{range .Data.Audit}}<tr><td class="muted">{{fmtTime .At}}</td><td><code>{{.Kind}}</code></td><td>{{.Message}}</td></tr>{{else}}<tr><td class="muted">No audit events.</td></tr>{{end}}
+      </tbody>
+    </table>
+  </section>
+</main>
+{{template "foot" .}}
+</body></html>{{end}}
+
+
+{{define "settings"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body>
+{{template "nav" .}}
+<main class="wrap">
+  {{template "flash" .}}
+  <h1>Settings</h1>
+
+  <section class="panel">
+    <h2>Change password</h2>
+    <form method="post" action="/settings/password" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Current password<input type="password" name="current_password" autocomplete="current-password" required></label>
+      <label>New password<input type="password" name="new_password" autocomplete="new-password" required minlength="10"></label>
+      <label>Confirm<input type="password" name="confirm_password" autocomplete="new-password" required minlength="10"></label>
+      <button type="submit" class="primary">Update password</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Two-factor authentication (TOTP)</h2>
+    {{if .User.MFAEnabled}}
+      <p>Status: <strong class="on">enabled</strong>. Codes are required at sign-in.</p>
+      <form method="post" action="/settings/mfa/disable" autocomplete="off">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label>Confirm with password<input type="password" name="current_password" required></label>
+        <button type="submit" class="danger">Disable 2FA</button>
+      </form>
+    {{else if and .Data .Data.PendingSecret}}
+      <p>Scan this secret into your authenticator, then enter a code to activate.</p>
+      <p class="secret">Secret: <code>{{.Data.PendingSecret}}</code></p>
+      <p class="muted">otpauth URI: <code>{{.Data.OTPAuthURI}}</code></p>
+      <form method="post" action="/settings/mfa/activate" autocomplete="off">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label>Code<input type="text" name="code" inputmode="numeric" pattern="[0-9]*" required></label>
+        <button type="submit" class="primary">Activate 2FA</button>
+      </form>
+    {{else}}
+      <p>Status: <strong class="muted">disabled</strong> (optional). Two-factor is off by default.</p>
+      <form method="post" action="/settings/mfa/enroll">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button type="submit" class="primary">Set up 2FA</button>
+      </form>
+    {{end}}
+  </section>
+</main>
+{{template "foot" .}}
+</body></html>{{end}}

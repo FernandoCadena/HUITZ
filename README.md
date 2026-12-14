@@ -130,15 +130,56 @@ curl -s -XPOST localhost:8799/api/approvals/<id>/decide -H "$TOK" -d '{"approved
 | `HUITZ_RUN_USER` | — | Usuario al que se baja cada tool (si HUITZ corre como root) |
 | `HUITZ_SKILLS_DIR` | `skills` | Directorio de skills a cargar |
 | `HUITZ_BUDGET_*` | varios | `TURNS`, `TOKENS`, `TOOL_CALLS`, `WALL_MINUTES` |
+| `HUITZ_WEB_ENABLED` | `true` | Sirve la interfaz web en `/` |
+| `HUITZ_COOKIE_SECURE` | `false` | Marca `Secure` en la cookie de sesión (actívalo tras un proxy TLS) |
+| `HUITZ_FORCE_PASSWORD_CHANGE` | `true` | Obliga a cambiar la contraseña por defecto en el primer login |
+| `HUITZ_DEFAULT_USER` | `kd3n4` | Operador sembrado en el primer arranque |
+| `HUITZ_DEFAULT_PASS` | `kd3n4` | Contraseña inicial (debe cambiarse al entrar) |
+
+## Interfaz web
+
+Con `HUITZ_WEB_ENABLED=true` (por defecto) HUITZ sirve una UI server-rendered en
+`/` — sin SPA ni JavaScript — para operar engagements, scope, tasks, aprobaciones
+y findings. La API JSON sigue viviendo bajo `/api/*` con su token bearer, separada
+de la UI.
+
+**Credencial inicial:** `kd3n4` / `kd3n4`. Por buenas prácticas, la cuenta nace
+con *must-change* y **obliga a definir una contraseña nueva en el primer login**
+(desactívalo con `HUITZ_FORCE_PASSWORD_CHANGE=0` si de verdad lo necesitas).
+
+**Defensas de la UI** (estándar OWASP para apps web):
+
+- Contraseñas con **bcrypt** (cost 12); política mínima (≥10 chars, distinta del usuario).
+- **Sesiones opacas** del lado servidor: el token va en cookie `HttpOnly`,
+  `SameSite=Lax` y `Secure` (configurable); en la base solo se guarda su `sha256`.
+- **CSRF** con token sincronizador por sesión en cada formulario + chequeo de
+  *same-origin*; el formulario de login usa un token *double-submit* pre-sesión.
+- **Bloqueo por fuerza bruta**: 5 intentos fallidos → cuenta bloqueada 15 min;
+  mensajes de error uniformes para no filtrar usuarios válidos.
+- **MFA (TOTP)** opcional y **desactivado por defecto**; se activa por operador en *Settings*.
+- **Cabeceras**: CSP estricta (`default-src 'none'`), `X-Frame-Options: DENY`,
+  `nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, y HSTS cuando
+  la cookie es `Secure`.
 
 ## Skills
 
 Las skills son *playbooks* independientes (`SKILL.md` con frontmatter) que se
-cargan desde `HUITZ_SKILLS_DIR` y se activan por task. Incluye un set por
-defecto más la librería [claude-red](https://github.com/SnailSploit/claude-red)
-(MIT, ver `skills/claude-red/LICENSE` y `NOTICE.md`). Una skill es **solo guía**:
-no relaja ningún guardrail — la ejecución sigue pasando por guard, scope,
-sandbox, budget y auditoría.
+cargan desde `HUITZ_SKILLS_DIR` y se activan por task. Incluye:
+
+- un set por defecto propio (`subdomain-enum`, `web-quick-triage`);
+- la librería [claude-red](https://github.com/SnailSploit/claude-red) en
+  `skills/claude-red/` (MIT — ver su `LICENSE` y `NOTICE.md`);
+- los playbooks de [ARTEX](https://github.com/BaaRai/ARTEX) en `skills/artex/`.
+
+> **Licencia de las skills de ARTEX (importante):** ARTEX es **AGPL-3.0** (copyleft
+> fuerte). Los archivos en `skills/artex/` conservan esa licencia (ver
+> `skills/artex/LICENSE.AGPL-3.0` y `NOTICE.md`). Incluirlos en una distribución
+> de HUITZ somete esa distribución a las obligaciones de AGPL-3.0. Si no quieres
+> eso, saca `skills/artex/` del repo distribuido y cárgalo en runtime vía
+> `HUITZ_SKILLS_DIR` apuntando a otra ruta, o elimínalo.
+
+Una skill es **solo guía**: no relaja ningún guardrail — la ejecución sigue
+pasando por guard, scope, sandbox, budget y auditoría.
 
 ## Estado / roadmap
 
@@ -150,9 +191,12 @@ sandbox, budget y auditoría.
   privilegios, firejail/bwrap opcional), ingestión automática de salidas
   (nmap XML, httpx/dnsx/subfinder JSON) al grafo de assets filtrada por scope,
   e instalador systemd. Tests nuevos.
+- **Fase 3 (en curso):** interfaz web endurecida (auth bcrypt, sesiones opacas,
+  CSRF, lockout, MFA TOTP opcional, cabeceras CSP/HSTS) montada junto a la API;
+  integración de los playbooks de ARTEX. Tests de auth nuevos.
 - **Fase 3 (pendiente):** captura de tráfico (MITM) como evidencia por finding,
   retests de findings, separación real planner/worker, notificaciones, reportes,
-  PostgreSQL conmutable, y un dashboard mínimo opcional (tokens de marca listos).
+  PostgreSQL conmutable.
 
 > Nota de seguridad (Kali-native): al correr sin un egress proxy, el scope a
 > nivel de red no se impone por sandbox de red. Los frenos primarios son el
@@ -161,4 +205,6 @@ sandbox, budget y auditoría.
 ## Licencia
 
 Código de HUITZ: pendiente de definir por el autor. Las skills vendorizadas bajo
-`skills/claude-red/` conservan su licencia MIT original.
+`skills/claude-red/` conservan su licencia **MIT** original. Las vendorizadas bajo
+`skills/artex/` conservan su licencia **AGPL-3.0** (copyleft fuerte) — ver la nota
+en la sección *Skills* antes de distribuir.

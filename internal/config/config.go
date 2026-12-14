@@ -42,6 +42,21 @@ type Config struct {
 	// approval. Parsed from HUITZ_ALLOW_PREFIXES: prefixes separated by ';',
 	// argv tokens within a prefix by spaces (e.g. "nmap -sT; httpx; curl -I").
 	AllowPrefixes [][]string
+
+	// Web UI.
+	// WebEnabled serves the browser UI (default true).
+	WebEnabled bool
+	// CookieSecure sets the Secure flag on the session cookie. Enable it when
+	// serving over HTTPS (behind a TLS-terminating proxy). Default false so the
+	// cookie works over plain HTTP on localhost during setup.
+	CookieSecure bool
+	// ForcePasswordChange makes the seeded default account change its password
+	// on first login (default true; best practice for a shipped default cred).
+	ForcePasswordChange bool
+	// DefaultUser / DefaultPass seed the first operator account when no user
+	// exists yet.
+	DefaultUser string
+	DefaultPass string
 }
 
 // LLMProfile configures one model endpoint.
@@ -117,6 +132,12 @@ func Load() (Config, error) {
 		RunUser:       strings.TrimSpace(os.Getenv("HUITZ_RUN_USER")),
 		SandboxWrap:   strings.ToLower(env("HUITZ_SANDBOX_WRAP", "none")),
 		AllowPrefixes: parsePrefixes(os.Getenv("HUITZ_ALLOW_PREFIXES")),
+
+		WebEnabled:          envBool("HUITZ_WEB_ENABLED", true),
+		CookieSecure:        envBool("HUITZ_COOKIE_SECURE", false),
+		ForcePasswordChange: envBool("HUITZ_FORCE_PASSWORD_CHANGE", true),
+		DefaultUser:         env("HUITZ_DEFAULT_USER", "kd3n4"),
+		DefaultPass:         env("HUITZ_DEFAULT_PASS", "kd3n4"),
 	}
 	if err := c.validate(); err != nil {
 		return Config{}, err
