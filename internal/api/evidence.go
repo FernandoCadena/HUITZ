@@ -35,6 +35,31 @@ func (s *Server) listTaskEvidence(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, resp)
 }
 
+// retestFinding re-verifies a finding by re-running its proof and judging
+// whether the issue still reproduces. Runs synchronously and returns the retest.
+func (s *Server) retestFinding(w http.ResponseWriter, r *http.Request) {
+	by := "api"
+	rt, err := s.Engine.Retest(r.Context(), r.PathValue("id"), by)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, rt)
+}
+
+// listRetests returns a finding's retest history, newest first.
+func (s *Server) listRetests(w http.ResponseWriter, r *http.Request) {
+	rts, err := s.Store.ListRetests(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if rts == nil {
+		rts = []domain.Retest{}
+	}
+	writeJSON(w, 200, rts)
+}
+
 // getEvidenceContent streams the exact captured bytes of one ledger record. The
 // content is served verbatim as text so an operator can read the raw HTTP flow.
 func (s *Server) getEvidenceContent(w http.ResponseWriter, r *http.Request) {

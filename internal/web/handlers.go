@@ -360,6 +360,7 @@ type taskData struct {
 	Evidence  []domain.Evidence
 	EvOK      bool
 	EvProblem string
+	Retests   map[string][]domain.Retest
 }
 
 func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
@@ -394,10 +395,16 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	retests := map[string][]domain.Retest{}
+	for _, f := range tf {
+		if rs, _ := s.Store.ListRetests(ctx, f.ID); len(rs) > 0 {
+			retests[f.ID] = rs
+		}
+	}
 	s.render(w, r, "task", view{Title: "Task", Data: taskData{
 		Task: t, Company: company, Intents: intents, Commands: commands,
 		Findings: tf, Approvals: approvals, Audit: audit,
-		Evidence: ev, EvOK: evOK, EvProblem: evProblem,
+		Evidence: ev, EvOK: evOK, EvProblem: evProblem, Retests: retests,
 	}})
 }
 
@@ -423,6 +430,30 @@ func (s *Server) getFlow(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", "inline; filename=\"flow-"+e.ID+".txt\"")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(content)
+}
+
+// postRetest kicks off a finding re-verification. It runs asynchronously (the
+// retest re-executes tools and can take a while); the operator refreshes the
+// task page to see the verdict and fresh receipts.
+func (s *Server) postRetest(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	f, err := s.Store.GetFinding(r.Context(), id)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "Finding not found.")
+		return
+	}
+	by := "web"
+	if u := userFrom(r); u != nil {
+		by = u.Username
+	}
+	go func() {
+		rctx, cancel := context.WithTimeout(context.Background(), 1*time.Hour)
+		defer cancel()
+		if _, err := s.Engine.Retest(rctx, id, by); err != nil {
+			slog.Warn("web: retest ended with error", "finding", id, "err", err.Error())
+		}
+	}()
+	redirect(w, r, "/tasks/"+f.TaskID)
 }
 
 func (s *Server) postDecide(w http.ResponseWriter, r *http.Request) {

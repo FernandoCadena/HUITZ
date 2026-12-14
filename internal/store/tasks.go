@@ -254,6 +254,12 @@ func (s *Store) ListFindings(ctx context.Context, companyID string) ([]domain.Fi
 	return out, rows.Err()
 }
 
+// GetFinding loads one finding by id.
+func (s *Store) GetFinding(ctx context.Context, id string) (domain.Finding, error) {
+	return scanFinding(s.db.QueryRowContext(ctx,
+		`SELECT `+findingCols+` FROM findings WHERE id=?`, id))
+}
+
 func (s *Store) SetFindingState(ctx context.Context, id string, state domain.FindingState) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE findings SET state=?, updated_at=? WHERE id=?`, state, time.Now().UTC(), id)

@@ -189,3 +189,19 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);
+
+-- Finding retests: each re-verification of a finding keeps its own receipts
+-- (fresh commands + captured evidence) and a verdict.
+CREATE TABLE IF NOT EXISTS finding_retests (
+    id            TEXT PRIMARY KEY,
+    finding_id    TEXT NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+    task_id       TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    outcome       TEXT NOT NULL,               -- reproduced | fixed | inconclusive | running | error
+    note          TEXT NOT NULL DEFAULT '',
+    command_ids   TEXT NOT NULL DEFAULT '[]',  -- JSON array of fresh command ids
+    evidence_ids  TEXT NOT NULL DEFAULT '[]',  -- JSON array of fresh evidence ids
+    by            TEXT NOT NULL DEFAULT '',
+    created_at    TIMESTAMP NOT NULL,
+    finished_at   TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_retests_finding ON finding_retests(finding_id);

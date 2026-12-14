@@ -219,6 +219,40 @@ type Finding struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+// RetestOutcome is the verdict of re-running a finding's proof.
+type RetestOutcome string
+
+const (
+	// RetestReproduced means the issue still demonstrably exists.
+	RetestReproduced RetestOutcome = "reproduced"
+	// RetestFixed means the proof no longer reproduces the issue.
+	RetestFixed RetestOutcome = "fixed"
+	// RetestInconclusive means the retest could not decide (e.g. no commands
+	// were safely re-runnable, or the judge was unavailable).
+	RetestInconclusive RetestOutcome = "inconclusive"
+	// RetestRunning marks a retest in progress.
+	RetestRunning RetestOutcome = "running"
+	// RetestError marks a retest that failed to execute.
+	RetestError RetestOutcome = "error"
+)
+
+// Retest is one re-verification of a finding: the engine re-runs the commands
+// that originally proved it, captures fresh evidence, and judges whether the
+// issue still reproduces. Each retest keeps its own receipts.
+type Retest struct {
+	ID         string        `json:"id"`
+	FindingID  string        `json:"finding_id"`
+	TaskID     string        `json:"task_id"`
+	Outcome    RetestOutcome `json:"outcome"`
+	Note       string        `json:"note,omitempty"`
+	CommandIDs []string      `json:"command_ids,omitempty"`
+	// EvidenceIDs bind the retest to the fresh captured flows that justify it.
+	EvidenceIDs []string  `json:"evidence_ids,omitempty"`
+	By          string    `json:"by,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	FinishedAt  time.Time `json:"finished_at,omitempty"`
+}
+
 // ---------------------------------------------------------------------------
 // Evidence ledger (tamper-evident "receipts")
 // ---------------------------------------------------------------------------

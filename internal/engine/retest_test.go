@@ -1,0 +1,119 @@
+package engine
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/fernandocadena/huitz/internal/config"
+	"github.com/fernandocadena/huitz/internal/domain"
+	"github.com/fernandocadena/huitz/internal/guard"
+	"github.com/fernandocadena/huitz/internal/llm"
+	"github.com/fernandocadena/huitz/internal/sandbox"
+	"github.com/fernandocadena/huitz/internal/scope"
+	"github.com/fernandocadena/huitz/internal/skills"
+	"github.com/fernandocadena/huitz/internal/store"
+)
+
+func retestEngine(t *testing.T, fp llm.Provider) (*Engine, *store.Store, domain.Company, domain.Task) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	_, _ = st.AddScopeRule(ctx, co.ID, "domain", "example.com", "authorized")
+	task, _ := st.CreateTask(ctx, domain.Task{
+		CompanyID: co.ID, Goal: "g",
+		Budget: domain.Budget{Turns: 10, ToolCalls: 10, WallClock: time.Minute},
+	})
+	eng := &Engine{
+		Store:    st,
+		Cfg:      config.Config{},
+		Skills:   skills.NewRegistry(),
+		Guard:    guard.Rules{AllowPrefixes: [][]string{{"nmap", "-sT"}}, DenyExecutables: guard.DefaultDenyExecutables},
+		Provider: func(string) (llm.Provider, error) { return fp, nil },
+		Runner:   func(*scope.Policy, []string) sandbox.Runner { return &fakeRunner{} },
+	}
+	return eng, st, co, task
+}
+
+// A retest re-runs the finding's allowed command and records a verdict from the
+// judge, updating the finding state and keeping its own command receipt.
+func TestRetestReproduced(t *testing.T) {
+	ctx := context.Background()
+	judge := &fakeProvider{responses: []llm.Response{{Text: "REPRODUCED\nport 80 still open"}}}
+	eng, st, co, task := retestEngine(t, judge)
+
+	cmd, _ := st.RecordCommand(ctx, domain.Command{TaskID: task.ID, Argv: []string{"nmap", "-sT", "example.com"}, ExitCode: 0, Stdout: "80/tcp open http"})
+	f, _ := st.UpsertFinding(ctx, domain.Finding{
+		CompanyID: co.ID, TaskID: task.ID, Title: "HTTP exposed", Severity: "info",
+		Summary: "port 80", Fingerprint: "fp1", CommandIDs: []string{cmd.ID},
+	})
+
+	rt, err := eng.Retest(ctx, f.ID, "tester")
+	if err != nil {
+		t.Fatalf("Retest: %v", err)
+	}
+	if rt.Outcome != domain.RetestReproduced {
+		t.Fatalf("outcome = %s, want reproduced", rt.Outcome)
+	}
+	if len(rt.CommandIDs) != 1 {
+		t.Fatalf("expected 1 fresh command, got %d", len(rt.CommandIDs))
+	}
+	got, _ := st.GetFinding(ctx, f.ID)
+	if got.State != domain.FindingConfirmed {
+		t.Fatalf("finding state = %s, want confirmed", got.State)
+	}
+	hist, _ := st.ListRetests(ctx, f.ID)
+	if len(hist) != 1 {
+		t.Fatalf("expected 1 retest in history, got %d", len(hist))
+	}
+}
+
+// A finding whose proof command needs approval is not silently re-run; the
+// retest is inconclusive and the finding keeps its prior state.
+func TestRetestSkipsUnapproved(t *testing.T) {
+	ctx := context.Background()
+	judge := &fakeProvider{responses: []llm.Response{{Text: "REPRODUCED\nx"}}}
+	eng, st, co, task := retestEngine(t, judge)
+
+	// sqlmap is not in the allow-prefix list, so the guard needs approval.
+	cmd, _ := st.RecordCommand(ctx, domain.Command{TaskID: task.ID, Argv: []string{"sqlmap", "-u", "http://example.com"}, ExitCode: 0, Stdout: "injectable"})
+	f, _ := st.UpsertFinding(ctx, domain.Finding{
+		CompanyID: co.ID, TaskID: task.ID, Title: "SQLi", Severity: "high",
+		Summary: "injectable", Fingerprint: "fp2", CommandIDs: []string{cmd.ID},
+	})
+
+	rt, err := eng.Retest(ctx, f.ID, "tester")
+	if err != nil {
+		t.Fatalf("Retest: %v", err)
+	}
+	if rt.Outcome != domain.RetestInconclusive {
+		t.Fatalf("outcome = %s, want inconclusive", rt.Outcome)
+	}
+	if len(rt.CommandIDs) != 0 {
+		t.Fatalf("expected no fresh commands, got %d", len(rt.CommandIDs))
+	}
+}
+
+// With no bound commands, a retest is inconclusive and does not touch the
+// finding.
+func TestRetestNoCommands(t *testing.T) {
+	ctx := context.Background()
+	eng, st, co, task := retestEngine(t, &fakeProvider{})
+	f, _ := st.UpsertFinding(ctx, domain.Finding{
+		CompanyID: co.ID, TaskID: task.ID, Title: "manual", Severity: "low",
+		Summary: "noted", Fingerprint: "fp3",
+	})
+	rt, err := eng.Retest(ctx, f.ID, "tester")
+	if err != nil {
+		t.Fatalf("Retest: %v", err)
+	}
+	if rt.Outcome != domain.RetestInconclusive {
+		t.Fatalf("outcome = %s, want inconclusive", rt.Outcome)
+	}
+}

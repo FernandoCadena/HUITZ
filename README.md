@@ -215,8 +215,13 @@ Varios playbooks de ARTEX están, a su vez, adaptados de terceros (p. ej.
   las tools se captura en streaming al ledger y se liga automáticamente a cada
   finding; se ve en la UI (sección *Traffic evidence*, con flow-viewer) y en
   `GET /api/tasks/{id}/evidence`.
-- **Tier 2 (pendiente):** separación real planner/worker + grafo de exploración
-  con cobertura, retests de findings, multi-agente, side-questions.
+- **Tier 2 (en curso):** retests de findings **(hecho)** — `huitz retest <id>`,
+  `POST /api/findings/{id}/retest` y botón *Re-verify* en la UI re-ejecutan la
+  prueba del finding bajo scope+guard+sandbox+egress, capturan evidencia fresca
+  y un juez LLM dictamina `reproduced`/`fixed`/`inconclusive` (los comandos que
+  requerirían nueva aprobación no se re-ejecutan solos). Pendiente: separación
+  real planner/worker + grafo de exploración con cobertura, multi-agente,
+  side-questions.
 - **Tier 3/4 (pendiente):** pool de LLMs con health/policy, conocimiento/RSI, MCP,
   reportes, notificaciones, enriquecimiento, templates de task, archivado con
   integridad, screenshots, scheduler, PostgreSQL conmutable, Ghidra self-hosted.

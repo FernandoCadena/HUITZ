@@ -146,7 +146,23 @@
       <summary><span class="badge sev-{{.Severity}}">{{.Severity}}</span> {{.Title}} <span class="muted">{{.State}}</span></summary>
       <p>{{.Summary}}</p>
       {{if .Evidence}}<pre class="evidence">{{.Evidence}}</pre>{{end}}
-      <p class="muted">Evidence commands: {{len .CommandIDs}}</p>
+      <p class="muted">Evidence commands: {{len .CommandIDs}} · captured flows: {{len .EvidenceIDs}}</p>
+      <form method="post" action="/findings/{{.ID}}/retest" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button type="submit" class="primary">Re-verify</button>
+      </form>
+      {{with index $.Data.Retests .ID}}
+      <table class="audit retests">
+        <tbody>
+        {{range .}}<tr>
+          <td class="muted">{{fmtTime .CreatedAt}}</td>
+          <td><span class="badge {{if eq (printf "%s" .Outcome) "reproduced"}}sev-high{{else if eq (printf "%s" .Outcome) "fixed"}}done{{else}}blocked{{end}}">{{.Outcome}}</span></td>
+          <td>{{.Note}}</td>
+          <td class="muted">{{len .CommandIDs}} cmd · {{len .EvidenceIDs}} flows · {{.By}}</td>
+        </tr>{{end}}
+        </tbody>
+      </table>
+      {{end}}
     </details>
     {{else}}<p class="muted">No findings yet.</p>{{end}}
   </section>

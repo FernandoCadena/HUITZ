@@ -50,6 +50,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "huitz:", err)
 			os.Exit(1)
 		}
+	case "retest":
+		if err := retestCmd(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "huitz:", err)
+			os.Exit(1)
+		}
 	case "version", "-v", "--version":
 		fmt.Printf("%s %s (%s)\n", brand.Name, version, brand.Descriptor)
 	case "help", "-h", "--help":
@@ -69,6 +74,7 @@ Usage:
   huitz doctor           Report which catalog (Kali) tools are installed
   huitz evidence verify  Re-verify the tamper-evident evidence ledger
                          (optionally: huitz evidence verify <task-id>)
+  huitz retest <id>      Re-verify a finding by re-running its proof
   huitz version          Print the version
   huitz help             Show this help
 
@@ -99,6 +105,60 @@ func doctor() {
 // evidenceDir is where the tamper-evident ledger blobs and signing key live.
 func evidenceDir(cfg config.Config) string {
 	return filepath.Join(cfg.DataDir, "evidence")
+}
+
+// buildEngine wires the autonomous engine with its Tier-1 evidence ledger and
+// (when enabled) the scope-enforcing egress proxy CA. Shared by serve and the
+// one-shot CLI commands so they behave identically.
+func buildEngine(cfg config.Config, st *store.Store, reg *skills.Registry) (*engine.Engine, error) {
+	eng := engine.New(st, cfg, reg)
+	led, err := evidence.New(st, evidenceDir(cfg))
+	if err != nil {
+		return nil, fmt.Errorf("init evidence ledger: %w", err)
+	}
+	eng.Evidence = led
+	if cfg.EgressProxy {
+		ca, err := proxy.LoadOrCreateCA(filepath.Join(cfg.DataDir, "ca"))
+		if err != nil {
+			return nil, fmt.Errorf("init egress CA: %w", err)
+		}
+		eng.CA = ca
+		eng.Egress = true
+	}
+	return eng, nil
+}
+
+// retestCmd implements `huitz retest <finding-id>`: re-verify a finding and
+// print the verdict.
+func retestCmd(args []string) error {
+	if len(args) == 0 || args[0] == "" {
+		return fmt.Errorf("usage: huitz retest <finding-id>")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	reg := skills.NewRegistry()
+	_ = reg.LoadDir(envOr("HUITZ_SKILLS_DIR", "skills"))
+	eng, err := buildEngine(cfg, st, reg)
+	if err != nil {
+		return err
+	}
+	rt, err := eng.Retest(context.Background(), args[0], "cli")
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s retest %s — outcome=%s\n", brand.Name, rt.ID, rt.Outcome)
+	fmt.Printf("  commands=%d evidence=%d\n", len(rt.CommandIDs), len(rt.EvidenceIDs))
+	if rt.Note != "" {
+		fmt.Printf("  note: %s\n", rt.Note)
+	}
+	return nil
 }
 
 // evidenceCmd implements `huitz evidence verify [task-id]`.
@@ -173,21 +233,9 @@ func serve() error {
 		slog.Warn("loading skills", "dir", skillsDir, "err", err.Error())
 	}
 
-	eng := engine.New(st, cfg, reg)
-
-	// Tier-1: tamper-evident evidence ledger + scope-enforcing egress proxy.
-	led, err := evidence.New(st, evidenceDir(cfg))
+	eng, err := buildEngine(cfg, st, reg)
 	if err != nil {
-		return fmt.Errorf("init evidence ledger: %w", err)
-	}
-	eng.Evidence = led
-	if cfg.EgressProxy {
-		ca, err := proxy.LoadOrCreateCA(filepath.Join(cfg.DataDir, "ca"))
-		if err != nil {
-			return fmt.Errorf("init egress CA: %w", err)
-		}
-		eng.CA = ca
-		eng.Egress = true
+		return err
 	}
 
 	srv := api.New(st, eng, reg, cfg, version)
