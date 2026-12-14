@@ -231,8 +231,12 @@ Varios playbooks de ARTEX están, a su vez, adaptados de terceros (p. ej.
   frontera y despacha workers acotados (`HUITZ_WORKER_TOOL_CALLS`) que exploran
   una superficie a fondo y reportan; en este modo las acciones intrusivas se
   encolan para aprobación y se reportan sin bloquear la exploración (el modo
-  `single` conserva el flujo interactivo de aprobación/resume). Pendiente:
-  multi-agente, side-questions.
+  `single` conserva el flujo interactivo de aprobación/resume).
+  Side-questions **(hecho)** — el agente puede `ask_operator` a mitad de run: la
+  tarea se bloquea, el operador responde (`POST /api/questions/{id}/answer` o el
+  formulario en la UI) y el run se reanuda con la respuesta inyectada en el
+  contexto. Pendiente de Tier 2: multi-agente (varios agentes con roles/prompts
+  configurables).
 - **Tier 3/4 (pendiente):** pool de LLMs con health/policy, conocimiento/RSI, MCP,
   reportes, notificaciones, enriquecimiento, templates de task, archivado con
   integridad, screenshots, scheduler, PostgreSQL conmutable, Ghidra self-hosted.

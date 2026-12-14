@@ -93,6 +93,11 @@ func buildToolSpecs() []llm.ToolSpec {
 			}, "title", "severity", "summary"),
 		},
 		{
+			Name:        "ask_operator",
+			Description: "Pause and ask the operator a question when you genuinely need a human decision, a credential hint, or a clarification that changes what you do next — not for routine progress. The task blocks until the operator answers; their answer is injected back when the task resumes. Use sparingly.",
+			Schema:      obj(map[string]any{"question": str}, "question"),
+		},
+		{
 			Name:        "complete",
 			Description: "Finish the task. Call when the goal is met or no safe further progress is possible.",
 			Schema:      obj(map[string]any{"summary": str}, "summary"),
@@ -114,6 +119,8 @@ func (a *agent) dispatch(ctx context.Context, tc llm.ToolCall) (string, control)
 		return a.doRecordAsset(ctx, tc.Input)
 	case "record_finding":
 		return a.doRecordFinding(ctx, tc.Input)
+	case "ask_operator":
+		return a.doAskOperator(ctx, tc.Input)
 	case "complete":
 		var in struct {
 			Summary string `json:"summary"`
@@ -334,6 +341,27 @@ func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (str
 	}
 	a.eng.audit(ctx, a.task, "finding.proposed", in.Title, map[string]string{"finding_id": f.ID, "severity": string(sev)})
 	return "finding recorded: " + f.ID, ctrlContinue
+}
+
+func (a *agent) doAskOperator(ctx context.Context, input json.RawMessage) (string, control) {
+	var in struct {
+		Question string `json:"question"`
+	}
+	_ = json.Unmarshal(input, &in)
+	if strings.TrimSpace(in.Question) == "" {
+		return "ask_operator requires a question", ctrlContinue
+	}
+	q, err := a.eng.Store.CreateQuestion(ctx, domain.Question{TaskID: a.task.ID, Prompt: in.Question})
+	if err != nil {
+		return "could not record question: " + err.Error(), ctrlContinue
+	}
+	a.eng.audit(ctx, a.task, "question.asked", in.Question, map[string]string{"question_id": q.ID})
+	if a.worker {
+		// A worker does not hard-block: the question is queued for the operator
+		// and reported so the planner can keep exploring other surfaces.
+		return "QUESTION QUEUED (" + q.ID + ") for the operator; continue with other work and do not wait on it.", ctrlContinue
+	}
+	return "BLOCKED: asked the operator \"" + in.Question + "\" (question " + q.ID + "). The task will pause until it is answered.", ctrlBlock
 }
 
 // recentTrafficEvidence returns the ids of up to n most recent traffic-evidence

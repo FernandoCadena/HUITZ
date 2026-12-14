@@ -190,6 +190,21 @@ func (a *agent) kickoff(ctx context.Context) string {
 		}
 		b.WriteByte('\n')
 	}
+	// Operator answers to any side-questions, so a resumed task acts on them.
+	qs, _ := a.eng.Store.ListQuestions(ctx, a.task.ID, false)
+	var answered []domain.Question
+	for _, q := range qs {
+		if q.State == domain.QuestionAnswered {
+			answered = append(answered, q)
+		}
+	}
+	if len(answered) > 0 {
+		b.WriteString("OPERATOR ANSWERS (act on these):\n")
+		for _, q := range answered {
+			fmt.Fprintf(&b, "  Q: %s\n  A: %s\n", q.Prompt, q.Answer)
+		}
+		b.WriteByte('\n')
+	}
 	b.WriteString("Begin. Plan your next intent, then act. Stay in scope.")
 	return b.String()
 }

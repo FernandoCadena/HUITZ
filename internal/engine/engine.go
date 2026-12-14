@@ -228,8 +228,8 @@ func (a *agent) loop(ctx context.Context) error {
 			}
 		}
 		if blocked {
-			_ = e.Store.UpdateTaskState(ctx, a.task.ID, domain.TaskBlocked, "awaiting operator approval")
-			e.audit(ctx, a.task, "task.blocked", "paused for approval", nil)
+			_ = e.Store.UpdateTaskState(ctx, a.task.ID, domain.TaskBlocked, "awaiting operator input")
+			e.audit(ctx, a.task, "task.blocked", "paused for operator input", nil)
 			return nil
 		}
 	}

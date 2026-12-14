@@ -190,3 +190,51 @@ func TestPlannerWorkerFlow(t *testing.T) {
 		t.Fatalf("want 1 command, got %d", len(cmds))
 	}
 }
+
+// Side-question flow: the agent asks the operator (task blocks), the operator
+// answers, and the task resumes and completes seeing the answer in context.
+func TestSideQuestionFlow(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "q.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	_, _ = st.AddScopeRule(ctx, co.ID, "domain", "example.com", "ok")
+	task, _ := st.CreateTask(ctx, domain.Task{
+		CompanyID: co.ID, Goal: "ask then finish",
+		Budget: domain.Budget{Turns: 20, ToolCalls: 20, WallClock: time.Minute},
+	})
+	fp := &fakeProvider{responses: []llm.Response{
+		{ToolCalls: []llm.ToolCall{call("ask_operator", map[string]string{"question": "Which creds may I use?"})}},
+		// after resume:
+		{ToolCalls: []llm.ToolCall{call("complete", map[string]string{"summary": "used provided creds"})}},
+	}}
+	eng := &Engine{
+		Store:    st,
+		Cfg:      config.Config{},
+		Skills:   skills.NewRegistry(),
+		Guard:    guard.Rules{DenyExecutables: guard.DefaultDenyExecutables},
+		Provider: func(string) (llm.Provider, error) { return fp, nil },
+		Runner:   func(*scope.Policy, []string) sandbox.Runner { return &fakeRunner{} },
+	}
+	if err := eng.Run(ctx, task.ID, nil); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	got, _ := st.GetTask(ctx, task.ID)
+	if got.State != domain.TaskBlocked {
+		t.Fatalf("state = %s, want blocked", got.State)
+	}
+	qs, _ := st.ListQuestions(ctx, task.ID, true)
+	if len(qs) != 1 {
+		t.Fatalf("want 1 pending question, got %d", len(qs))
+	}
+	if err := eng.AnswerQuestion(ctx, qs[0].ID, "use test:test", "op", nil); err != nil {
+		t.Fatalf("AnswerQuestion: %v", err)
+	}
+	got, _ = st.GetTask(ctx, task.ID)
+	if got.State != domain.TaskDone {
+		t.Fatalf("after answer state = %s, want done", got.State)
+	}
+}

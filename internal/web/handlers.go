@@ -362,6 +362,7 @@ type taskData struct {
 	EvProblem string
 	Retests   map[string][]domain.Retest
 	Coverage  []domain.CoverageItem
+	Questions []domain.Question
 }
 
 func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
@@ -403,11 +404,12 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	coverage, _ := s.Store.ListCoverage(ctx, id)
+	questions, _ := s.Store.ListQuestions(ctx, id, false)
 	s.render(w, r, "task", view{Title: "Task", Data: taskData{
 		Task: t, Company: company, Intents: intents, Commands: commands,
 		Findings: tf, Approvals: approvals, Audit: audit,
 		Evidence: ev, EvOK: evOK, EvProblem: evProblem, Retests: retests,
-		Coverage: coverage,
+		Coverage: coverage, Questions: questions,
 	}})
 }
 
@@ -457,6 +459,31 @@ func (s *Server) postRetest(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	redirect(w, r, "/tasks/"+f.TaskID)
+}
+
+// postAnswer records an operator answer to a side-question and resumes the task
+// asynchronously.
+func (s *Server) postAnswer(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	q, err := s.Store.GetQuestion(r.Context(), id)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "Question not found.")
+		return
+	}
+	answer := strings.TrimSpace(r.PostFormValue("answer"))
+	by := "web"
+	if u := userFrom(r); u != nil {
+		by = u.Username
+	}
+	task, _ := s.Store.GetTask(r.Context(), q.TaskID)
+	go func(skills []string) {
+		rctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+		defer cancel()
+		if err := s.Engine.AnswerQuestion(rctx, id, answer, by, skills); err != nil {
+			slog.Warn("web: answer-question resume error", "question", id, "err", err.Error())
+		}
+	}(task.Skills)
+	redirect(w, r, "/tasks/"+q.TaskID)
 }
 
 func (s *Server) postDecide(w http.ResponseWriter, r *http.Request) {

@@ -66,6 +66,41 @@ func (e *Engine) Decide(ctx context.Context, approvalID string, approved bool, b
 	if len(pending) > 0 {
 		return nil
 	}
+	// A question awaiting an answer also keeps the task paused.
+	if pq, _ := e.Store.ListQuestions(ctx, task.ID, true); len(pq) > 0 {
+		return nil
+	}
 	// Resume the loop.
+	return e.Run(ctx, task.ID, enabledSkills)
+}
+
+// AnswerQuestion records the operator's answer to a side-question and resumes
+// the task (unless other approvals/questions are still pending). The answer is
+// surfaced to the agent through the resumed run's context.
+func (e *Engine) AnswerQuestion(ctx context.Context, questionID, answer, by string, enabledSkills []string) error {
+	q, err := e.Store.GetQuestion(ctx, questionID)
+	if err != nil {
+		return fmt.Errorf("load question: %w", err)
+	}
+	if q.State != domain.QuestionPending {
+		return fmt.Errorf("question %s already %s", questionID, q.State)
+	}
+	q, err = e.Store.AnswerQuestion(ctx, questionID, answer, by)
+	if err != nil {
+		return err
+	}
+	task, err := e.Store.GetTask(ctx, q.TaskID)
+	if err != nil {
+		return err
+	}
+	e.audit(ctx, task, "question.answered", q.Prompt, map[string]string{"question_id": q.ID, "by": by})
+
+	// Stay paused while anything else is outstanding.
+	if pending, _ := e.Store.ListApprovals(ctx, task.ID, true); len(pending) > 0 {
+		return nil
+	}
+	if pq, _ := e.Store.ListQuestions(ctx, task.ID, true); len(pq) > 0 {
+		return nil
+	}
 	return e.Run(ctx, task.ID, enabledSkills)
 }

@@ -1,7 +1,11 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
+	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/fernandocadena/huitz/internal/domain"
 )
@@ -33,6 +37,49 @@ func (s *Server) listTaskEvidence(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, 200, resp)
+}
+
+// listQuestions returns a task's operator side-questions (oldest first).
+func (s *Server) listQuestions(w http.ResponseWriter, r *http.Request) {
+	qs, err := s.Store.ListQuestions(r.Context(), r.PathValue("id"), false)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if qs == nil {
+		qs = []domain.Question{}
+	}
+	writeJSON(w, 200, qs)
+}
+
+// answerQuestion records an operator answer and resumes the task asynchronously.
+func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Answer string `json:"answer"`
+		By     string `json:"by"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, 400, "invalid body")
+		return
+	}
+	q, err := s.Store.GetQuestion(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, 404, "question not found")
+		return
+	}
+	by := in.By
+	if by == "" {
+		by = "api"
+	}
+	task, _ := s.Store.GetTask(r.Context(), q.TaskID)
+	go func(skills []string) {
+		rctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+		defer cancel()
+		if err := s.Engine.AnswerQuestion(rctx, q.ID, in.Answer, by, skills); err != nil {
+			slog.Warn("api: answer-question resume error", "question", q.ID, "err", err.Error())
+		}
+	}(task.Skills)
+	writeJSON(w, 202, map[string]string{"status": "accepted", "question_id": q.ID})
 }
 
 // listCoverage returns a task's exploration frontier (pending/active first).

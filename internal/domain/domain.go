@@ -283,6 +283,30 @@ type CoverageItem struct {
 	UpdatedAt time.Time      `json:"updated_at"`
 }
 
+// QuestionState tracks an operator side-question.
+type QuestionState string
+
+const (
+	// QuestionPending is awaiting an operator answer.
+	QuestionPending QuestionState = "pending"
+	// QuestionAnswered has an operator answer and has resumed the task.
+	QuestionAnswered QuestionState = "answered"
+)
+
+// Question is a side-question the agent asks the operator mid-run (beyond an
+// approval gate): a decision, a credential hint, a clarification. The task
+// pauses until the operator answers; the answer is injected back on resume.
+type Question struct {
+	ID         string        `json:"id"`
+	TaskID     string        `json:"task_id"`
+	Prompt     string        `json:"prompt"`
+	Answer     string        `json:"answer,omitempty"`
+	State      QuestionState `json:"state"`
+	AnsweredBy string        `json:"answered_by,omitempty"`
+	CreatedAt  time.Time     `json:"created_at"`
+	AnsweredAt time.Time     `json:"answered_at,omitempty"`
+}
+
 // ---------------------------------------------------------------------------
 // Evidence ledger (tamper-evident "receipts")
 // ---------------------------------------------------------------------------

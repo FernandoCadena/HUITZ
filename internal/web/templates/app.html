@@ -139,6 +139,24 @@
   </section>
   {{end}}
 
+  {{with .Data.Questions}}
+  <section class="panel approvals">
+    <h2>Operator questions</h2>
+    {{range .}}
+    <div class="approval {{if eq (printf "%s" .State) "pending"}}pending{{end}}">
+      <div><strong>{{.State}}</strong> — {{.Prompt}}</div>
+      {{if eq (printf "%s" .State) "pending"}}
+      <form method="post" action="/questions/{{.ID}}/answer" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="text" name="answer" placeholder="Your answer" required>
+        <button type="submit" class="primary">Answer &amp; resume</button>
+      </form>
+      {{else}}<div class="muted">answered by {{.AnsweredBy}}: {{.Answer}}</div>{{end}}
+    </div>
+    {{end}}
+  </section>
+  {{end}}
+
   <section class="panel">
     <h2>Findings <span class="muted">({{len .Data.Findings}})</span></h2>
     {{range .Data.Findings}}

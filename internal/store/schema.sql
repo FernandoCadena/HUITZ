@@ -220,3 +220,17 @@ CREATE TABLE IF NOT EXISTS coverage_items (
     UNIQUE(task_id, label)
 );
 CREATE INDEX IF NOT EXISTS idx_coverage_task ON coverage_items(task_id);
+
+-- Operator side-questions: the agent pauses to ask the operator something
+-- (beyond an approval gate); the answer is injected back on resume.
+CREATE TABLE IF NOT EXISTS questions (
+    id           TEXT PRIMARY KEY,
+    task_id      TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    prompt       TEXT NOT NULL,
+    answer       TEXT NOT NULL DEFAULT '',
+    state        TEXT NOT NULL DEFAULT 'pending',
+    answered_by  TEXT NOT NULL DEFAULT '',
+    created_at   TIMESTAMP NOT NULL,
+    answered_at  TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_questions_task ON questions(task_id);
