@@ -138,3 +138,55 @@ func TestCoverageTools(t *testing.T) {
 }
 
 func mustInput(v any) []byte { b, _ := json.Marshal(v); return b }
+
+// Planner-worker mode: the planner dispatches one worker that scans and records
+// a finding, then the planner finishes. Exercises the two-level loop.
+func TestPlannerWorkerFlow(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "pw.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	_, _ = st.AddScopeRule(ctx, co.ID, "domain", "example.com", "ok")
+	task, _ := st.CreateTask(ctx, domain.Task{
+		CompanyID: co.ID, Goal: "map web",
+		Budget: domain.Budget{Turns: 20, ToolCalls: 20, WallClock: time.Minute},
+	})
+
+	// One provider plays both planner and worker; responses are consumed in call
+	// order: planner assign -> worker scan -> worker finding -> worker complete
+	// -> planner finish.
+	fp := &fakeProvider{responses: []llm.Response{
+		{ToolCalls: []llm.ToolCall{call("assign_worker", map[string]any{"objective": "scan web ports", "surface_label": "example.com:web"})}},
+		{ToolCalls: []llm.ToolCall{call("run_tool", map[string]any{"argv": []string{"nmap", "-sT", "example.com"}, "rationale": "ports"})}},
+		{ToolCalls: []llm.ToolCall{call("record_finding", map[string]any{"title": "HTTP open", "severity": "info", "summary": "80 open"})}},
+		{ToolCalls: []llm.ToolCall{call("complete", map[string]string{"summary": "port 80 open"})}},
+		{ToolCalls: []llm.ToolCall{call("finish", map[string]string{"summary": "done"})}},
+	}}
+
+	eng := &Engine{
+		Store:    st,
+		Cfg:      config.Config{Orchestrator: "planner-worker", WorkerToolCalls: 6},
+		Skills:   skills.NewRegistry(),
+		Guard:    guard.Rules{AllowPrefixes: [][]string{{"nmap", "-sT"}}, DenyExecutables: guard.DefaultDenyExecutables},
+		Provider: func(string) (llm.Provider, error) { return fp, nil },
+		Runner:   func(*scope.Policy, []string) sandbox.Runner { return &fakeRunner{} },
+	}
+	if err := eng.Run(ctx, task.ID, nil); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	got, _ := st.GetTask(ctx, task.ID)
+	if got.State != domain.TaskDone {
+		t.Fatalf("state = %s, want done", got.State)
+	}
+	finds, _ := st.ListFindings(ctx, co.ID)
+	if len(finds) != 1 {
+		t.Fatalf("want 1 finding, got %d", len(finds))
+	}
+	cmds, _ := st.ListCommands(ctx, task.ID)
+	if len(cmds) != 1 {
+		t.Fatalf("want 1 command, got %d", len(cmds))
+	}
+}

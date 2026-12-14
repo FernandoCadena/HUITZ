@@ -127,6 +127,8 @@ curl -s -XPOST localhost:8799/api/approvals/<id>/decide -H "$TOK" -d '{"approved
 | `HUITZ_ALLOW_TOOL_EXEC` | `false` | Habilita ejecución real de tools |
 | `HUITZ_EGRESS_PROXY` | `true` | Proxy de egreso MITM por task: impone scope a nivel de red y captura todo el tráfico como evidencia (requiere `HUITZ_ALLOW_TOOL_EXEC=1`) |
 | `HUITZ_ALLOW_PREFIXES` | — | Prefijos de argv bendecidos (autorun sin aprobación), ej. `nmap -sT; httpx; curl -I` |
+| `HUITZ_ORCHESTRATOR` | `single` | `single` (un solo agente) o `planner-worker` (planner trabaja la frontera de cobertura y lanza workers acotados) |
+| `HUITZ_WORKER_TOOL_CALLS` | `6` | Tope de tools por worker antes de reportar al planner (solo `planner-worker`) |
 | `HUITZ_SANDBOX_WRAP` | `none` | Wrapper de aislamiento: `none`·`firejail`·`bwrap`·`auto` |
 | `HUITZ_RUN_USER` | — | Usuario al que se baja cada tool (si HUITZ corre como root) |
 | `HUITZ_SKILLS_DIR` | `skills` | Directorio de skills a cargar |
@@ -223,8 +225,14 @@ Varios playbooks de ARTEX están, a su vez, adaptados de terceros (p. ej.
   Cobertura de exploración **(hecho)** — frontera de superficies por task
   (pending/active/covered/skipped) que el agente llena con `add_coverage` /
   `mark_coverage`; se inyecta en el prompt para que el siguiente paso sea
-  deliberado, y se ve en la UI y en `GET /api/tasks/{id}/coverage`. Pendiente:
-  separación real planner/worker, multi-agente, side-questions.
+  deliberado, y se ve en la UI y en `GET /api/tasks/{id}/coverage`.
+  Separación planner/worker **(hecho, opt-in)** — con
+  `HUITZ_ORCHESTRATOR=planner-worker` un planner (que no ejecuta) trabaja la
+  frontera y despacha workers acotados (`HUITZ_WORKER_TOOL_CALLS`) que exploran
+  una superficie a fondo y reportan; en este modo las acciones intrusivas se
+  encolan para aprobación y se reportan sin bloquear la exploración (el modo
+  `single` conserva el flujo interactivo de aprobación/resume). Pendiente:
+  multi-agente, side-questions.
 - **Tier 3/4 (pendiente):** pool de LLMs con health/policy, conocimiento/RSI, MCP,
   reportes, notificaciones, enriquecimiento, templates de task, archivado con
   integridad, screenshots, scheduler, PostgreSQL conmutable, Ghidra self-hosted.

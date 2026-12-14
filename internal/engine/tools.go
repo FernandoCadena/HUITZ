@@ -143,6 +143,10 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 	if a.task.Budget.ToolCalls > 0 && a.task.Spent.ToolCalls >= a.task.Budget.ToolCalls {
 		return "tool-call budget exhausted; wrap up and call complete", ctrlContinue
 	}
+	// Per-worker cap (planner-worker mode): keep each worker focused.
+	if a.worker && a.toolCap > 0 && a.toolSpent >= a.toolCap {
+		return "worker tool-call cap reached; summarize what you found and call complete to return to the planner", ctrlContinue
+	}
 
 	dec := a.eng.Guard.Evaluate(in.Argv)
 	fields := map[string]string{"argv": strings.Join(in.Argv, " "), "verdict": dec.Verdict.String()}
@@ -159,6 +163,11 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 			Argv:     in.Argv,
 		})
 		a.eng.audit(ctx, a.task, "approval.requested", dec.Reason, map[string]string{"approval_id": appr.ID, "argv": strings.Join(in.Argv, " ")})
+		if a.worker {
+			// A worker does not hard-block the task: it queues the approval for
+			// the operator and reports back so the planner can explore elsewhere.
+			return fmt.Sprintf("APPROVAL QUEUED (approval %s) for `%s`: this intrusive action needs operator sign-off and was NOT run. Note it and move on to another surface.", appr.ID, strings.Join(in.Argv, " ")), ctrlContinue
+		}
 		return fmt.Sprintf("BLOCKED: operator approval required (approval %s). The task will pause; the command runs only if approved.", appr.ID), ctrlBlock
 
 	default: // Allow
@@ -168,6 +177,7 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 		}
 		cmd, _ := a.eng.Store.RecordCommand(ctx, res.Command)
 		a.task.Spent.ToolCalls++
+		a.toolSpent++
 		_ = a.eng.Store.UpdateTaskSpent(ctx, a.task.ID, a.task.Spent)
 		if res.Refused != "" {
 			a.eng.audit(ctx, a.task, "tool.refused", res.Refused, fields)

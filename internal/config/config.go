@@ -47,6 +47,14 @@ type Config struct {
 	// Default true; only active together with AllowToolExec.
 	EgressProxy bool
 
+	// Orchestrator selects how the engine drives a task: "single" (one agent
+	// loop, the default) or "planner-worker" (a planner picks the next surface
+	// from the coverage frontier and dispatches a bounded worker to explore it).
+	Orchestrator string
+	// WorkerToolCalls caps the tool calls one worker may spend before returning
+	// to the planner (planner-worker mode only; 0 = a sensible default).
+	WorkerToolCalls int
+
 	// Web UI.
 	// WebEnabled serves the browser UI (default true).
 	WebEnabled bool
@@ -137,6 +145,9 @@ func Load() (Config, error) {
 		SandboxWrap:   strings.ToLower(env("HUITZ_SANDBOX_WRAP", "none")),
 		AllowPrefixes: parsePrefixes(os.Getenv("HUITZ_ALLOW_PREFIXES")),
 		EgressProxy:   envBool("HUITZ_EGRESS_PROXY", true),
+
+		Orchestrator:    strings.ToLower(env("HUITZ_ORCHESTRATOR", "single")),
+		WorkerToolCalls: envInt("HUITZ_WORKER_TOOL_CALLS", 6),
 
 		WebEnabled:          envBool("HUITZ_WEB_ENABLED", true),
 		CookieSecure:        envBool("HUITZ_COOKIE_SECURE", false),

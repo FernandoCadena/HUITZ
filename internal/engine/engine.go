@@ -130,6 +130,16 @@ func (e *Engine) Run(ctx context.Context, taskID string, enabledSkills []string)
 	runner := e.Runner(policy, extraEnv)
 
 	_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskRunning, "")
+
+	// Planner-worker orchestrator (opt-in): a planner works the coverage
+	// frontier and dispatches bounded workers. Otherwise the single-agent loop.
+	if e.Cfg.Orchestrator == "planner-worker" {
+		return e.runPlannerWorker(ctx, &planner{
+			eng: e, task: task, policy: policy, provider: provider,
+			runner: runner, started: time.Now(), enabled: enabledSkills,
+		})
+	}
+
 	e.audit(ctx, task, "task.running", "engine loop started", map[string]string{"provider": provider.Name(), "model": provider.Model()})
 
 	a := &agent{
@@ -155,6 +165,14 @@ type agent struct {
 	enabled  []string
 
 	messages []llm.Message
+
+	// worker marks this agent as a bounded worker dispatched by the planner.
+	// In worker mode an action that needs approval is queued and reported back
+	// rather than hard-blocking the whole task, so the planner keeps exploring.
+	worker    bool
+	objective string
+	toolCap   int // per-worker tool-call cap (0 = unlimited)
+	toolSpent int
 }
 
 func (a *agent) loop(ctx context.Context) error {
