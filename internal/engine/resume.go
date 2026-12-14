@@ -40,8 +40,10 @@ func (e *Engine) Decide(ctx context.Context, approvalID string, approved bool, b
 		if perr != nil {
 			return perr
 		}
-		runner := e.Runner(policy)
+		extraEnv, stopEgress := e.startEgress(ctx, task, policy)
+		runner := e.Runner(policy, extraEnv)
 		res, rerr := runner.Run(ctx, sandbox.Request{TaskID: task.ID, IntentID: appr.IntentID, Argv: appr.Argv})
+		stopEgress()
 		if rerr != nil {
 			e.audit(ctx, task, "approval.exec_error", rerr.Error(), map[string]string{"approval_id": appr.ID})
 		} else {

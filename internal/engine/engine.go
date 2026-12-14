@@ -22,8 +22,10 @@ import (
 
 	"github.com/fernandocadena/huitz/internal/config"
 	"github.com/fernandocadena/huitz/internal/domain"
+	"github.com/fernandocadena/huitz/internal/evidence"
 	"github.com/fernandocadena/huitz/internal/guard"
 	"github.com/fernandocadena/huitz/internal/llm"
+	"github.com/fernandocadena/huitz/internal/proxy"
 	"github.com/fernandocadena/huitz/internal/sandbox"
 	"github.com/fernandocadena/huitz/internal/scope"
 	"github.com/fernandocadena/huitz/internal/skills"
@@ -33,8 +35,10 @@ import (
 // ProviderFactory builds an LLM provider for a task's profile.
 type ProviderFactory func(profile string) (llm.Provider, error)
 
-// RunnerFactory builds a sandbox runner bound to a scope policy.
-type RunnerFactory func(policy *scope.Policy) sandbox.Runner
+// RunnerFactory builds a sandbox runner bound to a scope policy, with extra
+// environment (the egress-proxy and CA-trust variables) injected into every
+// spawned tool.
+type RunnerFactory func(policy *scope.Policy, extraEnv []string) sandbox.Runner
 
 // Engine orchestrates tasks.
 type Engine struct {
@@ -44,9 +48,12 @@ type Engine struct {
 	Guard    guard.Rules
 	Provider ProviderFactory
 	Runner   RunnerFactory
-	// EnabledSkills optionally restricts which skill IDs are offered to a task
-	// (empty = offer none by default; the operator opts in per task via the
-	// task's metadata in a later phase).
+
+	// Egress, when enabled and wired, makes every task run behind a
+	// scope-enforcing MITM proxy that records tool traffic as evidence.
+	Egress   bool
+	Evidence *evidence.Logger
+	CA       *proxy.CA
 }
 
 // New builds an Engine with default wiring from config.
@@ -61,13 +68,14 @@ func New(st *store.Store, cfg config.Config, reg *skills.Registry) *Engine {
 		Provider: func(profile string) (llm.Provider, error) {
 			return llm.New(cfg.LLM)
 		},
-		Runner: func(policy *scope.Policy) sandbox.Runner {
+		Runner: func(policy *scope.Policy, extraEnv []string) sandbox.Runner {
 			return &sandbox.LocalRunner{
 				AllowExec: cfg.AllowToolExec,
 				Policy:    policy,
 				DataDir:   cfg.DataDir,
 				RunUser:   cfg.RunUser,
 				Wrap:      cfg.SandboxWrap,
+				ExtraEnv:  extraEnv,
 			}
 		},
 	}
@@ -112,7 +120,14 @@ func (e *Engine) Run(ctx context.Context, taskID string, enabledSkills []string)
 		_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskFailed, "llm: "+err.Error())
 		return err
 	}
-	runner := e.Runner(policy)
+
+	// Bring up the per-task scope-enforcing egress proxy (if enabled); tool
+	// traffic flows through it and is captured as evidence. It is torn down when
+	// this run returns (including when the task pauses for approval); a resume
+	// starts a fresh one.
+	extraEnv, stopEgress := e.startEgress(ctx, task, policy)
+	defer stopEgress()
+	runner := e.Runner(policy, extraEnv)
 
 	_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskRunning, "")
 	e.audit(ctx, task, "task.running", "engine loop started", map[string]string{"provider": provider.Name(), "model": provider.Model()})

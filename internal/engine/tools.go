@@ -234,9 +234,13 @@ func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (str
 		return "invalid input: " + err.Error(), ctrlContinue
 	}
 	sev := normalizeSeverity(in.Severity)
+	// Bind the finding to the HTTP traffic captured for this task so it keeps its
+	// "receipts": the exact, verifiable request/response flows in the ledger.
+	evIDs := a.recentTrafficEvidence(ctx, 10)
 	f, err := a.eng.Store.UpsertFinding(ctx, domain.Finding{
 		CompanyID: a.task.CompanyID, TaskID: a.task.ID, Title: in.Title, Severity: sev,
 		Summary: in.Summary, Evidence: in.Evidence, AssetIDs: in.AssetIDs, CommandIDs: in.CommandIDs,
+		EvidenceIDs: evIDs,
 		Fingerprint: fingerprint(a.task.CompanyID, in.Title, sev, in.AssetIDs),
 	})
 	if err != nil {
@@ -244,6 +248,25 @@ func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (str
 	}
 	a.eng.audit(ctx, a.task, "finding.proposed", in.Title, map[string]string{"finding_id": f.ID, "severity": string(sev)})
 	return "finding recorded: " + f.ID, ctrlContinue
+}
+
+// recentTrafficEvidence returns the ids of up to n most recent traffic-evidence
+// records for the task, newest last, so findings bind to their captured flows.
+func (a *agent) recentTrafficEvidence(ctx context.Context, n int) []string {
+	recs, err := a.eng.Store.ListEvidence(ctx, a.task.ID)
+	if err != nil || len(recs) == 0 {
+		return nil
+	}
+	var ids []string
+	for _, e := range recs {
+		if e.Kind == domain.EvidenceTraffic {
+			ids = append(ids, e.ID)
+		}
+	}
+	if len(ids) > n {
+		ids = ids[len(ids)-n:]
+	}
+	return ids
 }
 
 func formatCommandResult(c domain.Command) string {

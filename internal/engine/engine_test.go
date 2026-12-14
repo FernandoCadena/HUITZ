@@ -82,7 +82,7 @@ func TestEngineHappyPath(t *testing.T) {
 		Skills:   skills.NewRegistry(),
 		Guard:    guard.Rules{AllowPrefixes: [][]string{{"nmap", "-sT"}}, DenyExecutables: guard.DefaultDenyExecutables},
 		Provider: func(string) (llm.Provider, error) { return fp, nil },
-		Runner:   func(*scope.Policy) sandbox.Runner { return &fakeRunner{} },
+		Runner:   func(*scope.Policy, []string) sandbox.Runner { return &fakeRunner{} },
 	}
 
 	if err := eng.Run(ctx, task.ID, nil); err != nil {
@@ -135,7 +135,7 @@ func TestEngineAutoIngestsAssets(t *testing.T) {
 		Store: st, Cfg: config.Config{}, Skills: skills.NewRegistry(),
 		Guard:    guard.Rules{AllowPrefixes: [][]string{{"nmap", "-sT"}}, DenyExecutables: guard.DefaultDenyExecutables},
 		Provider: func(string) (llm.Provider, error) { return fp, nil },
-		Runner:   func(*scope.Policy) sandbox.Runner { return xmlRunner },
+		Runner:   func(*scope.Policy, []string) sandbox.Runner { return xmlRunner },
 	}
 	if err := eng.Run(ctx, task.ID, nil); err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestEngineApprovalGateBlocksAndResumes(t *testing.T) {
 		Store: st, Cfg: config.Config{}, Skills: skills.NewRegistry(),
 		Guard:    guard.NewDefaultRules(),
 		Provider: func(string) (llm.Provider, error) { return fp, nil },
-		Runner:   func(*scope.Policy) sandbox.Runner { return &fakeRunner{} },
+		Runner:   func(*scope.Policy, []string) sandbox.Runner { return &fakeRunner{} },
 	}
 
 	if err := eng.Run(ctx, task.ID, nil); err != nil {

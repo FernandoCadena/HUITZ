@@ -23,6 +23,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/config"
 	"github.com/fernandocadena/huitz/internal/engine"
 	"github.com/fernandocadena/huitz/internal/evidence"
+	"github.com/fernandocadena/huitz/internal/proxy"
 	"github.com/fernandocadena/huitz/internal/skills"
 	"github.com/fernandocadena/huitz/internal/store"
 	"github.com/fernandocadena/huitz/internal/tools"
@@ -173,6 +174,22 @@ func serve() error {
 	}
 
 	eng := engine.New(st, cfg, reg)
+
+	// Tier-1: tamper-evident evidence ledger + scope-enforcing egress proxy.
+	led, err := evidence.New(st, evidenceDir(cfg))
+	if err != nil {
+		return fmt.Errorf("init evidence ledger: %w", err)
+	}
+	eng.Evidence = led
+	if cfg.EgressProxy {
+		ca, err := proxy.LoadOrCreateCA(filepath.Join(cfg.DataDir, "ca"))
+		if err != nil {
+			return fmt.Errorf("init egress CA: %w", err)
+		}
+		eng.CA = ca
+		eng.Egress = true
+	}
+
 	srv := api.New(st, eng, reg, cfg, version)
 
 	// Root handler: the JSON API owns /api, /healthz and /version; the web UI,
@@ -221,6 +238,12 @@ func serve() error {
 	}
 	if !cfg.AllowToolExec {
 		slog.Warn("tool execution is DISABLED (safe default); set HUITZ_ALLOW_TOOL_EXEC=1 to enable real tool runs")
+	}
+	if cfg.EgressProxy && cfg.AllowToolExec {
+		slog.Info("egress proxy enabled: tool HTTP(S) traffic is scope-enforced and recorded as evidence",
+			"ca", eng.CA.CertPath())
+	} else if cfg.EgressProxy {
+		slog.Info("egress proxy configured but idle until tool execution is enabled (HUITZ_ALLOW_TOOL_EXEC=1)")
 	}
 	if generated {
 		fmt.Fprintf(os.Stderr, "\n  Setup token (use as 'Authorization: Bearer <token>'):\n    %s\n\n", cfg.APIToken)

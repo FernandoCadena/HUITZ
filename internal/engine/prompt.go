@@ -36,7 +36,10 @@ METHOD
    reasoning.
 2. Execute with run_tool. Read the output carefully.
 3. Write findings back: record_asset for things that exist, record_finding for
-   demonstrated issues (always bind the command_id that proves it).
+   demonstrated issues (always bind the command_id that proves it). HTTP traffic
+   from your tools is captured automatically into a tamper-evident ledger and
+   bound to each finding as verifiable request/response evidence ("receipts") —
+   you do not paste raw flows into the finding; a short, specific summary is enough.
 4. Call complete when the goal is met or no safe further progress is possible.
 
 `)

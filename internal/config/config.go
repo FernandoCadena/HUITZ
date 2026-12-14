@@ -42,6 +42,10 @@ type Config struct {
 	// approval. Parsed from HUITZ_ALLOW_PREFIXES: prefixes separated by ';',
 	// argv tokens within a prefix by spaces (e.g. "nmap -sT; httpx; curl -I").
 	AllowPrefixes [][]string
+	// EgressProxy, when true, runs each task behind a scope-enforcing MITM proxy
+	// that records HTTP(S) tool traffic into the tamper-evident evidence ledger.
+	// Default true; only active together with AllowToolExec.
+	EgressProxy bool
 
 	// Web UI.
 	// WebEnabled serves the browser UI (default true).
@@ -132,6 +136,7 @@ func Load() (Config, error) {
 		RunUser:       strings.TrimSpace(os.Getenv("HUITZ_RUN_USER")),
 		SandboxWrap:   strings.ToLower(env("HUITZ_SANDBOX_WRAP", "none")),
 		AllowPrefixes: parsePrefixes(os.Getenv("HUITZ_ALLOW_PREFIXES")),
+		EgressProxy:   envBool("HUITZ_EGRESS_PROXY", true),
 
 		WebEnabled:          envBool("HUITZ_WEB_ENABLED", true),
 		CookieSecure:        envBool("HUITZ_COOKIE_SECURE", false),

@@ -152,6 +152,26 @@
   </section>
 
   <section class="panel">
+    <h2>Traffic evidence <span class="muted">({{len .Data.Evidence}})</span>
+      {{if .Data.Evidence}}{{if .Data.EvOK}}<span class="badge sev-info">ledger intact</span>{{else}}<span class="badge sev-high">TAMPERED</span>{{end}}{{end}}</h2>
+    {{if not .Data.EvOK}}<div class="flash err">Evidence ledger failed verification: {{.Data.EvProblem}}</div>{{end}}
+    {{if .Data.Evidence}}
+    <table class="audit">
+      <tbody>
+      {{range .Data.Evidence}}<tr>
+        <td class="muted">#{{.Seq}}</td>
+        <td><code>{{index .Meta "method"}}</code></td>
+        <td>{{index .Meta "status"}}</td>
+        <td><a href="/flows/{{.ID}}" target="_blank" rel="noopener">{{index .Meta "url"}}</a></td>
+        <td class="muted" title="sha256 {{.ContentSHA256}}">{{.Size}} B</td>
+      </tr>{{end}}
+      </tbody>
+    </table>
+    <p class="muted">Each row is a content-addressed, hash-chained, signed capture. Verify from the CLI: <code>huitz evidence verify {{.Data.Task.ID}}</code></p>
+    {{else}}<p class="muted">No traffic captured. Enable the egress proxy (HUITZ_EGRESS_PROXY=1) and tool execution to record verifiable request/response flows.</p>{{end}}
+  </section>
+
+  <section class="panel">
     <h2>Exploration <span class="muted">({{len .Data.Intents}} intents)</span></h2>
     <ul class="list">
       {{range .Data.Intents}}<li><span class="badge {{.State}}">{{.State}}</span> {{.Summary}}{{if .Rationale}} <span class="muted">— {{.Rationale}}</span>{{end}}</li>{{else}}<li class="muted">No intents yet.</li>{{end}}

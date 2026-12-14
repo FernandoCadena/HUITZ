@@ -357,6 +357,9 @@ type taskData struct {
 	Findings  []domain.Finding
 	Approvals []domain.Approval
 	Audit     []domain.AuditEvent
+	Evidence  []domain.Evidence
+	EvOK      bool
+	EvProblem string
 }
 
 func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
@@ -380,10 +383,46 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 			tf = append(tf, f)
 		}
 	}
+	ev, _ := s.Store.ListEvidence(ctx, id)
+	evOK := true
+	evProblem := ""
+	if led := s.Engine.Evidence; led != nil && len(ev) > 0 {
+		if rep, verr := led.Verify(ctx, id); verr == nil {
+			evOK = rep.OK
+			if !rep.OK && len(rep.Problems) > 0 {
+				evProblem = rep.Problems[0]
+			}
+		}
+	}
 	s.render(w, r, "task", view{Title: "Task", Data: taskData{
 		Task: t, Company: company, Intents: intents, Commands: commands,
 		Findings: tf, Approvals: approvals, Audit: audit,
+		Evidence: ev, EvOK: evOK, EvProblem: evProblem,
 	}})
+}
+
+// getFlow serves the exact captured bytes of one evidence record as plain text
+// so an operator can read the raw request/response flow behind a finding.
+func (s *Server) getFlow(w http.ResponseWriter, r *http.Request) {
+	led := s.Engine.Evidence
+	if led == nil {
+		s.renderError(w, r, http.StatusServiceUnavailable, "Evidence ledger not configured.")
+		return
+	}
+	e, err := s.Store.GetEvidence(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "Evidence not found.")
+		return
+	}
+	content, err := led.ReadContent(e)
+	if err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Evidence content unreadable (tampered or missing).")
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", "inline; filename=\"flow-"+e.ID+".txt\"")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(content)
 }
 
 func (s *Server) postDecide(w http.ResponseWriter, r *http.Request) {

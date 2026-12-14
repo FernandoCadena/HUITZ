@@ -125,6 +125,7 @@ curl -s -XPOST localhost:8799/api/approvals/<id>/decide -H "$TOK" -d '{"approved
 | `HUITZ_LLM_MODEL` | `claude-sonnet-4-5` | Modelo |
 | `HUITZ_LLM_API_KEY` | — | Clave del proveedor |
 | `HUITZ_ALLOW_TOOL_EXEC` | `false` | Habilita ejecución real de tools |
+| `HUITZ_EGRESS_PROXY` | `true` | Proxy de egreso MITM por task: impone scope a nivel de red y captura todo el tráfico como evidencia (requiere `HUITZ_ALLOW_TOOL_EXEC=1`) |
 | `HUITZ_ALLOW_PREFIXES` | — | Prefijos de argv bendecidos (autorun sin aprobación), ej. `nmap -sT; httpx; curl -I` |
 | `HUITZ_SANDBOX_WRAP` | `none` | Wrapper de aislamiento: `none`·`firejail`·`bwrap`·`auto` |
 | `HUITZ_RUN_USER` | — | Usuario al que se baja cada tool (si HUITZ corre como root) |
@@ -206,13 +207,27 @@ Varios playbooks de ARTEX están, a su vez, adaptados de terceros (p. ej.
 - **Fase 3 (en curso):** interfaz web endurecida (auth bcrypt, sesiones opacas,
   CSRF, lockout, MFA TOTP opcional, cabeceras CSP/HSTS) montada junto a la API;
   integración de los playbooks de ARTEX. Tests de auth nuevos.
-- **Fase 3 (pendiente):** captura de tráfico (MITM) como evidencia por finding,
-  retests de findings, separación real planner/worker, notificaciones, reportes,
-  PostgreSQL conmutable.
+- **Tier 1 (hecho):** "findings con recibos". (A) Ledger de evidencia a prueba de
+  manipulación — cada captura es content-addressed (sha256), encadenada por hash
+  y firmada con Ed25519; `huitz evidence verify [task]` valida la cadena. (B)
+  Egress proxy MITM por task que **impone el scope a nivel de red** (HTTP + CONNECT,
+  CA propia por instalación) y rechaza lo fuera de charter. (C) Todo el tráfico de
+  las tools se captura en streaming al ledger y se liga automáticamente a cada
+  finding; se ve en la UI (sección *Traffic evidence*, con flow-viewer) y en
+  `GET /api/tasks/{id}/evidence`.
+- **Tier 2 (pendiente):** separación real planner/worker + grafo de exploración
+  con cobertura, retests de findings, multi-agente, side-questions.
+- **Tier 3/4 (pendiente):** pool de LLMs con health/policy, conocimiento/RSI, MCP,
+  reportes, notificaciones, enriquecimiento, templates de task, archivado con
+  integridad, screenshots, scheduler, PostgreSQL conmutable, Ghidra self-hosted.
 
-> Nota de seguridad (Kali-native): al correr sin un egress proxy, el scope a
-> nivel de red no se impone por sandbox de red. Los frenos primarios son el
-> pre-check de scope sobre el argv + guard (deny/approval) + budgets + auditoría.
+> Nota de seguridad (Kali-native): con `HUITZ_EGRESS_PROXY=1` (default) el scope se
+> impone también a nivel de red vía el proxy MITM por task. Si lo desactivas, los
+> frenos primarios siguen siendo el pre-check de scope sobre el argv + guard
+> (deny/approval) + budgets + auditoría. Las tools deben confiar en la CA de HUITZ
+> (`<data>/ca/huitz-ca.pem`); el sandbox ya inyecta las variables de trust
+> (SSL_CERT_FILE, CURL_CA_BUNDLE, REQUESTS_CA_BUNDLE, GIT_SSL_CAINFO,
+> NODE_EXTRA_CA_CERTS) y el HTTP(S)_PROXY hacia el proxy del task.
 
 ## Licencia
 

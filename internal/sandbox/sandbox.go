@@ -71,6 +71,11 @@ type LocalRunner struct {
 	// Wrap selects an isolation wrapper: "", "none", "firejail", "bwrap" or
 	// "auto".
 	Wrap string
+	// ExtraEnv is appended to the scrubbed environment of every spawned tool.
+	// The engine uses it to point HTTP(S)_PROXY and the CA-trust variables at the
+	// task's scope-enforcing egress proxy, so tool traffic is captured as
+	// evidence and out-of-scope egress is blocked at the network layer.
+	ExtraEnv []string
 }
 
 // Run executes the request under its bounds.
@@ -121,7 +126,7 @@ func (r *LocalRunner) Run(ctx context.Context, req Request) (Result, error) {
 	start := time.Now()
 	ec := exec.CommandContext(runCtx, finalArgv[0], finalArgv[1:]...)
 	ec.Dir = workdir
-	ec.Env = scrubbedEnv(workdir)
+	ec.Env = append(scrubbedEnv(workdir), r.ExtraEnv...)
 	r.applyIsolation(ec) // platform-specific: process group + privilege drop
 	var out, errbuf capBuffer
 	out.cap, errbuf.cap = captureCap, captureCap
