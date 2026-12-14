@@ -245,6 +245,25 @@
     {{else}}<p class="muted">No traffic captured. Enable the egress proxy (HUITZ_EGRESS_PROXY=1) and tool execution to record verifiable request/response flows.</p>{{end}}
   </section>
 
+  {{with .Data.OOB}}
+  <section class="panel">
+    <h2>Out-of-band callbacks <span class="muted">({{len .}})</span> <span class="badge sev-high">blind vuln proof</span></h2>
+    <table class="audit">
+      <tbody>
+      {{range .}}<tr>
+        <td class="muted">{{.CreatedAt.Format "15:04:05"}}</td>
+        <td><code>{{.Proto}}</code></td>
+        <td><code>{{.Method}}</code> {{.Path}}</td>
+        <td class="muted">from {{.RemoteAddr}}</td>
+        <td>{{.Reason}}</td>
+        <td>{{if .EvidenceID}}<a href="/flows/{{.EvidenceID}}" target="_blank" rel="noopener">receipt</a>{{end}}</td>
+      </tr>{{end}}
+      </tbody>
+    </table>
+    <p class="muted">Each callback is an inbound request a target made to HUITZ's OOB webhook — independent proof of a blind/out-of-band vulnerability, preserved in the evidence ledger with the reason the probe was planted.</p>
+  </section>
+  {{end}}
+
   {{with .Data.Coverage}}
   <section class="panel">
     <h2>Coverage frontier <span class="muted">({{len .}})</span></h2>

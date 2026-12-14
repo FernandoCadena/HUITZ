@@ -3,14 +3,19 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/fernandocadena/huitz/internal/config"
 	"github.com/fernandocadena/huitz/internal/domain"
+	"github.com/fernandocadena/huitz/internal/evidence"
 	"github.com/fernandocadena/huitz/internal/guard"
 	"github.com/fernandocadena/huitz/internal/llm"
+	"github.com/fernandocadena/huitz/internal/oob"
 	"github.com/fernandocadena/huitz/internal/sandbox"
 	"github.com/fernandocadena/huitz/internal/scope"
 	"github.com/fernandocadena/huitz/internal/skills"
@@ -323,5 +328,68 @@ func TestLessonsRecordAndRecall(t *testing.T) {
 		if l.Uses == 0 {
 			t.Fatalf("lesson %q never counted a use", l.Text)
 		}
+	}
+}
+
+// The oob_url / oob_check tools mint a callback URL for a reason and surface a
+// recorded callback back to the agent, with the finding binding it as evidence.
+func TestOOBTools(t *testing.T) {
+	ctx := context.Background()
+	eng, st, co, task := retestEngine(t, &fakeProvider{})
+
+	// Without an OOB server wired, oob_url explains it is disabled.
+	a := &agent{eng: eng, task: task}
+	if out, _ := a.doOOBURL(ctx, mustInput(map[string]string{"reason": "blind ssrf"})); !strings.Contains(out, "not enabled") {
+		t.Fatalf("expected disabled message, got %q", out)
+	}
+
+	// Wire an OOB server (store-backed) and the ledger so bindings work.
+	dir := t.TempDir()
+	led, err := evidence.New(st, filepath.Join(dir, "ev"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.Evidence = led
+	eng.OOB = oob.New(st, led, "http://scanner.example:8800")
+
+	out, _ := a.doOOBURL(ctx, mustInput(map[string]string{"reason": "blind SSRF on /fetch"}))
+	if !strings.Contains(out, "http://scanner.example:8800/") {
+		t.Fatalf("oob_url did not return a callback url: %q", out)
+	}
+
+	// No callbacks yet.
+	if out, _ := a.doOOBCheck(ctx, nil); !strings.Contains(out, "no out-of-band callbacks") {
+		t.Fatalf("expected no-callbacks message, got %q", out)
+	}
+
+	// Simulate a callback landing.
+	srv := httptest.NewServer(eng.OOB.Handler())
+	defer srv.Close()
+	toks, _ := st.ListOOBInteractions(ctx, task.ID) // none yet
+	_ = toks
+	// Pull the token we just registered out of the store via a fresh callback.
+	// Mint a second URL we control for the test.
+	tok2, url2, _ := eng.OOB.Register(ctx, task.ID, co.ID, "blind RCE via ping")
+	_ = tok2
+	path := strings.TrimPrefix(url2, "http://scanner.example:8800")
+	resp, err := http.Get(srv.URL + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+
+	if out, _ := a.doOOBCheck(ctx, nil); !strings.Contains(out, "callback(s) recorded") || !strings.Contains(out, "blind RCE via ping") {
+		t.Fatalf("oob_check did not surface the callback+reason: %q", out)
+	}
+
+	// A finding now binds the OOB evidence as a receipt.
+	if _, c := a.doRecordFinding(ctx, mustInput(map[string]any{
+		"title": "Blind RCE", "severity": "critical", "summary": "callback fired",
+	})); c != ctrlContinue {
+		t.Fatal("record_finding control")
+	}
+	fs, _ := st.ListFindings(ctx, co.ID)
+	if len(fs) != 1 || len(fs[0].EvidenceIDs) == 0 {
+		t.Fatalf("finding not bound to OOB evidence: %+v", fs)
 	}
 }

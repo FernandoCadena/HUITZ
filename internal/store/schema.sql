@@ -263,3 +263,33 @@ CREATE TABLE IF NOT EXISTS lessons (
     UNIQUE(scope, text)
 );
 CREATE INDEX IF NOT EXISTS idx_lessons_scope ON lessons(scope);
+
+-- OOB tokens: unique correlation handles planted in blind payloads, each with
+-- the reason it tests. A callback to the OOB webhook is matched back by token.
+CREATE TABLE IF NOT EXISTS oob_tokens (
+    token       TEXT PRIMARY KEY,
+    task_id     TEXT NOT NULL,
+    company_id  TEXT NOT NULL,
+    reason      TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oob_tokens_task ON oob_tokens(task_id);
+
+-- OOB interactions: inbound callbacks a target made to the OOB webhook. Each is
+-- proof of an out-of-band vulnerability, bound to its token/task and to the
+-- evidence-ledger record that preserves the raw request.
+CREATE TABLE IF NOT EXISTS oob_interactions (
+    id           TEXT PRIMARY KEY,
+    token        TEXT NOT NULL,
+    task_id      TEXT NOT NULL,
+    proto        TEXT NOT NULL DEFAULT 'http',
+    method       TEXT NOT NULL DEFAULT '',
+    path         TEXT NOT NULL DEFAULT '',
+    remote_addr  TEXT NOT NULL DEFAULT '',
+    user_agent   TEXT NOT NULL DEFAULT '',
+    body_sha256  TEXT NOT NULL DEFAULT '',
+    evidence_id  TEXT NOT NULL DEFAULT '',
+    created_at   TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oob_interactions_task ON oob_interactions(task_id);
+CREATE INDEX IF NOT EXISTS idx_oob_interactions_token ON oob_interactions(token);

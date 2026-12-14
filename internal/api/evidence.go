@@ -231,3 +231,18 @@ func (s *Server) getEvidenceContent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(200)
 	_, _ = w.Write(content)
 }
+
+// listTaskOOB returns the out-of-band callbacks recorded for a task: each is
+// proof of a blind vulnerability, carrying the reason its token was planted and
+// the evidence-ledger record that preserves the raw inbound request.
+func (s *Server) listTaskOOB(w http.ResponseWriter, r *http.Request) {
+	ins, err := s.Store.ListOOBInteractions(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if ins == nil {
+		ins = []domain.OOBInteraction{}
+	}
+	writeJSON(w, 200, map[string]any{"interactions": ins, "count": len(ins)})
+}

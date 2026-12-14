@@ -102,6 +102,16 @@ func buildToolSpecs() []llm.ToolSpec {
 			}, "text"),
 		},
 		{
+			Name:        "oob_url",
+			Description: "Mint a unique out-of-band callback URL to plant in a BLIND payload (blind SSRF, blind SQLi/RCE, XXE, a callback in a header, a DNS/HTTP exfil). State the reason: what you are testing and where. Embed the returned URL in the payload and fire it at the in-scope target. If the target calls back, that is proof of an out-of-band vulnerability — check with oob_check. Only works when the OOB webhook is enabled.",
+			Schema:      obj(map[string]any{"reason": str}, "reason"),
+		},
+		{
+			Name:        "oob_check",
+			Description: "Check whether any out-of-band callbacks have landed for this task so far. Returns the interactions recorded (source, method, path, time, and the reason the token was planted). A hit confirms a blind vulnerability; raise a finding citing it. Poll this a few seconds after sending a blind payload.",
+			Schema:      obj(map[string]any{}),
+		},
+		{
 			Name:        "ask_operator",
 			Description: "Pause and ask the operator a question when you genuinely need a human decision, a credential hint, or a clarification that changes what you do next — not for routine progress. The task blocks until the operator answers; their answer is injected back when the task resumes. Use sparingly.",
 			Schema:      obj(map[string]any{"question": str}, "question"),
@@ -128,6 +138,10 @@ func (a *agent) dispatch(ctx context.Context, tc llm.ToolCall) (string, control)
 		return a.doRecordAsset(ctx, tc.Input)
 	case "record_finding":
 		return a.doRecordFinding(ctx, tc.Input)
+	case "oob_url":
+		return a.doOOBURL(ctx, tc.Input)
+	case "oob_check":
+		return a.doOOBCheck(ctx, tc.Input)
 	case "ask_operator":
 		return a.doAskOperator(ctx, tc.Input)
 	case "record_lesson":
@@ -325,6 +339,48 @@ func (a *agent) doRecordAsset(ctx context.Context, input json.RawMessage) (strin
 	return "asset recorded: " + asset.ID, ctrlContinue
 }
 
+// doOOBURL mints an out-of-band callback URL for a stated reason.
+func (a *agent) doOOBURL(ctx context.Context, input json.RawMessage) (string, control) {
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	_ = json.Unmarshal(input, &in)
+	if strings.TrimSpace(in.Reason) == "" {
+		return "oob_url requires a reason (what blind payload you are testing and where)", ctrlContinue
+	}
+	if a.eng.OOB == nil {
+		return "the out-of-band webhook is not enabled on this HUITZ instance (set HUITZ_OOB_ENABLED=1 and HUITZ_OOB_PUBLIC_URL)", ctrlContinue
+	}
+	tok, url, err := a.eng.OOB.Register(ctx, a.task.ID, a.task.CompanyID, in.Reason)
+	if err != nil {
+		return "could not mint OOB URL: " + err.Error(), ctrlContinue
+	}
+	a.eng.audit(ctx, a.task, "oob.registered", in.Reason, map[string]string{"token": tok.Token})
+	return fmt.Sprintf("OOB callback URL (embed this in the payload): %s\nReason recorded: %s\nAfter sending the payload, call oob_check to see if the target called back.", url, in.Reason), ctrlContinue
+}
+
+// doOOBCheck reports inbound callbacks recorded for this task.
+func (a *agent) doOOBCheck(ctx context.Context, _ json.RawMessage) (string, control) {
+	if a.eng.OOB == nil {
+		return "the out-of-band webhook is not enabled on this HUITZ instance", ctrlContinue
+	}
+	ins, err := a.eng.Store.ListOOBInteractions(ctx, a.task.ID)
+	if err != nil {
+		return "could not read OOB interactions: " + err.Error(), ctrlContinue
+	}
+	if len(ins) == 0 {
+		return "no out-of-band callbacks recorded yet for this task.", ctrlContinue
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d out-of-band callback(s) recorded:\n", len(ins))
+	for _, it := range ins {
+		fmt.Fprintf(&b, "- %s %s from %s at %s — reason: %s (evidence %s)\n",
+			it.Method, it.Path, it.RemoteAddr, it.CreatedAt.Format("15:04:05"), it.Reason, shortID(it.EvidenceID))
+	}
+	b.WriteString("Each callback is proof of an out-of-band vulnerability; record_finding will bind these as receipts.")
+	return b.String(), ctrlContinue
+}
+
 func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (string, control) {
 	var in struct {
 		Title      string   `json:"title"`
@@ -338,9 +394,10 @@ func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (str
 		return "invalid input: " + err.Error(), ctrlContinue
 	}
 	sev := normalizeSeverity(in.Severity)
-	// Bind the finding to the HTTP traffic captured for this task so it keeps its
-	// "receipts": the exact, verifiable request/response flows in the ledger.
-	evIDs := a.recentTrafficEvidence(ctx, 10)
+	// Bind the finding to the evidence captured for this task so it keeps its
+	// "receipts": the exact, verifiable request/response flows from the egress
+	// proxy plus any out-of-band callbacks that proved a blind vulnerability.
+	evIDs := a.recentEvidence(ctx, 10, domain.EvidenceTraffic, domain.EvidenceOOB)
 	f, err := a.eng.Store.UpsertFinding(ctx, domain.Finding{
 		CompanyID: a.task.CompanyID, TaskID: a.task.ID, Title: in.Title, Severity: sev,
 		Summary: in.Summary, Evidence: in.Evidence, AssetIDs: in.AssetIDs, CommandIDs: in.CommandIDs,
@@ -411,16 +468,27 @@ func normalizeLessonKind(s string) domain.LessonKind {
 	}
 }
 
-// recentTrafficEvidence returns the ids of up to n most recent traffic-evidence
-// records for the task, newest last, so findings bind to their captured flows.
-func (a *agent) recentTrafficEvidence(ctx context.Context, n int) []string {
+// recentEvidence returns up to n of the task's most recent evidence IDs whose
+// kind is one of the given kinds (newest kept). With no kinds it matches any.
+func (a *agent) recentEvidence(ctx context.Context, n int, kinds ...domain.EvidenceKind) []string {
 	recs, err := a.eng.Store.ListEvidence(ctx, a.task.ID)
 	if err != nil || len(recs) == 0 {
 		return nil
 	}
+	want := func(k domain.EvidenceKind) bool {
+		if len(kinds) == 0 {
+			return true
+		}
+		for _, kk := range kinds {
+			if k == kk {
+				return true
+			}
+		}
+		return false
+	}
 	var ids []string
 	for _, e := range recs {
-		if e.Kind == domain.EvidenceTraffic {
+		if want(e.Kind) {
 			ids = append(ids, e.ID)
 		}
 	}

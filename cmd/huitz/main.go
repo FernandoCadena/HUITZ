@@ -24,6 +24,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/engine"
 	"github.com/fernandocadena/huitz/internal/evidence"
 	"github.com/fernandocadena/huitz/internal/llm"
+	"github.com/fernandocadena/huitz/internal/oob"
 	"github.com/fernandocadena/huitz/internal/proxy"
 	"github.com/fernandocadena/huitz/internal/report"
 	"github.com/fernandocadena/huitz/internal/skills"
@@ -325,6 +326,24 @@ func serve() error {
 		slog.Warn("seed default agents", "err", err.Error())
 	}
 
+	// Out-of-band interaction webhook (optional, separate unauthenticated
+	// listener reachable by targets). Wiring it onto the engine enables the
+	// oob_url / oob_check agent tools.
+	var oobSrv *http.Server
+	if cfg.OOBEnabled {
+		publicURL := cfg.OOBPublicURL
+		if publicURL == "" {
+			publicURL = "http://" + cfg.OOBAddr
+			slog.Warn("HUITZ_OOB_PUBLIC_URL not set; deriving OOB base from HUITZ_OOB_ADDR (targets may not be able to resolve it)", "base", publicURL)
+		}
+		eng.OOB = oob.New(st, eng.Evidence, publicURL)
+		oobSrv = &http.Server{
+			Addr:              cfg.OOBAddr,
+			Handler:           eng.OOB.Handler(),
+			ReadHeaderTimeout: 10 * time.Second,
+		}
+	}
+
 	srv := api.New(st, eng, reg, cfg, version)
 
 	// Root handler: the JSON API owns /api, /healthz and /version; the web UI,
@@ -380,6 +399,9 @@ func serve() error {
 	} else if cfg.EgressProxy {
 		slog.Info("egress proxy configured but idle until tool execution is enabled (HUITZ_ALLOW_TOOL_EXEC=1)")
 	}
+	if cfg.OOBEnabled && !cfg.AllowToolExec {
+		slog.Warn("OOB webhook enabled but tool execution is disabled; the agent cannot send payloads until HUITZ_ALLOW_TOOL_EXEC=1")
+	}
 	if generated {
 		fmt.Fprintf(os.Stderr, "\n  Setup token (use as 'Authorization: Bearer <token>'):\n    %s\n\n", cfg.APIToken)
 	}
@@ -395,11 +417,24 @@ func serve() error {
 		}
 	}()
 
+	if oobSrv != nil {
+		slog.Warn("OOB interaction webhook ENABLED: an UNAUTHENTICATED listener reachable by targets",
+			"addr", cfg.OOBAddr, "public_url", eng.OOB.PublicURL())
+		go func() {
+			if err := oobSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errCh <- err
+			}
+		}()
+	}
+
 	select {
 	case <-ctx.Done():
 		slog.Info("shutting down")
 		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		if oobSrv != nil {
+			_ = oobSrv.Shutdown(shutCtx)
+		}
 		return httpSrv.Shutdown(shutCtx)
 	case err := <-errCh:
 		return err

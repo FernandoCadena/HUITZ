@@ -366,6 +366,9 @@ const (
 	EvidenceTraffic EvidenceKind = "traffic"
 	// EvidenceBlob is any other preserved artifact.
 	EvidenceBlob EvidenceKind = "blob"
+	// EvidenceOOB is a recorded out-of-band interaction: an inbound callback a
+	// target made to HUITZ's OOB webhook, proving a blind vulnerability.
+	EvidenceOOB EvidenceKind = "oob"
 )
 
 // Evidence is one append-only, content-addressed, hash-chained record in a
@@ -458,4 +461,39 @@ type AuditEvent struct {
 	Message string            `json:"message"`
 	Fields  map[string]string `json:"fields,omitempty"`
 	At      time.Time         `json:"at"`
+}
+
+// ---------------------------------------------------------------------------
+// Out-of-band (OOB) interactions
+// ---------------------------------------------------------------------------
+
+// OOBToken is a unique correlation handle the agent plants in a blind payload.
+// Each token is registered with the reason it is testing (e.g. "blind SSRF via
+// Location header on /fetch") so that when a target calls back, the resulting
+// finding records why the probe was placed.
+type OOBToken struct {
+	Token     string    `json:"token"`
+	TaskID    string    `json:"task_id"`
+	CompanyID string    `json:"company_id"`
+	Reason    string    `json:"reason"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// OOBInteraction is one inbound callback a target made to the OOB webhook: proof
+// that a blind/out-of-band vulnerability fired. It is bound to the token (and so
+// to the task and reason) and to the evidence-ledger record that preserves the
+// raw request.
+type OOBInteraction struct {
+	ID         string    `json:"id"`
+	Token      string    `json:"token"`
+	TaskID     string    `json:"task_id"`
+	Reason     string    `json:"reason"`
+	Proto      string    `json:"proto"` // "http" / "https"
+	Method     string    `json:"method"`
+	Path       string    `json:"path"`
+	RemoteAddr string    `json:"remote_addr"`
+	UserAgent  string    `json:"user_agent,omitempty"`
+	BodySHA256 string    `json:"body_sha256,omitempty"`
+	EvidenceID string    `json:"evidence_id,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
 }

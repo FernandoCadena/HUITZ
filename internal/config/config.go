@@ -66,6 +66,22 @@ type Config struct {
 	// stays behind HUITZ's scope/guard/approval. Default false.
 	MCPEnabled bool
 
+	// OOBEnabled starts the out-of-band interaction webhook: a separate,
+	// UNAUTHENTICATED listener that targets can reach. The agent requests a
+	// unique callback URL for a stated reason (a blind payload it is planting —
+	// SSRF, blind SQLi/RCE, XXE, ...); when the target calls back, the inbound
+	// request is recorded as tamper-evident evidence bound to the task, proving
+	// the out-of-band vulnerability. Default false (it opens a public listener).
+	OOBEnabled bool
+	// OOBAddr is the listen address for the OOB webhook. It must be reachable by
+	// the targets under test (so typically 0.0.0.0:<port> on an interface the
+	// target can route to), which is why it is separate from the API listener.
+	OOBAddr string
+	// OOBPublicURL is the base URL embedded in OOB payloads (e.g.
+	// "http://scanner.example:8800" or a tunnel URL). When empty it is derived
+	// from OOBAddr. No path, no trailing slash.
+	OOBPublicURL string
+
 	// Web UI.
 	// WebEnabled serves the browser UI (default true).
 	WebEnabled bool
@@ -168,6 +184,10 @@ func Load() (Config, error) {
 		Orchestrator:    strings.ToLower(env("HUITZ_ORCHESTRATOR", "single")),
 		WorkerToolCalls: envInt("HUITZ_WORKER_TOOL_CALLS", 6),
 		MCPEnabled:      envBool("HUITZ_MCP_ENABLED", false),
+
+		OOBEnabled:   envBool("HUITZ_OOB_ENABLED", false),
+		OOBAddr:      env("HUITZ_OOB_ADDR", "0.0.0.0:8800"),
+		OOBPublicURL: strings.TrimRight(strings.TrimSpace(os.Getenv("HUITZ_OOB_PUBLIC_URL")), "/"),
 
 		WebEnabled:          envBool("HUITZ_WEB_ENABLED", true),
 		CookieSecure:        envBool("HUITZ_COOKIE_SECURE", false),

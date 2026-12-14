@@ -48,6 +48,18 @@ METHOD
 
 `)
 
+	if a.eng.OOB != nil {
+		b.WriteString(`OUT-OF-BAND TESTING
+   For BLIND vulnerabilities (blind SSRF, blind SQLi/RCE, XXE, callbacks in
+   headers) the target has no visible response. Call oob_url with the reason you
+   are testing to mint a unique callback URL, embed it in the payload, fire it at
+   the in-scope target, then poll oob_check. A recorded callback is independent
+   proof — record_finding binds it automatically as a receipt. The callback URL
+   points at HUITZ's own listener; planting it is in-charter.
+
+`)
+	}
+
 	b.WriteString("AUTHORIZED SCOPE\n")
 	for _, s := range a.scopeRulesText(ctx) {
 		b.WriteString("  - " + s + "\n")

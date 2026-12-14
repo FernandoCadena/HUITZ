@@ -133,6 +133,10 @@ huitz report "$CO" --format html --out informe.html   # o desde la CLI
 | `HUITZ_ALLOW_PREFIXES` | — | Prefijos de argv bendecidos (autorun sin aprobación), ej. `nmap -sT; httpx; curl -I` |
 | `HUITZ_ORCHESTRATOR` | `single` | `single` (un solo agente) o `planner-worker` (planner trabaja la frontera de cobertura y lanza workers acotados) |
 | `HUITZ_WORKER_TOOL_CALLS` | `6` | Tope de tools por worker antes de reportar al planner (solo `planner-worker`) |
+| `HUITZ_MCP_ENABLED` | `false` | Expone el endpoint MCP de solo-lectura en `POST /mcp` |
+| `HUITZ_OOB_ENABLED` | `false` | Arranca el webhook de interacción out-of-band (listener aparte, sin auth, alcanzable por los targets) |
+| `HUITZ_OOB_ADDR` | `0.0.0.0:8800` | Dirección de escucha del webhook OOB (debe ser alcanzable por el target) |
+| `HUITZ_OOB_PUBLIC_URL` | — | URL base que el agente incrusta en payloads ciegos, ej. `http://scanner.example:8800` o un túnel |
 | `HUITZ_SANDBOX_WRAP` | `none` | Wrapper de aislamiento: `none`·`firejail`·`bwrap`·`auto` |
 | `HUITZ_RUN_USER` | — | Usuario al que se baja cada tool (si HUITZ corre como root) |
 | `HUITZ_SKILLS_DIR` | `skills` | Directorio de skills a cargar |
@@ -269,6 +273,16 @@ Varios playbooks de ARTEX están, a su vez, adaptados de terceros (p. ej.
   declaración de integridad de la cadena de evidencia. El HTML es autocontenido
   (estilos en línea, sin scripts ni assets externos) y apto para imprimir/guardar
   como PDF. (A)
+  Webhook de interacción **out-of-band** **(hecho)** — con `HUITZ_OOB_ENABLED=1`
+  HUITZ levanta un listener aparte (sin auth, alcanzable por los targets). Para
+  vulnerabilidades ciegas (blind SSRF, blind SQLi/RCE, XXE, callbacks en
+  cabeceras) el agente usa la tool `oob_url` indicando **la razón** que prueba y
+  recibe una URL de callback única; la incrusta en el payload y verifica con
+  `oob_check`. Si el target llama de vuelta, la petición entrante se registra como
+  evidencia a prueba de manipulación ligada al task/finding, con su razón — prueba
+  independiente del vuln. Visible en `GET /api/tasks/{id}/oob` y en la UI. **No
+  sirve la API/UI ni refleja datos del atacante**; solo responde a tokens válidos.
+  DNS-OOB queda como futuro (requiere un servidor DNS propio). (OOB)
   Pendiente: notificaciones, enriquecimiento, templates de task, archivado con
   integridad, screenshots, scheduler, PostgreSQL conmutable, Ghidra self-hosted.
 

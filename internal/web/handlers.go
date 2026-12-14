@@ -368,6 +368,7 @@ type taskData struct {
 	Retests   map[string][]domain.Retest
 	Coverage  []domain.CoverageItem
 	Questions []domain.Question
+	OOB       []domain.OOBInteraction
 }
 
 func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
@@ -410,11 +411,12 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	}
 	coverage, _ := s.Store.ListCoverage(ctx, id)
 	questions, _ := s.Store.ListQuestions(ctx, id, false)
+	oobs, _ := s.Store.ListOOBInteractions(ctx, id)
 	s.render(w, r, "task", view{Title: "Task", Data: taskData{
 		Task: t, Company: company, Intents: intents, Commands: commands,
 		Findings: tf, Approvals: approvals, Audit: audit,
 		Evidence: ev, EvOK: evOK, EvProblem: evProblem, Retests: retests,
-		Coverage: coverage, Questions: questions,
+		Coverage: coverage, Questions: questions, OOB: oobs,
 	}})
 }
 

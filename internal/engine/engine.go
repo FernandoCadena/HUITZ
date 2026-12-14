@@ -25,6 +25,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/evidence"
 	"github.com/fernandocadena/huitz/internal/guard"
 	"github.com/fernandocadena/huitz/internal/llm"
+	"github.com/fernandocadena/huitz/internal/oob"
 	"github.com/fernandocadena/huitz/internal/proxy"
 	"github.com/fernandocadena/huitz/internal/sandbox"
 	"github.com/fernandocadena/huitz/internal/scope"
@@ -59,6 +60,11 @@ type Engine struct {
 	Egress   bool
 	Evidence *evidence.Logger
 	CA       *proxy.CA
+
+	// OOB, when set, is the out-of-band interaction webhook. It lets the agent
+	// mint callback URLs (with a reason) to plant in blind payloads and detect
+	// when a target calls back — proof of a blind/out-of-band vulnerability.
+	OOB *oob.Server
 }
 
 // New builds an Engine with default wiring from config.
