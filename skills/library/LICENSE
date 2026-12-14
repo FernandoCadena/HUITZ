@@ -1,0 +1,34 @@
+HUITZ skill library — effective license: GNU AGPL-3.0
+=====================================================
+
+This folder is a single collection that bundles material under more than one
+license (see CREDITS.md for the per-source breakdown):
+
+  - HUITZ built-in skills ......... © HUITZ, licensed AGPL-3.0
+  - claude-red playbooks .......... MIT (LICENSE-MIT.claude-red)
+  - ARTEX playbooks ............... GNU AGPL-3.0 (LICENSE-AGPL-3.0.artex)
+
+Decision — why the collection is AGPL-3.0
+-----------------------------------------
+Because this collection includes AGPL-3.0 material (the ARTEX playbooks), the
+collection AS DISTRIBUTED is governed by the GNU Affero General Public License,
+version 3. AGPL-3.0 is strong copyleft: distributing this folder — or running
+HUITZ as a network service with it included — carries the AGPL obligations,
+notably offering the corresponding source of the combined work to its users
+under AGPL-3.0, and preserving these notices.
+
+The MIT-licensed claude-red playbooks remain under MIT; MIT is permissive and
+compatible, so including them here satisfies their terms as long as the MIT
+notice (LICENSE-MIT.claude-red) and any per-file attribution are kept. Each
+file keeps its own license; this notice only states the license that governs
+the aggregate when it is distributed together.
+
+Each skill's own SKILL.md remains guidance only and never relaxes a guardrail.
+
+If you do NOT want AGPL-3.0 to reach your distribution
+-------------------------------------------------------
+Remove the ARTEX playbooks listed in CREDITS.md (section 3) from the distributed
+tree, or load them at runtime from a separate location via HUITZ_SKILLS_DIR
+instead of shipping them inside the project. With the AGPL material removed, the
+remaining skills are MIT (claude-red) plus HUITZ's own, which you may relicense
+as you choose.

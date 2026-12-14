@@ -164,22 +164,34 @@ con *must-change* y **obliga a definir una contraseña nueva en el primer login*
 ## Skills
 
 Las skills son *playbooks* independientes (`SKILL.md` con frontmatter) que se
-cargan desde `HUITZ_SKILLS_DIR` y se activan por task. Incluye:
+cargan desde `HUITZ_SKILLS_DIR` y se activan por task. Están **consolidadas en una
+sola carpeta genérica**, `skills/library/` (95 skills). Una skill es **solo guía**:
+no relaja ningún guardrail — la ejecución sigue pasando por guard, scope, sandbox,
+budget y auditoría.
 
-- un set por defecto propio (`subdomain-enum`, `web-quick-triage`);
-- la librería [claude-red](https://github.com/SnailSploit/claude-red) en
-  `skills/claude-red/` (MIT — ver su `LICENSE` y `NOTICE.md`);
-- los playbooks de [ARTEX](https://github.com/BaaRai/ARTEX) en `skills/artex/`.
+### Créditos de las skills
 
-> **Licencia de las skills de ARTEX (importante):** ARTEX es **AGPL-3.0** (copyleft
-> fuerte). Los archivos en `skills/artex/` conservan esa licencia (ver
-> `skills/artex/LICENSE.AGPL-3.0` y `NOTICE.md`). Incluirlos en una distribución
-> de HUITZ somete esa distribución a las obligaciones de AGPL-3.0. Si no quieres
-> eso, saca `skills/artex/` del repo distribuido y cárgalo en runtime vía
-> `HUITZ_SKILLS_DIR` apuntando a otra ruta, o elimínalo.
+El detalle por skill está en [`skills/library/CREDITS.md`](skills/library/CREDITS.md).
+Provienen de tres fuentes:
 
-Una skill es **solo guía**: no relaja ningún guardrail — la ejecución sigue
-pasando por guard, scope, sandbox, budget y auditoría.
+| Fuente | Skills | Licencia |
+|---|---|---|
+| HUITZ (propias) | `subdomain-enum`, `web-quick-triage` | AGPL-3.0 |
+| [claude-red](https://github.com/SnailSploit/claude-red) | 79 playbooks `offensive-*` | **MIT** — `skills/library/LICENSE-MIT.claude-red` |
+| [ARTEX](https://github.com/BaaRai/ARTEX) | 14 playbooks | **AGPL-3.0** — `skills/library/LICENSE-AGPL-3.0.artex` |
+
+Varios playbooks de ARTEX están, a su vez, adaptados de terceros (p. ej.
+`zhaoxuya520/reverse-skill`, MIT); esas atribuciones se conservan dentro de cada
+`SKILL.md`.
+
+> **Licencia efectiva de la librería: AGPL-3.0.** Como la carpeta incluye material
+> AGPL-3.0 (los playbooks de ARTEX), la colección **tal como se distribuye** queda
+> regida por AGPL-3.0 (copyleft fuerte): distribuir HUITZ con esta carpeta —o
+> correrlo como servicio de red— arrastra las obligaciones de AGPL (ofrecer el
+> código del conjunto bajo AGPL y conservar los avisos). Los playbooks MIT siguen
+> siendo MIT. Detalle y cómo evitarlo: [`skills/library/LICENSE`](skills/library/LICENSE)
+> — en corto: saca los 14 de ARTEX del repo distribuido o cárgalos en runtime vía
+> `HUITZ_SKILLS_DIR`, y el resto queda MIT + propio.
 
 ## Estado / roadmap
 
@@ -204,7 +216,7 @@ pasando por guard, scope, sandbox, budget y auditoría.
 
 ## Licencia
 
-Código de HUITZ: pendiente de definir por el autor. Las skills vendorizadas bajo
-`skills/claude-red/` conservan su licencia **MIT** original. Las vendorizadas bajo
-`skills/artex/` conservan su licencia **AGPL-3.0** (copyleft fuerte) — ver la nota
-en la sección *Skills* antes de distribuir.
+Código de HUITZ: pendiente de definir por el autor. Las skills están en
+`skills/library/`; su licencia efectiva como colección es **AGPL-3.0** por incluir
+los playbooks de ARTEX (ver `skills/library/LICENSE` y `CREDITS.md`). Los playbooks
+de claude-red conservan su **MIT**.
