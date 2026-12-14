@@ -22,6 +22,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/brand"
 	"github.com/fernandocadena/huitz/internal/config"
 	"github.com/fernandocadena/huitz/internal/engine"
+	"github.com/fernandocadena/huitz/internal/evidence"
 	"github.com/fernandocadena/huitz/internal/skills"
 	"github.com/fernandocadena/huitz/internal/store"
 	"github.com/fernandocadena/huitz/internal/tools"
@@ -43,6 +44,11 @@ func main() {
 		}
 	case "doctor":
 		doctor()
+	case "evidence":
+		if err := evidenceCmd(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "huitz:", err)
+			os.Exit(1)
+		}
 	case "version", "-v", "--version":
 		fmt.Printf("%s %s (%s)\n", brand.Name, version, brand.Descriptor)
 	case "help", "-h", "--help":
@@ -58,10 +64,12 @@ func usage() {
 	fmt.Print(`HUITZ — AI Offensive Security
 
 Usage:
-  huitz serve      Run the API server and autonomous engine (default)
-  huitz doctor     Report which catalog (Kali) tools are installed on this host
-  huitz version    Print the version
-  huitz help       Show this help
+  huitz serve            Run the API server and autonomous engine (default)
+  huitz doctor           Report which catalog (Kali) tools are installed
+  huitz evidence verify  Re-verify the tamper-evident evidence ledger
+                         (optionally: huitz evidence verify <task-id>)
+  huitz version          Print the version
+  huitz help             Show this help
 
 Configuration is read from the environment (see README): HUITZ_ADDR, HUITZ_DB,
 HUITZ_LLM_PROVIDER, HUITZ_LLM_MODEL, HUITZ_LLM_API_KEY, HUITZ_API_TOKEN,
@@ -85,6 +93,51 @@ func doctor() {
 		fmt.Println("\n  missing (install on Kali to widen coverage):")
 		fmt.Printf("    %s\n", strings.Join(cov.Missing, ", "))
 	}
+}
+
+// evidenceDir is where the tamper-evident ledger blobs and signing key live.
+func evidenceDir(cfg config.Config) string {
+	return filepath.Join(cfg.DataDir, "evidence")
+}
+
+// evidenceCmd implements `huitz evidence verify [task-id]`.
+func evidenceCmd(args []string) error {
+	if len(args) == 0 || args[0] != "verify" {
+		return fmt.Errorf("usage: huitz evidence verify [task-id]")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	led, err := evidence.New(st, evidenceDir(cfg))
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	var rep evidence.Report
+	if len(args) >= 2 && args[1] != "" {
+		rep, err = led.Verify(ctx, args[1])
+	} else {
+		rep, err = led.VerifyAll(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s evidence verify — tasks=%d records=%d signed=%d key=%s\n",
+		brand.Name, rep.Tasks, rep.Records, rep.Signed, led.PublicKeyHex()[:16]+"…")
+	for _, p := range rep.Problems {
+		fmt.Printf("  ✗ %s\n", p)
+	}
+	if rep.OK {
+		fmt.Println("  ✓ ledger intact: content hashes, chain and signatures verified")
+		return nil
+	}
+	return fmt.Errorf("evidence ledger FAILED verification (%d problems)", len(rep.Problems))
 }
 
 func serve() error {

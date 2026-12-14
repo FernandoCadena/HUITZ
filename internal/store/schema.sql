@@ -105,11 +105,34 @@ CREATE TABLE IF NOT EXISTS findings (
     fingerprint  TEXT NOT NULL,
     asset_ids    TEXT NOT NULL DEFAULT '[]',   -- JSON array
     command_ids  TEXT NOT NULL DEFAULT '[]',   -- JSON array
+    evidence_ids TEXT NOT NULL DEFAULT '[]',   -- JSON array (traffic/evidence record ids)
     created_at   TIMESTAMP NOT NULL,
     updated_at   TIMESTAMP NOT NULL,
     UNIQUE(company_id, fingerprint)
 );
 CREATE INDEX IF NOT EXISTS idx_findings_company ON findings(company_id);
+
+-- Evidence ledger (tamper-evident) ---------------------------------------
+-- Every captured artifact (HTTP traffic flow, a saved blob) is appended here as
+-- a content-addressed, hash-chained record, optionally Ed25519-signed. The
+-- bytes live on disk under <data_dir>/evidence/<task>/<sha256>; this row is the
+-- verifiable index. `huitz evidence verify` recomputes the chain and checks
+-- signatures, so edits to a blob or a row are detectable.
+CREATE TABLE IF NOT EXISTS evidence (
+    id              TEXT PRIMARY KEY,
+    task_id         TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    seq             INTEGER NOT NULL,            -- per-task monotonic position
+    kind            TEXT NOT NULL,               -- traffic | blob
+    content_sha256  TEXT NOT NULL,               -- sha256 of the stored bytes
+    prev_chain      TEXT NOT NULL DEFAULT '',    -- previous record's chain_hash
+    chain_hash      TEXT NOT NULL,               -- sha256(prev_chain|content|meta)
+    signature       TEXT NOT NULL DEFAULT '',    -- base64 Ed25519 over chain_hash
+    size            INTEGER NOT NULL DEFAULT 0,
+    meta            TEXT NOT NULL DEFAULT '{}',  -- JSON: method,url,status,host...
+    created_at      TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_evidence_task ON evidence(task_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_evidence_task_seq ON evidence(task_id, seq);
 
 -- Approvals (human-in-the-loop brakes) -----------------------------------
 CREATE TABLE IF NOT EXISTS approvals (

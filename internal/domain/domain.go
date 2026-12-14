@@ -211,9 +211,44 @@ type Finding struct {
 	Fingerprint string   `json:"fingerprint"`
 	AssetIDs    []string `json:"asset_ids,omitempty"`
 	// CommandIDs bind the finding to the tool executions that produced it.
-	CommandIDs []string  `json:"command_ids,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	CommandIDs []string `json:"command_ids,omitempty"`
+	// EvidenceIDs bind the finding to captured evidence records (e.g. the exact
+	// HTTP request/response flow in the evidence ledger that proves it).
+	EvidenceIDs []string  `json:"evidence_ids,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// ---------------------------------------------------------------------------
+// Evidence ledger (tamper-evident "receipts")
+// ---------------------------------------------------------------------------
+
+// EvidenceKind enumerates what a ledger record holds.
+type EvidenceKind string
+
+const (
+	// EvidenceTraffic is a captured HTTP request/response flow.
+	EvidenceTraffic EvidenceKind = "traffic"
+	// EvidenceBlob is any other preserved artifact.
+	EvidenceBlob EvidenceKind = "blob"
+)
+
+// Evidence is one append-only, content-addressed, hash-chained record in a
+// task's evidence ledger. The raw bytes are stored on disk by ContentSHA256;
+// ChainHash links each record to the previous one so tampering is detectable,
+// and Signature (when a signing key is configured) attests the chain head.
+type Evidence struct {
+	ID            string            `json:"id"`
+	TaskID        string            `json:"task_id"`
+	Seq           int               `json:"seq"`
+	Kind          EvidenceKind      `json:"kind"`
+	ContentSHA256 string            `json:"content_sha256"`
+	PrevChain     string            `json:"prev_chain,omitempty"`
+	ChainHash     string            `json:"chain_hash"`
+	Signature     string            `json:"signature,omitempty"`
+	Size          int64             `json:"size"`
+	Meta          map[string]string `json:"meta,omitempty"`
+	CreatedAt     time.Time         `json:"created_at"`
 }
 
 // ---------------------------------------------------------------------------
