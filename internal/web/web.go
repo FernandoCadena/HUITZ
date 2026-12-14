@@ -101,6 +101,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /{$}", s.protected(s.getDashboard))
 	mux.HandleFunc("POST /companies", s.protected(s.postCompany))
 	mux.HandleFunc("GET /companies/{id}", s.protected(s.getCompany))
+	mux.HandleFunc("GET /companies/{id}/report", s.protected(s.getReport))
 	mux.HandleFunc("POST /companies/{id}/scope", s.protected(s.postScope))
 	mux.HandleFunc("POST /tasks", s.protected(s.postTask))
 	mux.HandleFunc("GET /tasks/{id}", s.protected(s.getTask))

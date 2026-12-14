@@ -110,6 +110,9 @@ curl -s -XPOST localhost:8799/api/tasks -H "$TOK" \
 # 3) Revisar/aprobar acciones intrusivas
 curl -s localhost:8799/api/tasks/<id>/approvals?pending=true -H "$TOK"
 curl -s -XPOST localhost:8799/api/approvals/<id>/decide -H "$TOK" -d '{"approved":true,"by":"tu-nombre"}'
+# 4) Entregable: informe del engagement (findings + recibos + cobertura)
+curl -s "localhost:8799/api/companies/$CO/report?format=md" -H "$TOK" -o informe.md
+huitz report "$CO" --format html --out informe.html   # o desde la CLI
 ```
 
 ## Configuración (env)
@@ -258,8 +261,15 @@ Varios playbooks de ARTEX están, a su vez, adaptados de terceros (p. ej.
   herramientas sigue detrás de scope/guard/approval. Consumir servidores MCP
   externos queda como futuro (ejecutar tools de terceros sortearía los frenos).
   **Tier 3 completo.**
-- **Tier 4 (pendiente):** 
-  reportes, notificaciones, enriquecimiento, templates de task, archivado con
+- **Tier 4 (en curso):** reportes de engagement **(hecho)** — `huitz report <id>
+  --format md|html --out <path>`, o `GET /api/companies/{id}/report?format=md|html|json`,
+  o el botón **View report** en la UI. El informe reúne hallazgos ordenados por
+  severidad con sus recibos (comandos ligados + registros del ledger de evidencia),
+  historial de re-verificación, brechas de cobertura, activos, tareas y una
+  declaración de integridad de la cadena de evidencia. El HTML es autocontenido
+  (estilos en línea, sin scripts ni assets externos) y apto para imprimir/guardar
+  como PDF. (A)
+  Pendiente: notificaciones, enriquecimiento, templates de task, archivado con
   integridad, screenshots, scheduler, PostgreSQL conmutable, Ghidra self-hosted.
 
 > Nota de seguridad (Kali-native): con `HUITZ_EGRESS_PROXY=1` (default) el scope se

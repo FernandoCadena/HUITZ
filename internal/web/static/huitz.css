@@ -67,6 +67,10 @@ button.primary:hover{filter:brightness(1.08)}
 button.danger{background:transparent; color:var(--danger); border-color:var(--danger)}
 .linkbtn{background:none; border:none; color:var(--smoke); padding:0}
 .linkbtn:hover{color:var(--ink); text-decoration:underline}
+a.btn{display:inline-block; text-decoration:none; border-radius:8px; padding:8px 14px; font-weight:600; background:var(--jade); color:#04120d; border:1px solid var(--jade)}
+a.btn:hover{filter:brightness(1.08)}
+a.btn.ghost{background:transparent; color:var(--smoke); border-color:var(--line); font-weight:500}
+a.btn.ghost:hover{color:var(--ink); border-color:var(--smoke)}
 .inline{display:inline}
 form .primary{margin-top:8px}
 

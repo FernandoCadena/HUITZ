@@ -25,6 +25,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/evidence"
 	"github.com/fernandocadena/huitz/internal/llm"
 	"github.com/fernandocadena/huitz/internal/proxy"
+	"github.com/fernandocadena/huitz/internal/report"
 	"github.com/fernandocadena/huitz/internal/skills"
 	"github.com/fernandocadena/huitz/internal/store"
 	"github.com/fernandocadena/huitz/internal/tools"
@@ -49,6 +50,11 @@ func main() {
 	case "evidence":
 		if err := evidenceCmd(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "huitz:", err)
+			os.Exit(1)
+		}
+	case "report":
+		if err := reportCmd(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, brand.Name+": "+err.Error())
 			os.Exit(1)
 		}
 	case "retest":
@@ -76,6 +82,7 @@ Usage:
   huitz evidence verify  Re-verify the tamper-evident evidence ledger
                          (optionally: huitz evidence verify <task-id>)
   huitz retest <id>      Re-verify a finding by re-running its proof
+  huitz report <id>      Render an engagement report (--format md|html --out path)
   huitz version          Print the version
   huitz help             Show this help
 
@@ -143,6 +150,70 @@ func buildEngine(cfg config.Config, st *store.Store, reg *skills.Registry) (*eng
 
 // retestCmd implements `huitz retest <finding-id>`: re-verify a finding and
 // print the verdict.
+// reportCmd renders an engagement report for a company to stdout or a file.
+//
+//	huitz report <company-id> [--format md|html] [--out path]
+func reportCmd(args []string) error {
+	if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "-") {
+		return fmt.Errorf("usage: huitz report <company-id> [--format md|html] [--out path]")
+	}
+	companyID := args[0]
+	format, out := "md", ""
+	for i := 1; i < len(args); i++ {
+		switch args[i] {
+		case "--format", "-f":
+			if i+1 < len(args) {
+				i++
+				format = strings.ToLower(args[i])
+			}
+		case "--out", "-o":
+			if i+1 < len(args) {
+				i++
+				out = args[i]
+			}
+		default:
+			return fmt.Errorf("unknown flag %q", args[i])
+		}
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	reg := skills.NewRegistry()
+	_ = reg.LoadDir(envOr("HUITZ_SKILLS_DIR", "skills"))
+	eng, err := buildEngine(cfg, st, reg)
+	if err != nil {
+		return err
+	}
+	m, err := report.New(st, eng.Evidence).Build(context.Background(), companyID, version)
+	if err != nil {
+		return err
+	}
+	var doc string
+	switch format {
+	case "html":
+		doc = m.HTML()
+	case "md", "markdown":
+		doc = m.Markdown()
+	default:
+		return fmt.Errorf("unknown format %q (use md or html)", format)
+	}
+	if out == "" {
+		fmt.Print(doc)
+		return nil
+	}
+	if err := os.WriteFile(out, []byte(doc), 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "%s report: wrote %s (%s, %d findings)\n", brand.Name, out, format, m.Totals())
+	return nil
+}
+
 func retestCmd(args []string) error {
 	if len(args) == 0 || args[0] == "" {
 		return fmt.Errorf("usage: huitz retest <finding-id>")

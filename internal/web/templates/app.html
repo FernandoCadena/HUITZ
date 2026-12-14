@@ -78,6 +78,11 @@
   {{template "flash" .}}
   <h1>{{.Data.Company.Name}}</h1>
   <p class="muted">Engagement {{shortID .Data.Company.ID}}</p>
+  <p class="row">
+    <a class="btn" href="/companies/{{.Data.Company.ID}}/report" target="_blank" rel="noopener">View report</a>
+    <a class="btn ghost" href="/companies/{{.Data.Company.ID}}/report?download=1">Download HTML</a>
+    <a class="btn ghost" href="/companies/{{.Data.Company.ID}}/report?format=md&amp;download=1">Download Markdown</a>
+  </p>
 
   <section class="panel">
     <h2>Authorized scope</h2>

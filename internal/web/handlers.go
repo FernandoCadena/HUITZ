@@ -10,6 +10,7 @@ import (
 
 	"github.com/fernandocadena/huitz/internal/brand"
 	"github.com/fernandocadena/huitz/internal/domain"
+	"github.com/fernandocadena/huitz/internal/report"
 	"github.com/fernandocadena/huitz/internal/skills"
 	"github.com/fernandocadena/huitz/internal/webauth"
 )
@@ -605,4 +606,58 @@ func sortedSkills(all []skills.Skill) []skills.Skill {
 		return out[i].ID < out[j].ID
 	})
 	return out
+}
+
+// getReport renders (or downloads) the engagement report for a company. It is
+// session-protected like the rest of the UI; the self-contained HTML opens in
+// the browser, and ?format=md&download=1 downloads the Markdown deliverable.
+func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
+	companyID := r.PathValue("id")
+	b := report.New(s.Store, s.Engine.Evidence)
+	m, err := b.Build(r.Context(), companyID, s.Version)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "Engagement not found.")
+		return
+	}
+	slug := reportSlug(m.Company.Name)
+	if strings.ToLower(r.URL.Query().Get("format")) == "md" {
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		if r.URL.Query().Get("download") != "" {
+			w.Header().Set("Content-Disposition", "attachment; filename=\"huitz-report-"+slug+".md\"")
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(m.Markdown()))
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if r.URL.Query().Get("download") != "" {
+		w.Header().Set("Content-Disposition", "attachment; filename=\"huitz-report-"+slug+".html\"")
+	}
+	// The report document is self-contained: inline styles, no scripts/assets.
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(m.HTML()))
+}
+
+// reportSlug reduces a company name to a filename-safe slug.
+func reportSlug(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == ' ' || r == '-' || r == '_':
+			b.WriteByte('-')
+		}
+	}
+	slug := strings.Trim(b.String(), "-")
+	if slug == "" {
+		return "engagement"
+	}
+	if len(slug) > 48 {
+		slug = slug[:48]
+	}
+	return slug
 }
