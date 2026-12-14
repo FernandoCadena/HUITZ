@@ -133,6 +133,7 @@ huitz report "$CO" --format html --out informe.html   # o desde la CLI
 | `HUITZ_ALLOW_PREFIXES` | — | Prefijos de argv bendecidos (autorun sin aprobación), ej. `nmap -sT; httpx; curl -I` |
 | `HUITZ_ORCHESTRATOR` | `single` | `single` (un solo agente) o `planner-worker` (planner trabaja la frontera de cobertura y lanza workers acotados) |
 | `HUITZ_WORKER_TOOL_CALLS` | `6` | Tope de tools por worker antes de reportar al planner (solo `planner-worker`) |
+| `HUITZ_EXEC_MODE` | `sandbox` | `sandbox` (cada comando aislado, one-shot) o `session` (todos los comandos de una task comparten un shell persistente: `cd`, variables exportadas y jobs en background con `&` persisten entre comandos) |
 | `HUITZ_MCP_ENABLED` | `false` | Expone el endpoint MCP de solo-lectura en `POST /mcp` |
 | `HUITZ_OOB_ENABLED` | `false` | Arranca el webhook de interacción out-of-band (listener aparte, sin auth, alcanzable por los targets) |
 | `HUITZ_OOB_ADDR` | `0.0.0.0:8800` | Dirección de escucha del webhook OOB (debe ser alcanzable por el target) |

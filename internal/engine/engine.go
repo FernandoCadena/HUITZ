@@ -65,6 +65,10 @@ type Engine struct {
 	// mint callback URLs (with a reason) to plant in blind payloads and detect
 	// when a target calls back — proof of a blind/out-of-band vulnerability.
 	OOB *oob.Server
+
+	// Sessions, when set, manages the per-task persistent shells used by the
+	// "session" execution mode. Nil in the default one-shot mode.
+	Sessions *sandbox.SessionManager
 }
 
 // New builds an Engine with default wiring from config.
@@ -167,6 +171,10 @@ func (e *Engine) Run(ctx context.Context, taskID string, enabledSkills []string)
 	extraEnv, stopEgress := e.startEgress(ctx, task, policy)
 	defer stopEgress()
 	runner := e.Runner(policy, extraEnv)
+	// In session mode, close the task's persistent shell when the run ends in a
+	// terminal state; keep it alive across an approval pause so background jobs
+	// (e.g. a listener) survive until the task truly finishes.
+	defer e.closeSessionIfDone(context.WithoutCancel(ctx), taskID)
 
 	_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskRunning, "")
 
@@ -312,4 +320,21 @@ func (e *Engine) audit(ctx context.Context, t domain.Task, kind, msg string, fie
 func mustSchema(v any) json.RawMessage {
 	b, _ := json.Marshal(v)
 	return b
+}
+
+// closeSessionIfDone ends a task's persistent session once the task reaches a
+// terminal state. While the task is only blocked (awaiting operator approval),
+// the session is kept so background jobs survive until a resume.
+func (e *Engine) closeSessionIfDone(ctx context.Context, taskID string) {
+	if e.Sessions == nil {
+		return
+	}
+	t, err := e.Store.GetTask(ctx, taskID)
+	if err != nil {
+		return
+	}
+	switch t.State {
+	case domain.TaskDone, domain.TaskFailed, domain.TaskCanceled:
+		e.Sessions.CloseTask(taskID)
+	}
 }

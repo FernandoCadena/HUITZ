@@ -52,6 +52,15 @@ type Config struct {
 	// Default true; only active together with AllowToolExec.
 	EgressProxy bool
 
+	// ExecMode selects how run_tool executes commands:
+	//   "sandbox" (default) — each command runs as an isolated one-shot process
+	//     in a fresh, hardened subprocess (no shared state between commands).
+	//   "session" — commands run in a single persistent shell per task, so state
+	//     carries across them: working directory, exported variables, and
+	//     background jobs (a listener started with a trailing "&" keeps running
+	//     for later commands). Every command is still guard/scope vetted first.
+	ExecMode string
+
 	// Orchestrator selects how the engine drives a task: "single" (one agent
 	// loop, the default) or "planner-worker" (a planner picks the next surface
 	// from the coverage frontier and dispatches a bounded worker to explore it).
@@ -180,6 +189,7 @@ func Load() (Config, error) {
 		SandboxWrap:   strings.ToLower(env("HUITZ_SANDBOX_WRAP", "none")),
 		AllowPrefixes: parsePrefixes(os.Getenv("HUITZ_ALLOW_PREFIXES")),
 		EgressProxy:   envBool("HUITZ_EGRESS_PROXY", true),
+		ExecMode:      strings.ToLower(env("HUITZ_EXEC_MODE", "sandbox")),
 
 		Orchestrator:    strings.ToLower(env("HUITZ_ORCHESTRATOR", "single")),
 		WorkerToolCalls: envInt("HUITZ_WORKER_TOOL_CALLS", 6),

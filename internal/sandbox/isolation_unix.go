@@ -45,3 +45,18 @@ func (r *LocalRunner) chownForDrop(dir string) {
 		_ = os.Chown(dir, uid, gid)
 	}
 }
+
+// applySessionIsolation puts the persistent session shell in its own process
+// group so the whole job tree can be signalled/killed together.
+func applySessionIsolation(c *exec.Cmd) {
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+}
+
+// killSessionGroup kills the session shell's entire process group.
+func killSessionGroup(c *exec.Cmd) {
+	if c.Process == nil {
+		return
+	}
+	// Negative pid = the process group.
+	_ = syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
+}

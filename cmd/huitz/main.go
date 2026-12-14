@@ -27,6 +27,8 @@ import (
 	"github.com/fernandocadena/huitz/internal/oob"
 	"github.com/fernandocadena/huitz/internal/proxy"
 	"github.com/fernandocadena/huitz/internal/report"
+	"github.com/fernandocadena/huitz/internal/sandbox"
+	"github.com/fernandocadena/huitz/internal/scope"
 	"github.com/fernandocadena/huitz/internal/skills"
 	"github.com/fernandocadena/huitz/internal/store"
 	"github.com/fernandocadena/huitz/internal/tools"
@@ -145,6 +147,16 @@ func buildEngine(cfg config.Config, st *store.Store, reg *skills.Registry) (*eng
 		}
 		eng.CA = ca
 		eng.Egress = true
+	}
+	// Execution mode: "session" runs every task's commands in one persistent
+	// shell so state (cwd, env, background jobs) carries across them; the guard
+	// and scope pre-check still vet each command first. Default is one-shot.
+	if cfg.ExecMode == "session" {
+		mgr := sandbox.NewSessionManager()
+		eng.Sessions = mgr
+		eng.Runner = func(policy *scope.Policy, extraEnv []string) sandbox.Runner {
+			return mgr.Runner(cfg.AllowToolExec, policy, cfg.DataDir, cfg.RunUser, extraEnv)
+		}
 	}
 	return eng, nil
 }
@@ -393,6 +405,9 @@ func serve() error {
 	if !cfg.AllowToolExec {
 		slog.Warn("tool execution is DISABLED (safe default); set HUITZ_ALLOW_TOOL_EXEC=1 to enable real tool runs")
 	}
+	if cfg.ExecMode == "session" {
+		slog.Info("exec mode: session (commands share one persistent shell per task; state carries across them)")
+	}
 	if cfg.EgressProxy && cfg.AllowToolExec {
 		slog.Info("egress proxy enabled: tool HTTP(S) traffic is scope-enforced and recorded as evidence",
 			"ca", eng.CA.CertPath())
@@ -434,6 +449,9 @@ func serve() error {
 		defer cancel()
 		if oobSrv != nil {
 			_ = oobSrv.Shutdown(shutCtx)
+		}
+		if eng.Sessions != nil {
+			eng.Sessions.CloseAll()
 		}
 		return httpSrv.Shutdown(shutCtx)
 	case err := <-errCh:
