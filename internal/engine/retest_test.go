@@ -238,3 +238,54 @@ func TestSideQuestionFlow(t *testing.T) {
 		t.Fatalf("after answer state = %s, want done", got.State)
 	}
 }
+
+// Seeding installs default agent profiles once; a worker dispatched under a
+// profile picks up its skills when none were given, and the planner finishes.
+func TestMultiAgentDispatch(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ag.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	_, _ = st.AddScopeRule(ctx, co.ID, "domain", "example.com", "ok")
+	task, _ := st.CreateTask(ctx, domain.Task{
+		CompanyID: co.ID, Goal: "recon",
+		Budget: domain.Budget{Turns: 20, ToolCalls: 20, WallClock: time.Minute},
+	})
+	fp := &fakeProvider{responses: []llm.Response{
+		{ToolCalls: []llm.ToolCall{call("assign_worker", map[string]any{"objective": "enumerate", "surface_label": "example.com", "agent": "recon"})}},
+		{ToolCalls: []llm.ToolCall{call("complete", map[string]string{"summary": "enumerated"})}},
+		{ToolCalls: []llm.ToolCall{call("finish", map[string]string{"summary": "done"})}},
+	}}
+	eng := &Engine{
+		Store:    st,
+		Cfg:      config.Config{Orchestrator: "planner-worker", WorkerToolCalls: 4},
+		Skills:   skills.NewRegistry(),
+		Guard:    guard.Rules{DenyExecutables: guard.DefaultDenyExecutables},
+		Provider: func(string) (llm.Provider, error) { return fp, nil },
+		Runner:   func(*scope.Policy, []string) sandbox.Runner { return &fakeRunner{} },
+	}
+	if err := eng.SeedDefaultAgents(ctx); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	// Seed is idempotent.
+	if err := eng.SeedDefaultAgents(ctx); err != nil {
+		t.Fatalf("seed2: %v", err)
+	}
+	ags, _ := st.ListAgents(ctx)
+	if len(ags) != len(defaultAgentProfiles) {
+		t.Fatalf("want %d agents, got %d", len(defaultAgentProfiles), len(ags))
+	}
+	if _, err := st.GetAgentByName(ctx, "recon"); err != nil {
+		t.Fatalf("recon profile missing: %v", err)
+	}
+	if err := eng.Run(ctx, task.ID, nil); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	got, _ := st.GetTask(ctx, task.ID)
+	if got.State != domain.TaskDone {
+		t.Fatalf("state = %s, want done", got.State)
+	}
+}

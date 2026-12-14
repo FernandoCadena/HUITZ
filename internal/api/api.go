@@ -74,6 +74,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/approvals/{id}/decide", s.auth(s.decideApproval))
 
 	// Catalog.
+	mux.HandleFunc("GET /api/agents", s.auth(s.listAgents))
+	mux.HandleFunc("POST /api/agents", s.auth(s.upsertAgent))
 	mux.HandleFunc("GET /api/tools", s.auth(s.listTools))
 	mux.HandleFunc("GET /api/skills", s.auth(s.listSkills))
 

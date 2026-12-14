@@ -226,6 +226,7 @@ type dashboardData struct {
 	Findings  []domain.Finding
 	SevCount  map[string]int
 	Skills    []skills.Skill
+	Agents    []domain.AgentProfile
 }
 
 func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
@@ -240,9 +241,10 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
 	if len(tasks) > 10 {
 		tasks = tasks[:10]
 	}
+	agents, _ := s.Store.ListAgents(ctx)
 	s.render(w, r, "dashboard", view{Title: "Dashboard", Data: dashboardData{
 		Companies: companies, Tasks: tasks, Findings: findings, SevCount: sev,
-		Skills: s.Skills.List(),
+		Skills: s.Skills.List(), Agents: agents,
 	}})
 }
 

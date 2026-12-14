@@ -235,8 +235,12 @@ Varios playbooks de ARTEX están, a su vez, adaptados de terceros (p. ej.
   Side-questions **(hecho)** — el agente puede `ask_operator` a mitad de run: la
   tarea se bloquea, el operador responde (`POST /api/questions/{id}/answer` o el
   formulario en la UI) y el run se reanuda con la respuesta inyectada en el
-  contexto. Pendiente de Tier 2: multi-agente (varios agentes con roles/prompts
-  configurables).
+  contexto.
+  Multi-agente **(hecho)** — perfiles de agente reutilizables (rol +
+  instrucciones + skills por defecto), sembrados en el primer arranque
+  (`recon`, `web-app`, `exploit-review`) y editables por `GET`/`POST /api/agents`;
+  en modo planner-worker el planner despacha workers bajo un perfil
+  (`assign_worker agent=<name>`) y se listan en el dashboard. **Tier 2 completo.**
 - **Tier 3/4 (pendiente):** pool de LLMs con health/policy, conocimiento/RSI, MCP,
   reportes, notificaciones, enriquecimiento, templates de task, archivado con
   integridad, screenshots, scheduler, PostgreSQL conmutable, Ghidra self-hosted.

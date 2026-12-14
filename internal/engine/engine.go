@@ -173,6 +173,9 @@ type agent struct {
 	objective string
 	toolCap   int // per-worker tool-call cap (0 = unlimited)
 	toolSpent int
+	// profile, when set, specializes a worker (agent persona).
+	profileName  string
+	profileInstr string
 }
 
 func (a *agent) loop(ctx context.Context) error {

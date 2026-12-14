@@ -307,6 +307,25 @@ type Question struct {
 	AnsweredAt time.Time     `json:"answered_at,omitempty"`
 }
 
+// AgentProfile is a reusable worker persona: a role with its own instructions
+// and default skills. The planner can dispatch a worker "as" a profile so the
+// exploration is specialized (recon, web-app, exploitation review, ...) instead
+// of one generic worker. Profiles are data an operator can edit, not code.
+type AgentProfile struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Role is a one-line description shown to the planner when it chooses.
+	Role string `json:"role"`
+	// Instructions are appended to the worker's system prompt when dispatched
+	// under this profile.
+	Instructions string `json:"instructions"`
+	// Skills are the default skill ids this profile applies.
+	Skills    []string  `json:"skills,omitempty"`
+	Enabled   bool      `json:"enabled"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 // ---------------------------------------------------------------------------
 // Evidence ledger (tamper-evident "receipts")
 // ---------------------------------------------------------------------------

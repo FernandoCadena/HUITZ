@@ -32,6 +32,24 @@
       </tbody>
     </table>
   </section>
+
+  {{with .Data.Agents}}
+  <section class="panel">
+    <h2>Agent profiles <span class="muted">({{len .}})</span></h2>
+    <table>
+      <thead><tr><th>Name</th><th>Role</th><th>Skills</th><th></th></tr></thead>
+      <tbody>
+      {{range .}}<tr>
+        <td><code>{{.Name}}</code></td>
+        <td>{{.Role}}</td>
+        <td class="muted">{{if .Skills}}{{join .Skills ", "}}{{else}}—{{end}}</td>
+        <td>{{if not .Enabled}}<span class="badge muted">disabled</span>{{end}}</td>
+      </tr>{{end}}
+      </tbody>
+    </table>
+    <p class="muted">The planner can dispatch workers under these personas (planner-worker mode).</p>
+  </section>
+  {{end}}
 </main>
 {{template "foot" .}}
 </body></html>{{end}}

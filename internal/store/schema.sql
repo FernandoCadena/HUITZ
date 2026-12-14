@@ -234,3 +234,16 @@ CREATE TABLE IF NOT EXISTS questions (
     answered_at  TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_questions_task ON questions(task_id);
+
+-- Agent profiles: reusable worker personas (role + instructions + default
+-- skills) the planner can dispatch workers under. Operator-editable data.
+CREATE TABLE IF NOT EXISTS agents (
+    id           TEXT PRIMARY KEY,
+    name         TEXT NOT NULL UNIQUE,
+    role         TEXT NOT NULL DEFAULT '',
+    instructions TEXT NOT NULL DEFAULT '',
+    skills       TEXT NOT NULL DEFAULT '[]',
+    enabled      INTEGER NOT NULL DEFAULT 1,
+    created_at   TIMESTAMP NOT NULL,
+    updated_at   TIMESTAMP NOT NULL
+);

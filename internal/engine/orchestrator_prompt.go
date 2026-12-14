@@ -23,10 +23,11 @@ func buildPlannerToolSpecs() []llm.ToolSpec {
 	return []llm.ToolSpec{
 		{
 			Name:        "assign_worker",
-			Description: "Dispatch a bounded worker to explore ONE surface to completion. Give a precise objective and, when it maps to the frontier, the surface_label. The worker runs tools, records assets/findings/evidence and marks coverage, then reports back. Intrusive actions it cannot auto-run are queued for operator approval and reported.",
+			Description: "Dispatch a bounded worker to explore ONE surface to completion. Give a precise objective and, when it maps to the frontier, the surface_label. Optionally dispatch it under an agent profile (see AVAILABLE AGENTS) to specialize it; the profile sets the worker's instructions and default skills. The worker runs tools, records assets/findings/evidence and marks coverage, then reports back. Intrusive actions it cannot auto-run are queued for operator approval and reported.",
 			Schema: obj(map[string]any{
 				"objective":     str,
 				"surface_label": str,
+				"agent":         str,
 				"skills":        strArr,
 			}, "objective"),
 		},
@@ -96,6 +97,14 @@ RULES OF ENGAGEMENT
 			fmt.Fprintf(&b, "  - %s: %s\n", a.ID, strings.Join(a.Argv, " "))
 		}
 	}
+	if agents, _ := p.eng.Store.ListAgents(ctx); len(agents) > 0 {
+		b.WriteString("\nAVAILABLE AGENTS (dispatch assign_worker with agent=<name> to specialize)\n")
+		for _, ag := range agents {
+			if ag.Enabled {
+				fmt.Fprintf(&b, "  - %s: %s\n", ag.Name, ag.Role)
+			}
+		}
+	}
 	b.WriteString("\nDispatch the next worker, or finish.")
 	return b.String()
 }
@@ -115,6 +124,13 @@ RULES OF ENGAGEMENT
   report and do not retry it.
 
 `, brand.Name)
+	if a.profileName != "" {
+		fmt.Fprintf(&b, "YOUR ROLE: %s\n", a.profileName)
+		if a.profileInstr != "" {
+			b.WriteString(a.profileInstr + "\n")
+		}
+		b.WriteByte('\n')
+	}
 	b.WriteString("AUTHORIZED SCOPE\n")
 	for _, s := range a.scopeRulesText(ctx) {
 		b.WriteString("  - " + s + "\n")

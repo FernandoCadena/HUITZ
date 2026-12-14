@@ -39,6 +39,38 @@ func (s *Server) listTaskEvidence(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, resp)
 }
 
+// listAgents returns the agent profiles.
+func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
+	ags, err := s.Store.ListAgents(r.Context())
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if ags == nil {
+		ags = []domain.AgentProfile{}
+	}
+	writeJSON(w, 200, ags)
+}
+
+// upsertAgent creates or updates an agent profile by name.
+func (s *Server) upsertAgent(w http.ResponseWriter, r *http.Request) {
+	var in domain.AgentProfile
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, 400, "invalid body")
+		return
+	}
+	if in.Name == "" {
+		writeErr(w, 400, "name is required")
+		return
+	}
+	ag, err := s.Store.UpsertAgent(r.Context(), in)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, ag)
+}
+
 // listQuestions returns a task's operator side-questions (oldest first).
 func (s *Server) listQuestions(w http.ResponseWriter, r *http.Request) {
 	qs, err := s.Store.ListQuestions(r.Context(), r.PathValue("id"), false)

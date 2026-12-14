@@ -82,6 +82,7 @@ func (e *Engine) dispatchWorker(ctx context.Context, p *planner, input json.RawM
 	var in struct {
 		Objective string   `json:"objective"`
 		Surface   string   `json:"surface_label"`
+		Agent     string   `json:"agent"`
 		Skills    []string `json:"skills"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
@@ -94,6 +95,18 @@ func (e *Engine) dispatchWorker(ctx context.Context, p *planner, input json.RawM
 	if len(in.Skills) > 0 {
 		enabled = in.Skills
 	}
+	// Apply an agent profile, if one was named: its instructions shape the
+	// worker's system prompt and its skills apply when none were given explicitly.
+	var profileInstr, profileName string
+	if strings.TrimSpace(in.Agent) != "" {
+		if prof, err := e.Store.GetAgentByName(ctx, in.Agent); err == nil && prof.Enabled {
+			profileInstr = prof.Instructions
+			profileName = prof.Name
+			if len(in.Skills) == 0 && len(prof.Skills) > 0 {
+				enabled = prof.Skills
+			}
+		}
+	}
 	// Mark the surface active while the worker is on it.
 	if in.Surface != "" {
 		if it, err := e.Store.AddCoverage(ctx, domain.CoverageItem{TaskID: p.task.ID, Label: in.Surface}); err == nil {
@@ -101,19 +114,21 @@ func (e *Engine) dispatchWorker(ctx context.Context, p *planner, input json.RawM
 		}
 	}
 	e.audit(ctx, p.task, "worker.dispatched", in.Objective,
-		map[string]string{"surface": in.Surface})
+		map[string]string{"surface": in.Surface, "agent": profileName})
 
 	w := &agent{
-		eng:       e,
-		task:      p.task,
-		policy:    p.policy,
-		provider:  p.provider,
-		runner:    p.runner,
-		started:   p.started,
-		enabled:   enabled,
-		worker:    true,
-		objective: in.Objective,
-		toolCap:   e.workerCap(),
+		eng:          e,
+		task:         p.task,
+		policy:       p.policy,
+		provider:     p.provider,
+		runner:       p.runner,
+		started:      p.started,
+		enabled:      enabled,
+		worker:       true,
+		objective:    in.Objective,
+		toolCap:      e.workerCap(),
+		profileName:  profileName,
+		profileInstr: profileInstr,
 	}
 	summary, err := w.workerLoop(ctx)
 	// Carry the worker's tool spend back to the shared task budget view.

@@ -237,6 +237,9 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+	if err := eng.SeedDefaultAgents(context.Background()); err != nil {
+		slog.Warn("seed default agents", "err", err.Error())
+	}
 
 	srv := api.New(st, eng, reg, cfg, version)
 
