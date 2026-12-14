@@ -4,6 +4,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -29,6 +30,10 @@ type Config struct {
 	DefaultBudget domain.Budget
 	// LLM is the default provider profile.
 	LLM LLMProfile
+	// LLMPool is the optional set of named profiles the engine routes across by
+	// role (planner/worker/judge). When empty, the default LLM profile serves
+	// every role. Parsed from HUITZ_LLM_POOL (JSON array of profiles).
+	LLMPool []LLMProfile
 	// AllowToolExec gates real tool execution. When false the sandbox refuses
 	// to run anything (dry-run / safe default for a fresh install).
 	AllowToolExec bool
@@ -73,17 +78,24 @@ type Config struct {
 
 // LLMProfile configures one model endpoint.
 type LLMProfile struct {
+	// Name identifies the profile in the pool (e.g. "planner", "fast-worker").
+	Name string `json:"name,omitempty"`
 	// Provider is "anthropic", "openai" (OpenAI-compatible) or "ollama".
-	Provider string
+	Provider string `json:"provider"`
 	// BaseURL overrides the provider default (required for openai-compatible
 	// gateways and Ollama).
-	BaseURL string
+	BaseURL string `json:"base_url,omitempty"`
 	// Model is the model identifier.
-	Model string
+	Model string `json:"model"`
 	// APIKey authenticates to the provider. Secret.
-	APIKey string
+	APIKey string `json:"api_key,omitempty"`
 	// MaxTokens caps a single completion.
-	MaxTokens int
+	MaxTokens int `json:"max_tokens,omitempty"`
+	// Roles this profile may serve: any of "planner", "worker", "judge", "any".
+	// Empty means "any".
+	Roles []string `json:"roles,omitempty"`
+	// Priority orders candidates for a role; lower is preferred. Default 0.
+	Priority int `json:"priority,omitempty"`
 }
 
 // Redacted is a log-safe view of Config: secrets become "set"/"unset".
@@ -140,6 +152,7 @@ func Load() (Config, error) {
 			APIKey:    strings.TrimSpace(os.Getenv("HUITZ_LLM_API_KEY")),
 			MaxTokens: envInt("HUITZ_LLM_MAX_TOKENS", 4096),
 		},
+		LLMPool:       parseLLMPool(os.Getenv("HUITZ_LLM_POOL")),
 		AllowToolExec: envBool("HUITZ_ALLOW_TOOL_EXEC", false),
 		RunUser:       strings.TrimSpace(os.Getenv("HUITZ_RUN_USER")),
 		SandboxWrap:   strings.ToLower(env("HUITZ_SANDBOX_WRAP", "none")),
@@ -190,6 +203,24 @@ func envInt(k string, def int) int {
 		}
 	}
 	return def
+}
+
+// parseLLMPool parses HUITZ_LLM_POOL, a JSON array of LLM profiles. A malformed
+// value yields an empty pool (the engine then falls back to the default LLM
+// profile), so a typo never crashes startup.
+func parseLLMPool(v string) []LLMProfile {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return nil
+	}
+	var out []LLMProfile
+	if err := json.Unmarshal([]byte(v), &out); err != nil {
+		return nil
+	}
+	for i := range out {
+		out[i].Provider = strings.ToLower(strings.TrimSpace(out[i].Provider))
+	}
+	return out
 }
 
 // parsePrefixes splits "nmap -sT; httpx; curl -I" into argv prefixes.

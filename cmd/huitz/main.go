@@ -23,6 +23,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/config"
 	"github.com/fernandocadena/huitz/internal/engine"
 	"github.com/fernandocadena/huitz/internal/evidence"
+	"github.com/fernandocadena/huitz/internal/llm"
 	"github.com/fernandocadena/huitz/internal/proxy"
 	"github.com/fernandocadena/huitz/internal/skills"
 	"github.com/fernandocadena/huitz/internal/store"
@@ -117,6 +118,18 @@ func buildEngine(cfg config.Config, st *store.Store, reg *skills.Registry) (*eng
 		return nil, fmt.Errorf("init evidence ledger: %w", err)
 	}
 	eng.Evidence = led
+	// LLM pool: route planner/worker/judge across named profiles with health +
+	// fallback. When HUITZ_LLM_POOL is unset, use the single default profile for
+	// every role.
+	poolProfiles := cfg.LLMPool
+	if len(poolProfiles) == 0 {
+		poolProfiles = []config.LLMProfile{cfg.LLM}
+	}
+	if pool, perr := llm.NewPool(poolProfiles); perr != nil {
+		slog.Warn("llm pool init; using single-profile factory", "err", perr.Error())
+	} else {
+		eng.Pool = pool
+	}
 	if cfg.EgressProxy {
 		ca, err := proxy.LoadOrCreateCA(filepath.Join(cfg.DataDir, "ca"))
 		if err != nil {

@@ -39,6 +39,15 @@ func (s *Server) listTaskEvidence(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, resp)
 }
 
+// llmPool reports the LLM pool's profiles and live health.
+func (s *Server) llmPool(w http.ResponseWriter, r *http.Request) {
+	if s.Engine.Pool == nil {
+		writeJSON(w, 200, map[string]any{"profiles": []any{}, "pooled": false})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"profiles": s.Engine.Pool.Snapshot(), "pooled": true})
+}
+
 // listAgents returns the agent profiles.
 func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 	ags, err := s.Store.ListAgents(r.Context())

@@ -180,7 +180,7 @@ func (e *Engine) commandsForFinding(ctx context.Context, f domain.Finding) ([]do
 // original finding and the fresh command outputs. With no provider configured,
 // it falls back to inconclusive rather than guessing.
 func (e *Engine) judgeRetest(ctx context.Context, task domain.Task, f domain.Finding, fresh []domain.Command) (domain.RetestOutcome, string) {
-	provider, err := e.Provider(task.LLMProfile)
+	provider, pname, _, err := e.providerFor("judge", task.LLMProfile)
 	if err != nil {
 		return domain.RetestInconclusive, "no LLM judge available; fresh evidence captured for manual review"
 	}
@@ -202,8 +202,10 @@ func (e *Engine) judgeRetest(ctx context.Context, task domain.Task, f domain.Fin
 		MaxTokens: 300,
 	})
 	if err != nil {
+		e.reportLLM(pname, false)
 		return domain.RetestInconclusive, "LLM judge error: " + err.Error()
 	}
+	e.reportLLM(pname, true)
 	text := strings.TrimSpace(resp.Text)
 	head := strings.ToUpper(strings.TrimSpace(firstLine(text)))
 	switch {

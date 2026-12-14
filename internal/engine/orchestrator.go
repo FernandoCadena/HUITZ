@@ -38,9 +38,11 @@ func (e *Engine) runPlannerWorker(ctx context.Context, p *planner) error {
 			MaxTokens: e.Cfg.LLM.MaxTokens,
 		})
 		if err != nil {
+			e.reportLLM(p.providerName, false)
 			e.audit(ctx, p.task, "llm.error", err.Error(), nil)
 			return e.finish(ctx, p.task, domain.TaskFailed, "planner llm error: "+err.Error())
 		}
+		e.reportLLM(p.providerName, true)
 		p.task.Spent.Turns++
 		p.task.Spent.Tokens += resp.Usage.Total()
 		_ = e.Store.UpdateTaskSpent(ctx, p.task.ID, p.task.Spent)
@@ -113,14 +115,24 @@ func (e *Engine) dispatchWorker(ctx context.Context, p *planner, input json.RawM
 			_ = e.Store.SetCoverageStatus(ctx, it.ID, domain.CoverageActive, "")
 		}
 	}
+	// Route the worker to a worker-role provider from the pool (falls back to the
+	// planner's provider when there is no pool).
+	wprov, wname, fb := p.provider, p.providerName, false
+	if prov, name, isFb, err := e.providerFor("worker", ""); err == nil && prov != nil {
+		wprov, wname, fb = prov, name, isFb
+	}
+	if fb {
+		e.audit(ctx, p.task, "llm.fallback", "no healthy worker profile; using "+wname, nil)
+	}
 	e.audit(ctx, p.task, "worker.dispatched", in.Objective,
-		map[string]string{"surface": in.Surface, "agent": profileName})
+		map[string]string{"surface": in.Surface, "agent": profileName, "model": wprov.Model()})
 
 	w := &agent{
 		eng:          e,
 		task:         p.task,
 		policy:       p.policy,
-		provider:     p.provider,
+		provider:     wprov,
+		providerName: wname,
 		runner:       p.runner,
 		started:      p.started,
 		enabled:      enabled,
@@ -167,8 +179,10 @@ func (a *agent) workerLoop(ctx context.Context) (string, error) {
 			MaxTokens: e.Cfg.LLM.MaxTokens,
 		})
 		if err != nil {
+			e.reportLLM(a.providerName, false)
 			return "", err
 		}
+		e.reportLLM(a.providerName, true)
 		a.task.Spent.Turns++
 		a.task.Spent.Tokens += resp.Usage.Total()
 		_ = e.Store.UpdateTaskSpent(ctx, a.task.ID, a.task.Spent)
@@ -195,12 +209,13 @@ func (a *agent) workerLoop(ctx context.Context) (string, error) {
 
 // planner holds the per-run state of the planner loop.
 type planner struct {
-	eng      *Engine
-	task     domain.Task
-	policy   *scope.Policy
-	provider llm.Provider
-	runner   sandbox.Runner
-	started  time.Time
-	enabled  []string
-	messages []llm.Message
+	eng          *Engine
+	task         domain.Task
+	policy       *scope.Policy
+	provider     llm.Provider
+	providerName string
+	runner       sandbox.Runner
+	started      time.Time
+	enabled      []string
+	messages     []llm.Message
 }

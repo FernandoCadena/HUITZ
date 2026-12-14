@@ -49,6 +49,11 @@ type Engine struct {
 	Provider ProviderFactory
 	Runner   RunnerFactory
 
+	// Pool, when set, routes completions across named profiles by role
+	// (planner/worker/judge) with health + fallback. Falls back to Provider
+	// when nil.
+	Pool *llm.Pool
+
 	// Egress, when enabled and wired, makes every task run behind a
 	// scope-enforcing MITM proxy that records tool traffic as evidence.
 	Egress   bool
@@ -78,6 +83,25 @@ func New(st *store.Store, cfg config.Config, reg *skills.Registry) *Engine {
 				ExtraEnv:  extraEnv,
 			}
 		},
+	}
+}
+
+// providerFor selects a provider for a role. With a pool it routes by role and
+// returns the chosen profile name (for health reporting) and whether the choice
+// was a fallback; without a pool it uses the single Provider factory.
+func (e *Engine) providerFor(role, profile string) (llm.Provider, string, bool, error) {
+	if e.Pool != nil {
+		prov, name, fb := e.Pool.Provider(role)
+		return prov, name, fb, nil
+	}
+	prov, err := e.Provider(profile)
+	return prov, "", false, err
+}
+
+// reportLLM records a completion outcome against the pool (no-op without one).
+func (e *Engine) reportLLM(name string, ok bool) {
+	if e.Pool != nil && name != "" {
+		e.Pool.Report(name, ok)
 	}
 }
 
@@ -115,10 +139,19 @@ func (e *Engine) Run(ctx context.Context, taskID string, enabledSkills []string)
 		return ErrNoScope
 	}
 
-	provider, err := e.Provider(task.LLMProfile)
+	// Select the lead provider by role: the planner in planner-worker mode, else
+	// the single agent (which does everything → worker role).
+	leadRole := "worker"
+	if e.Cfg.Orchestrator == "planner-worker" {
+		leadRole = "planner"
+	}
+	provider, provName, fb, err := e.providerFor(leadRole, task.LLMProfile)
 	if err != nil {
 		_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskFailed, "llm: "+err.Error())
 		return err
+	}
+	if fb {
+		e.audit(ctx, task, "llm.fallback", "no healthy "+leadRole+" profile; using "+provName, nil)
 	}
 
 	// Bring up the per-task scope-enforcing egress proxy (if enabled); tool
@@ -135,7 +168,7 @@ func (e *Engine) Run(ctx context.Context, taskID string, enabledSkills []string)
 	// frontier and dispatches bounded workers. Otherwise the single-agent loop.
 	if e.Cfg.Orchestrator == "planner-worker" {
 		return e.runPlannerWorker(ctx, &planner{
-			eng: e, task: task, policy: policy, provider: provider,
+			eng: e, task: task, policy: policy, provider: provider, providerName: provName,
 			runner: runner, started: time.Now(), enabled: enabledSkills,
 		})
 	}
@@ -143,26 +176,28 @@ func (e *Engine) Run(ctx context.Context, taskID string, enabledSkills []string)
 	e.audit(ctx, task, "task.running", "engine loop started", map[string]string{"provider": provider.Name(), "model": provider.Model()})
 
 	a := &agent{
-		eng:      e,
-		task:     task,
-		policy:   policy,
-		provider: provider,
-		runner:   runner,
-		started:  time.Now(),
-		enabled:  enabledSkills,
+		eng:          e,
+		task:         task,
+		policy:       policy,
+		provider:     provider,
+		providerName: provName,
+		runner:       runner,
+		started:      time.Now(),
+		enabled:      enabledSkills,
 	}
 	return a.loop(ctx)
 }
 
 // agent holds the per-run state of the loop.
 type agent struct {
-	eng      *Engine
-	task     domain.Task
-	policy   *scope.Policy
-	provider llm.Provider
-	runner   sandbox.Runner
-	started  time.Time
-	enabled  []string
+	eng          *Engine
+	task         domain.Task
+	policy       *scope.Policy
+	provider     llm.Provider
+	runner       sandbox.Runner
+	started      time.Time
+	enabled      []string
+	providerName string // pool profile name, for health reporting
 
 	messages []llm.Message
 
@@ -198,9 +233,11 @@ func (a *agent) loop(ctx context.Context) error {
 			MaxTokens: a.eng.Cfg.LLM.MaxTokens,
 		})
 		if err != nil {
+			e.reportLLM(a.providerName, false)
 			e.audit(ctx, a.task, "llm.error", err.Error(), nil)
 			return e.finish(ctx, a.task, domain.TaskFailed, "llm error: "+err.Error())
 		}
+		e.reportLLM(a.providerName, true)
 		// Account for the turn.
 		a.task.Spent.Turns++
 		a.task.Spent.Tokens += resp.Usage.Total()

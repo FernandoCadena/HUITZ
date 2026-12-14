@@ -124,6 +124,7 @@ curl -s -XPOST localhost:8799/api/approvals/<id>/decide -H "$TOK" -d '{"approved
 | `HUITZ_LLM_BASE_URL` | *(default del proveedor)* | Endpoint OpenAI-compat / Ollama |
 | `HUITZ_LLM_MODEL` | `claude-sonnet-4-5` | Modelo |
 | `HUITZ_LLM_API_KEY` | — | Clave del proveedor |
+| `HUITZ_LLM_POOL` | — | JSON opcional: varios perfiles con `name`, `roles` (`planner`/`worker`/`judge`/`any`) y `priority`. El motor enruta cada rol al mejor perfil sano con fallback. Vacío = el perfil `HUITZ_LLM_*` sirve todo |
 | `HUITZ_ALLOW_TOOL_EXEC` | `false` | Habilita ejecución real de tools |
 | `HUITZ_EGRESS_PROXY` | `true` | Proxy de egreso MITM por task: impone scope a nivel de red y captura todo el tráfico como evidencia (requiere `HUITZ_ALLOW_TOOL_EXEC=1`) |
 | `HUITZ_ALLOW_PREFIXES` | — | Prefijos de argv bendecidos (autorun sin aprobación), ej. `nmap -sT; httpx; curl -I` |
@@ -241,7 +242,13 @@ Varios playbooks de ARTEX están, a su vez, adaptados de terceros (p. ej.
   (`recon`, `web-app`, `exploit-review`) y editables por `GET`/`POST /api/agents`;
   en modo planner-worker el planner despacha workers bajo un perfil
   (`assign_worker agent=<name>`) y se listan en el dashboard. **Tier 2 completo.**
-- **Tier 3/4 (pendiente):** pool de LLMs con health/policy, conocimiento/RSI, MCP,
+- **Tier 3 (en curso):** pool de LLMs **(hecho)** — `HUITZ_LLM_POOL` define varios
+  perfiles con rol (`planner`/`worker`/`judge`/`any`) y `priority`; el motor
+  enruta cada rol al perfil preferido sano, con health por fallos consecutivos,
+  cooldown y fallback, y lo audita. Visible en `GET /api/llm/pool`. Así puedes
+  usar un modelo grande para planear y uno rápido/barato para los workers.
+  Pendiente de Tier 3: conocimiento/RSI (lecciones), MCP.
+- **Tier 4 (pendiente):** 
   reportes, notificaciones, enriquecimiento, templates de task, archivado con
   integridad, screenshots, scheduler, PostgreSQL conmutable, Ghidra self-hosted.
 
