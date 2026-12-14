@@ -35,6 +35,19 @@ func (s *Server) listTaskEvidence(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, resp)
 }
 
+// listCoverage returns a task's exploration frontier (pending/active first).
+func (s *Server) listCoverage(w http.ResponseWriter, r *http.Request) {
+	cov, err := s.Store.ListCoverage(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if cov == nil {
+		cov = []domain.CoverageItem{}
+	}
+	writeJSON(w, 200, cov)
+}
+
 // retestFinding re-verifies a finding by re-running its proof and judging
 // whether the issue still reproduces. Runs synchronously and returns the retest.
 func (s *Server) retestFinding(w http.ResponseWriter, r *http.Request) {

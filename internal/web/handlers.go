@@ -361,6 +361,7 @@ type taskData struct {
 	EvOK      bool
 	EvProblem string
 	Retests   map[string][]domain.Retest
+	Coverage  []domain.CoverageItem
 }
 
 func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
@@ -401,10 +402,12 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 			retests[f.ID] = rs
 		}
 	}
+	coverage, _ := s.Store.ListCoverage(ctx, id)
 	s.render(w, r, "task", view{Title: "Task", Data: taskData{
 		Task: t, Company: company, Intents: intents, Commands: commands,
 		Findings: tf, Approvals: approvals, Audit: audit,
 		Evidence: ev, EvOK: evOK, EvProblem: evProblem, Retests: retests,
+		Coverage: coverage,
 	}})
 }
 

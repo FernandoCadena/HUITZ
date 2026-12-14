@@ -219,9 +219,12 @@ Varios playbooks de ARTEX están, a su vez, adaptados de terceros (p. ej.
   `POST /api/findings/{id}/retest` y botón *Re-verify* en la UI re-ejecutan la
   prueba del finding bajo scope+guard+sandbox+egress, capturan evidencia fresca
   y un juez LLM dictamina `reproduced`/`fixed`/`inconclusive` (los comandos que
-  requerirían nueva aprobación no se re-ejecutan solos). Pendiente: separación
-  real planner/worker + grafo de exploración con cobertura, multi-agente,
-  side-questions.
+  requerirían nueva aprobación no se re-ejecutan solos).
+  Cobertura de exploración **(hecho)** — frontera de superficies por task
+  (pending/active/covered/skipped) que el agente llena con `add_coverage` /
+  `mark_coverage`; se inyecta en el prompt para que el siguiente paso sea
+  deliberado, y se ve en la UI y en `GET /api/tasks/{id}/coverage`. Pendiente:
+  separación real planner/worker, multi-agente, side-questions.
 - **Tier 3/4 (pendiente):** pool de LLMs con health/policy, conocimiento/RSI, MCP,
   reportes, notificaciones, enriquecimiento, templates de task, archivado con
   integridad, screenshots, scheduler, PostgreSQL conmutable, Ghidra self-hosted.

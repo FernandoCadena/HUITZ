@@ -187,6 +187,22 @@
     {{else}}<p class="muted">No traffic captured. Enable the egress proxy (HUITZ_EGRESS_PROXY=1) and tool execution to record verifiable request/response flows.</p>{{end}}
   </section>
 
+  {{with .Data.Coverage}}
+  <section class="panel">
+    <h2>Coverage frontier <span class="muted">({{len .}})</span></h2>
+    <table class="audit">
+      <tbody>
+      {{range .}}<tr>
+        <td><span class="badge {{if eq (printf "%s" .Status) "covered"}}done{{else if eq (printf "%s" .Status) "active"}}running{{else if eq (printf "%s" .Status) "skipped"}}muted{{else}}blocked{{end}}">{{.Status}}</span></td>
+        <td>{{if .Kind}}<code>{{.Kind}}</code>{{end}}</td>
+        <td>{{.Label}}</td>
+        <td class="muted">{{.Note}}</td>
+      </tr>{{end}}
+      </tbody>
+    </table>
+  </section>
+  {{end}}
+
   <section class="panel">
     <h2>Exploration <span class="muted">({{len .Data.Intents}} intents)</span></h2>
     <ul class="list">

@@ -53,6 +53,23 @@ func buildToolSpecs() []llm.ToolSpec {
 			}, "summary"),
 		},
 		{
+			Name:        "add_coverage",
+			Description: "Put a surface on the exploration frontier: a concrete thing to probe (a host, endpoint, parameter, auth flow) tagged by phase (recon, web, auth, injection, lateral, ...). Do this as you discover surfaces so coverage is deliberate and gaps are visible. Idempotent per label.",
+			Schema: obj(map[string]any{
+				"label": str,
+				"kind":  str,
+			}, "label"),
+		},
+		{
+			Name:        "mark_coverage",
+			Description: "Update a frontier surface's status: active (probing now), covered (done, with a result note), or skipped (deliberately not explored, say why). Keeps the frontier honest.",
+			Schema: obj(map[string]any{
+				"label":  str,
+				"status": str,
+				"note":   str,
+			}, "label", "status"),
+		},
+		{
 			Name:        "record_asset",
 			Description: "Write a discovered asset back to the shared asset graph (domain, host, service, endpoint, credential). Deduplicated per company.",
 			Schema: obj(map[string]any{
@@ -89,6 +106,10 @@ func (a *agent) dispatch(ctx context.Context, tc llm.ToolCall) (string, control)
 		return a.doRunTool(ctx, tc.Input)
 	case "add_intent":
 		return a.doAddIntent(ctx, tc.Input)
+	case "add_coverage":
+		return a.doAddCoverage(ctx, tc.Input)
+	case "mark_coverage":
+		return a.doMarkCoverage(ctx, tc.Input)
 	case "record_asset":
 		return a.doRecordAsset(ctx, tc.Input)
 	case "record_finding":
@@ -187,6 +208,61 @@ func (a *agent) doAddIntent(ctx context.Context, input json.RawMessage) (string,
 		return "could not record intent: " + err.Error(), ctrlContinue
 	}
 	return "intent recorded: " + intent.ID, ctrlContinue
+}
+
+func (a *agent) doAddCoverage(ctx context.Context, input json.RawMessage) (string, control) {
+	var in struct {
+		Label string `json:"label"`
+		Kind  string `json:"kind"`
+	}
+	_ = json.Unmarshal(input, &in)
+	if strings.TrimSpace(in.Label) == "" {
+		return "add_coverage requires a label", ctrlContinue
+	}
+	it, err := a.eng.Store.AddCoverage(ctx, domain.CoverageItem{
+		TaskID: a.task.ID, Label: in.Label, Kind: in.Kind,
+	})
+	if err != nil {
+		return "could not add coverage: " + err.Error(), ctrlContinue
+	}
+	a.eng.audit(ctx, a.task, "coverage.added", in.Label, map[string]string{"coverage_id": it.ID, "kind": in.Kind})
+	return "coverage surface on frontier: " + it.ID, ctrlContinue
+}
+
+func (a *agent) doMarkCoverage(ctx context.Context, input json.RawMessage) (string, control) {
+	var in struct {
+		Label  string `json:"label"`
+		Status string `json:"status"`
+		Note   string `json:"note"`
+	}
+	_ = json.Unmarshal(input, &in)
+	if strings.TrimSpace(in.Label) == "" {
+		return "mark_coverage requires a label", ctrlContinue
+	}
+	status := normalizeCoverageStatus(in.Status)
+	// Ensure the surface exists (idempotent), then move it.
+	it, err := a.eng.Store.AddCoverage(ctx, domain.CoverageItem{TaskID: a.task.ID, Label: in.Label})
+	if err != nil {
+		return "could not resolve coverage: " + err.Error(), ctrlContinue
+	}
+	if err := a.eng.Store.SetCoverageStatus(ctx, it.ID, status, in.Note); err != nil {
+		return "could not update coverage: " + err.Error(), ctrlContinue
+	}
+	a.eng.audit(ctx, a.task, "coverage."+string(status), in.Label, map[string]string{"coverage_id": it.ID})
+	return "coverage " + in.Label + " -> " + string(status), ctrlContinue
+}
+
+func normalizeCoverageStatus(s string) domain.CoverageStatus {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "active", "probing", "running":
+		return domain.CoverageActive
+	case "covered", "done", "complete":
+		return domain.CoverageCovered
+	case "skipped", "skip", "deferred":
+		return domain.CoverageSkipped
+	default:
+		return domain.CoveragePending
+	}
 }
 
 func (a *agent) doRecordAsset(ctx context.Context, input json.RawMessage) (string, control) {

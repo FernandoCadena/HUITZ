@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/fernandocadena/huitz/internal/brand"
+	"github.com/fernandocadena/huitz/internal/domain"
 	"github.com/fernandocadena/huitz/internal/tools"
 )
 
@@ -33,7 +34,10 @@ INVIOLABLE RULES
 
 METHOD
 1. Plan with add_intent before you act, so the exploration graph records your
-   reasoning.
+   reasoning. As you discover surfaces to probe (hosts, endpoints, parameters,
+   auth flows), add_coverage them to the frontier and mark_coverage covered or
+   skipped as you resolve each — this keeps exploration deliberate and the gaps
+   visible. Prefer the pending frontier over re-treading settled surfaces.
 2. Execute with run_tool. Read the output carefully.
 3. Write findings back: record_asset for things that exist, record_finding for
    demonstrated issues (always bind the command_id that proves it). HTTP traffic
@@ -147,6 +151,28 @@ func (a *agent) kickoff(ctx context.Context) string {
 		b.WriteString("FINDINGS SO FAR:\n")
 		for _, f := range findings[:min(len(findings), 30)] {
 			fmt.Fprintf(&b, "  - (%s) %s [%s]\n", f.Severity, f.Title, f.State)
+		}
+		b.WriteByte('\n')
+	}
+	// Exploration frontier: what's left to probe vs what's covered, so the next
+	// move is deliberate instead of a guess.
+	cov, _ := a.eng.Store.ListCoverage(ctx, a.task.ID)
+	if len(cov) > 0 {
+		var pending, done []string
+		for _, c := range cov {
+			switch c.Status {
+			case domain.CoveragePending, domain.CoverageActive:
+				pending = append(pending, fmt.Sprintf("%s [%s]", c.Label, c.Kind))
+			default:
+				done = append(done, fmt.Sprintf("%s (%s)", c.Label, c.Status))
+			}
+		}
+		b.WriteString("COVERAGE FRONTIER (probe the pending surfaces; mark_coverage as you go):\n")
+		if len(pending) > 0 {
+			fmt.Fprintf(&b, "  pending: %s\n", strings.Join(pending, "; "))
+		}
+		if len(done) > 0 {
+			fmt.Fprintf(&b, "  settled: %s\n", strings.Join(done, "; "))
 		}
 		b.WriteByte('\n')
 	}

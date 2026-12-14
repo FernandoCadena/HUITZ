@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 	"time"
@@ -117,3 +118,23 @@ func TestRetestNoCommands(t *testing.T) {
 		t.Fatalf("outcome = %s, want inconclusive", rt.Outcome)
 	}
 }
+
+// The agent's add_coverage / mark_coverage tools drive the exploration frontier.
+func TestCoverageTools(t *testing.T) {
+	ctx := context.Background()
+	eng, st, _, task := retestEngine(t, &fakeProvider{})
+	a := &agent{eng: eng, task: task}
+
+	if _, c := a.doAddCoverage(ctx, mustInput(map[string]string{"label": "login.jsp", "kind": "auth"})); c != ctrlContinue {
+		t.Fatal("add_coverage control")
+	}
+	if _, c := a.doMarkCoverage(ctx, mustInput(map[string]string{"label": "login.jsp", "status": "covered", "note": "MFA"})); c != ctrlContinue {
+		t.Fatal("mark_coverage control")
+	}
+	cov, _ := st.ListCoverage(ctx, task.ID)
+	if len(cov) != 1 || cov[0].Status != domain.CoverageCovered || cov[0].Note != "MFA" {
+		t.Fatalf("coverage not persisted: %+v", cov)
+	}
+}
+
+func mustInput(v any) []byte { b, _ := json.Marshal(v); return b }

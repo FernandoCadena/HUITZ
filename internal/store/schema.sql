@@ -205,3 +205,18 @@ CREATE TABLE IF NOT EXISTS finding_retests (
     finished_at   TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_retests_finding ON finding_retests(finding_id);
+
+-- Exploration coverage frontier: concrete surfaces to probe, tagged by phase,
+-- tracked from pending -> active -> covered/skipped so progress and gaps show.
+CREATE TABLE IF NOT EXISTS coverage_items (
+    id          TEXT PRIMARY KEY,
+    task_id     TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    label       TEXT NOT NULL,
+    kind        TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'pending',
+    note        TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMP NOT NULL,
+    updated_at  TIMESTAMP NOT NULL,
+    UNIQUE(task_id, label)
+);
+CREATE INDEX IF NOT EXISTS idx_coverage_task ON coverage_items(task_id);

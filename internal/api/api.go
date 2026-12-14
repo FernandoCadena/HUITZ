@@ -64,6 +64,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/commands", s.auth(s.listCommands))
 	mux.HandleFunc("GET /api/tasks/{id}/audit", s.auth(s.listAudit))
 	mux.HandleFunc("GET /api/tasks/{id}/approvals", s.auth(s.listApprovals))
+	mux.HandleFunc("GET /api/tasks/{id}/coverage", s.auth(s.listCoverage))
 	mux.HandleFunc("GET /api/tasks/{id}/evidence", s.auth(s.listTaskEvidence))
 	mux.HandleFunc("GET /api/evidence/{id}/content", s.auth(s.getEvidenceContent))
 

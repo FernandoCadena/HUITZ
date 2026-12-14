@@ -253,6 +253,36 @@ type Retest struct {
 	FinishedAt  time.Time `json:"finished_at,omitempty"`
 }
 
+// CoverageStatus tracks a surface through the exploration frontier.
+type CoverageStatus string
+
+const (
+	// CoveragePending is on the frontier: identified but not yet explored.
+	CoveragePending CoverageStatus = "pending"
+	// CoverageActive is being explored now.
+	CoverageActive CoverageStatus = "active"
+	// CoverageCovered has been explored (with a result note).
+	CoverageCovered CoverageStatus = "covered"
+	// CoverageSkipped was deliberately not explored (out of scope/charter/time).
+	CoverageSkipped CoverageStatus = "skipped"
+)
+
+// CoverageItem is one surface in a task's exploration frontier: a concrete thing
+// to probe (a host, endpoint, parameter, auth flow, ...) tagged by phase. The
+// frontier makes exploration deliberate and lets the operator see progress and
+// gaps rather than a flat list of intents.
+type CoverageItem struct {
+	ID     string `json:"id"`
+	TaskID string `json:"task_id"`
+	Label  string `json:"label"`
+	// Kind is the phase/category, e.g. recon, web, auth, injection, lateral.
+	Kind      string         `json:"kind,omitempty"`
+	Status    CoverageStatus `json:"status"`
+	Note      string         `json:"note,omitempty"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
+}
+
 // ---------------------------------------------------------------------------
 // Evidence ledger (tamper-evident "receipts")
 // ---------------------------------------------------------------------------
