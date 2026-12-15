@@ -48,6 +48,24 @@ METHOD
 
 `)
 
+	if a.eng.Cfg.ExecMode == "session" {
+		b.WriteString(`SHELL SESSION (stateful)
+   All your run_tool commands run in ONE persistent shell for this task, so
+   state carries across them. Use it:
+   - cd into a working directory and later commands stay there; set variables
+     with export and reuse them; write a file in one command and read it in the
+     next. Run each step as its own run_tool call (argv), not one giant command.
+   - To keep a process running for later steps (a listener, a tunnel, an http
+     server to serve a payload), make the LAST argv token exactly "&" and it is
+     launched in the background; check it later with argv ["jobs"]. This is how
+     you stage a reverse shell or an exfil endpoint and then trigger it.
+   - The session survives an approval pause, so a listener you start stays up
+     while you wait for the operator to approve the next step.
+   Everything still passes the guard, scope and approval gates before it runs.
+
+`)
+	}
+
 	if a.eng.OOB != nil {
 		b.WriteString(`OUT-OF-BAND TESTING
    For BLIND vulnerabilities (blind SSRF, blind SQLi/RCE, XXE, callbacks in

@@ -393,3 +393,20 @@ func TestOOBTools(t *testing.T) {
 		t.Fatalf("finding not bound to OOB evidence: %+v", fs)
 	}
 }
+
+// The system prompt advertises the stateful shell session only when exec mode
+// is "session", and tells the agent how to background a listener.
+func TestSessionPromptGating(t *testing.T) {
+	ctx := context.Background()
+	eng, _, _, task := retestEngine(t, &fakeProvider{})
+	a := &agent{eng: eng, task: task}
+
+	if strings.Contains(a.systemPrompt(ctx), "SHELL SESSION") {
+		t.Fatal("session prompt present in default (sandbox) mode")
+	}
+	eng.Cfg.ExecMode = "session"
+	p := a.systemPrompt(ctx)
+	if !strings.Contains(p, "SHELL SESSION") || !strings.Contains(p, `"&"`) {
+		t.Fatal("session prompt missing when exec mode is session")
+	}
+}
