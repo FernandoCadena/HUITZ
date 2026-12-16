@@ -74,6 +74,33 @@ sudo systemctl start huitz
 journalctl -u huitz -f
 ```
 
+### Actualizar / migrar a una versión nueva
+
+El desinstalador por defecto es **seguro para migración**: quita el programa y el
+servicio pero **conserva tus datos** (DB SQLite + ledger de evidencia y su clave
+de firma) y tu **config** (`/etc/huitz/huitz.env`, con secretos).
+
+```bash
+sudo ./deploy/uninstall-kali.sh            # quita el programa, conserva datos+config
+git pull                                   # o checa el nuevo release
+sudo ./deploy/install-kali.sh              # recompila; mantiene env y /var/lib/huitz
+sudo systemctl start huitz
+```
+
+La base de datos se automigra: las tablas nuevas se crean al abrir, así que tus
+engagements, findings y el ledger de evidencia siguen ahí tras actualizar.
+
+Opciones del desinstalador:
+
+```bash
+sudo ./deploy/uninstall-kali.sh --backup   # respalda datos+config a un .tar.gz antes de quitar
+sudo ./deploy/uninstall-kali.sh --purge    # BORRA datos, config y el usuario (irreversible)
+sudo ./deploy/uninstall-kali.sh --purge --backup --yes
+```
+
+`--purge` destruye la clave de firma de la evidencia: los findings dejan de ser
+verificables criptográficamente. Combínalo con `--backup` si quieres poder volver.
+
 Comprueba qué herramientas del catálogo están instaladas:
 
 ```bash
