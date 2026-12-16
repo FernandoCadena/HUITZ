@@ -53,6 +53,15 @@ func New(st *store.Store, dir string) (*Logger, error) {
 	return l, nil
 }
 
+// RemoveTask deletes a task's evidence blobs from disk. The signing key and
+// other tasks are untouched.
+func (l *Logger) RemoveTask(taskID string) error {
+	if taskID == "" {
+		return nil
+	}
+	return os.RemoveAll(filepath.Join(l.dir, taskID))
+}
+
 func (l *Logger) keyPath() string { return filepath.Join(l.dir, "signing.ed25519") }
 func (l *Logger) pubPath() string { return filepath.Join(l.dir, "signing.pub") }
 

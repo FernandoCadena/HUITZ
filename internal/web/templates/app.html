@@ -19,16 +19,38 @@
       <button type="submit" class="primary">Create</button>
     </form>
     <ul class="list">
-      {{range .Data.Companies}}<li><a href="/companies/{{.ID}}">{{.Name}}</a> <span class="muted">{{fmtTime .CreatedAt}}</span></li>{{else}}<li class="muted">No engagements yet.</li>{{end}}
+      {{range .Data.Companies}}<li>
+        <a href="/companies/{{.ID}}">{{.Name}}</a> <span class="muted">{{fmtTime .CreatedAt}}</span>
+        <details class="confirm inline"><summary>Delete</summary>
+          <form method="post" action="/companies/{{.ID}}/delete" class="inline">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <span class="muted">Delete this engagement and all its tasks, findings and evidence?</span>
+            <button type="submit" class="danger">Confirm delete</button>
+          </form>
+        </details>
+      </li>{{else}}<li class="muted">No engagements yet.</li>{{end}}
     </ul>
   </section>
 
   <section class="panel">
     <h2>Recent tasks</h2>
     <table>
-      <thead><tr><th>Goal</th><th>State</th><th>Created</th></tr></thead>
+      <thead><tr><th>Goal</th><th>State</th><th>Created</th><th></th></tr></thead>
       <tbody>
-      {{range .Data.Tasks}}<tr><td><a href="/tasks/{{.ID}}">{{.Goal}}</a></td><td><span class="badge {{.State}}">{{.State}}</span></td><td class="muted">{{fmtTime .CreatedAt}}</td></tr>{{else}}<tr><td colspan="3" class="muted">No tasks yet.</td></tr>{{end}}
+      {{range .Data.Tasks}}<tr>
+        <td><a href="/tasks/{{.ID}}">{{.Goal}}</a></td>
+        <td><span class="badge {{.State}}">{{.State}}</span></td>
+        <td class="muted">{{fmtTime .CreatedAt}}</td>
+        <td>
+          <details class="confirm inline"><summary>Delete</summary>
+            <form method="post" action="/tasks/{{.ID}}/delete" class="inline">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <input type="hidden" name="company_id" value="{{.CompanyID}}">
+              <button type="submit" class="danger">Confirm</button>
+            </form>
+          </details>
+        </td>
+      </tr>{{else}}<tr><td colspan="4" class="muted">No tasks yet.</td></tr>{{end}}
       </tbody>
     </table>
   </section>
@@ -83,6 +105,14 @@
     <a class="btn ghost" href="/companies/{{.Data.Company.ID}}/report?download=1">Download HTML</a>
     <a class="btn ghost" href="/companies/{{.Data.Company.ID}}/report?format=md&amp;download=1">Download Markdown</a>
   </p>
+  <details class="confirm">
+    <summary>Delete engagement</summary>
+    <form method="post" action="/companies/{{.Data.Company.ID}}/delete" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <span class="muted">This removes the engagement and ALL its tasks, findings, evidence and scope. Irreversible.</span>
+      <button type="submit" class="danger">Confirm delete engagement</button>
+    </form>
+  </details>
 
   <section class="panel">
     <h2>Authorized scope</h2>
@@ -95,7 +125,13 @@
       <button type="submit" class="primary">Add</button>
     </form>
     <ul class="list">
-      {{range .Data.Scope}}<li><code>{{.Kind}}</code> <strong>{{.Value}}</strong> <span class="muted">{{.Note}}</span></li>{{else}}<li class="muted">No scope rules — add one before launching a task.</li>{{end}}
+      {{range .Data.Scope}}<li><code>{{.Kind}}</code> <strong>{{.Value}}</strong> <span class="muted">{{.Note}}</span>
+        <form method="post" action="/scope/{{.ID}}/delete" class="inline">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="company_id" value="{{$.Data.Company.ID}}">
+          <button type="submit" class="linkbtn">remove</button>
+        </form>
+      </li>{{else}}<li class="muted">No scope rules — add one before launching a task.</li>{{end}}
     </ul>
   </section>
 
@@ -129,9 +165,22 @@
   <section class="panel">
     <h2>Tasks</h2>
     <table>
-      <thead><tr><th>Goal</th><th>State</th><th>Created</th></tr></thead>
+      <thead><tr><th>Goal</th><th>State</th><th>Created</th><th></th></tr></thead>
       <tbody>
-      {{range .Data.Tasks}}<tr><td><a href="/tasks/{{.ID}}">{{.Goal}}</a></td><td><span class="badge {{.State}}">{{.State}}</span></td><td class="muted">{{fmtTime .CreatedAt}}</td></tr>{{else}}<tr><td colspan="3" class="muted">No tasks yet.</td></tr>{{end}}
+      {{range .Data.Tasks}}<tr>
+        <td><a href="/tasks/{{.ID}}">{{.Goal}}</a></td>
+        <td><span class="badge {{.State}}">{{.State}}</span></td>
+        <td class="muted">{{fmtTime .CreatedAt}}</td>
+        <td>
+          <details class="confirm inline"><summary>Delete</summary>
+            <form method="post" action="/tasks/{{.ID}}/delete" class="inline">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <input type="hidden" name="company_id" value="{{.CompanyID}}">
+              <button type="submit" class="danger">Confirm</button>
+            </form>
+          </details>
+        </td>
+      </tr>{{else}}<tr><td colspan="4" class="muted">No tasks yet.</td></tr>{{end}}
       </tbody>
     </table>
   </section>
@@ -156,6 +205,21 @@
   <blockquote>{{.Data.Task.Goal}}</blockquote>
   {{if .Data.Task.Error}}<div class="flash err">{{.Data.Task.Error}}</div>{{end}}
   <p class="muted">Budget: {{.Data.Task.Spent.Turns}}/{{.Data.Task.Budget.Turns}} turns · {{.Data.Task.Spent.ToolCalls}}/{{.Data.Task.Budget.ToolCalls}} tool calls · skills: {{if .Data.Task.Skills}}{{join .Data.Task.Skills ", "}}{{else}}none{{end}}</p>
+  <p class="row">
+    {{if or (eq (printf "%s" .Data.Task.State) "running") (eq (printf "%s" .Data.Task.State) "blocked") (eq (printf "%s" .Data.Task.State) "pending")}}
+    <form method="post" action="/tasks/{{.Data.Task.ID}}/cancel" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Cancel task</button>
+    </form>
+    {{end}}
+    <details class="confirm inline"><summary>Delete task</summary>
+      <form method="post" action="/tasks/{{.Data.Task.ID}}/delete" class="inline">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input type="hidden" name="company_id" value="{{.Data.Company.ID}}">
+        <span class="muted">Delete this task and its evidence?</span>
+        <button type="submit" class="danger">Confirm delete</button>
+      </form>
+    </details>
+  </p>
 
   {{with .Data.Approvals}}
   <section class="panel approvals">

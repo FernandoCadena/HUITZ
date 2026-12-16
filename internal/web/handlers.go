@@ -314,6 +314,57 @@ func (s *Server) postScope(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/companies/"+id)
 }
 
+// postDeleteScope removes one authorized-scope rule from an engagement.
+func (s *Server) postDeleteScope(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	back := strings.TrimSpace(r.PostFormValue("company_id"))
+	if err := s.Store.DeleteScopeRule(r.Context(), id); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if back != "" {
+		redirect(w, r, "/companies/"+back)
+		return
+	}
+	redirect(w, r, "/")
+}
+
+// postDeleteCompany deletes an engagement and everything under it (tasks,
+// findings, evidence, scope). Irreversible.
+func (s *Server) postDeleteCompany(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.Engine.DeleteCompany(r.Context(), id); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not delete engagement: "+err.Error())
+		return
+	}
+	redirect(w, r, "/")
+}
+
+// postCancelTask stops a running or blocked task without deleting it.
+func (s *Server) postCancelTask(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.Engine.CancelTask(r.Context(), id); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not cancel task: "+err.Error())
+		return
+	}
+	redirect(w, r, "/tasks/"+id)
+}
+
+// postDeleteTask deletes a task and its rows, evidence and working directory.
+func (s *Server) postDeleteTask(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	back := strings.TrimSpace(r.PostFormValue("company_id"))
+	if err := s.Engine.DeleteTask(r.Context(), id); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not delete task: "+err.Error())
+		return
+	}
+	if back != "" {
+		redirect(w, r, "/companies/"+back)
+		return
+	}
+	redirect(w, r, "/")
+}
+
 func (s *Server) postTask(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	companyID := strings.TrimSpace(r.PostFormValue("company_id"))
