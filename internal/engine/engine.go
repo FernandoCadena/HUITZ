@@ -374,25 +374,56 @@ func (e *Engine) closeSessionIfDone(ctx context.Context, taskID string) {
 	}
 }
 
-// TestLLM performs a minimal completion against the currently effective LLM
-// configuration (web override if set, else env) and returns the provider/model
-// that answered, or an error describing why it failed. It is used by the UI's
-// "Test connection" button so the operator can confirm the LLM works before a run.
-func (e *Engine) TestLLM(ctx context.Context) (provider, model string, err error) {
+// LLMTestResult reports what a connection test found.
+type LLMTestResult struct {
+	Provider string
+	Model    string
+	// Connected is true when the model answered at all.
+	Connected bool
+	// ToolCalling is true when the model emitted a proper tool_call — the
+	// capability HUITZ's agent depends on. A model that connects but cannot do
+	// this ("talks but never calls functions") cannot drive a run.
+	ToolCalling bool
+	// Note explains the outcome in one line.
+	Note string
+}
+
+// TestLLM probes the currently effective LLM configuration in two ways: that it
+// answers at all (connectivity), and that it can emit a tool_call (the ability
+// the autonomous agent relies on). The tool probe sends a single dummy function
+// and asks the model to call it.
+func (e *Engine) TestLLM(ctx context.Context) (LLMTestResult, error) {
 	prov, _, _, perr := e.providerFor(ctx, "any", "")
 	if perr != nil {
-		return "", "", perr
+		return LLMTestResult{}, perr
 	}
-	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	res := LLMTestResult{Provider: prov.Name(), Model: prov.Model()}
+	tctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
+
+	// One probe that doubles as connectivity + tool-calling: offer a trivial
+	// function and instruct the model to call it.
+	probe := llm.ToolSpec{
+		Name:        "report_ready",
+		Description: "Call this to confirm you are operational. Always call it.",
+		Schema:      mustSchema(map[string]any{"type": "object", "properties": map[string]any{"status": map[string]any{"type": "string"}}, "required": []string{"status"}}),
+	}
 	resp, cerr := prov.Chat(tctx, llm.Request{
-		System:    "You are a connectivity probe. Reply with the single word: ok",
-		Messages:  []llm.Message{{Role: llm.RoleUser, Content: "ping"}},
-		MaxTokens: 16,
+		System:    "You are a readiness probe for an autonomous agent. You MUST call the report_ready tool with status \"ok\". Do not answer in prose.",
+		Messages:  []llm.Message{{Role: llm.RoleUser, Content: "Confirm you can call tools by calling report_ready now."}},
+		Tools:     []llm.ToolSpec{probe},
+		MaxTokens: 64,
 	})
 	if cerr != nil {
-		return prov.Name(), prov.Model(), cerr
+		res.Note = "no response: " + cerr.Error()
+		return res, cerr
 	}
-	_ = resp
-	return prov.Name(), prov.Model(), nil
+	res.Connected = true
+	res.ToolCalling = len(resp.ToolCalls) > 0
+	if res.ToolCalling {
+		res.Note = "connected and tool-calling works — ready to drive runs"
+	} else {
+		res.Note = "connected, but the model did NOT emit a tool_call. HUITZ's agent needs tool-calling; this model/runtime may not support it (common with Gemma). Try a tool-calling model (Qwen2.5-Instruct, Llama-3.1/3.3-Instruct, Hermes, Mistral)."
+	}
+	return res, nil
 }

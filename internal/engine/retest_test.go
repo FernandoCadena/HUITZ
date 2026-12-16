@@ -441,3 +441,36 @@ func TestLLMOverridePrecedence(t *testing.T) {
 		t.Fatalf("clear did not fall back to env: %s src=%s", m, src)
 	}
 }
+
+// TestLLM reports tool-calling: a model that emits a tool_call passes; one that
+// only returns prose connects but is flagged as unable to drive the agent.
+func TestLLMToolCallingProbe(t *testing.T) {
+	ctx := context.Background()
+
+	// Model that calls the probe tool.
+	engOK, _, _, _ := retestEngine(t, &fakeProvider{responses: []llm.Response{
+		{ToolCalls: []llm.ToolCall{call("report_ready", map[string]string{"status": "ok"})}, StopReason: "tool_use"},
+	}})
+	res, err := engOK.TestLLM(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Connected || !res.ToolCalling {
+		t.Fatalf("expected connected+toolcalling, got %+v", res)
+	}
+
+	// Model that only talks (no tool_calls) — e.g. a model without tool support.
+	engProse, _, _, _ := retestEngine(t, &fakeProvider{responses: []llm.Response{
+		{Text: "Sure, I am operational.", StopReason: "end"},
+	}})
+	res2, err := engProse.TestLLM(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res2.Connected || res2.ToolCalling {
+		t.Fatalf("expected connected but NOT toolcalling, got %+v", res2)
+	}
+	if !strings.Contains(res2.Note, "tool_call") {
+		t.Fatalf("note should explain the missing tool_call: %q", res2.Note)
+	}
+}

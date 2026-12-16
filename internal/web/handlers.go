@@ -627,13 +627,20 @@ func (s *Server) postSettingsLLMClear(w http.ResponseWriter, r *http.Request) {
 // postSettingsLLMTest runs a minimal completion against the effective LLM config
 // and reports whether it answered.
 func (s *Server) postSettingsLLMTest(w http.ResponseWriter, r *http.Request) {
-	prov, model, err := s.Engine.TestLLM(r.Context())
+	res, err := s.Engine.TestLLM(r.Context())
 	d := s.llmSettingsData(r)
 	if err != nil {
 		s.render(w, r, "settings", view{Title: "Settings", Err: "LLM test failed: " + err.Error(), Data: d})
 		return
 	}
-	s.render(w, r, "settings", view{Title: "Settings", OK: "LLM responded: " + prov + " / " + model, Data: d})
+	head := res.Provider + " / " + res.Model
+	if res.ToolCalling {
+		s.render(w, r, "settings", view{Title: "Settings", OK: "✓ " + head + " — " + res.Note, Data: d})
+		return
+	}
+	// Connected but tool-calling missing is a real problem for the agent, so
+	// surface it as a warning, not a success.
+	s.render(w, r, "settings", view{Title: "Settings", Err: "⚠ " + head + " — " + res.Note, Data: d})
 }
 
 func (s *Server) postMFAEnroll(w http.ResponseWriter, r *http.Request) {
