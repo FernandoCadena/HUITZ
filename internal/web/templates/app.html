@@ -325,12 +325,12 @@
       <label>Provider
         <select name="provider">
           <option value="anthropic" {{if eq .Data.LLMProvider "anthropic"}}selected{{end}}>anthropic</option>
-          <option value="openai" {{if eq .Data.LLMProvider "openai"}}selected{{end}}>openai (OpenAI-compatible / NVIDIA NIM / gateways)</option>
+          <option value="openai" {{if eq .Data.LLMProvider "openai"}}selected{{end}}>openai (OpenAI-compatible: LM Studio · NVIDIA NIM · gateways)</option>
           <option value="ollama" {{if eq .Data.LLMProvider "ollama"}}selected{{end}}>ollama</option>
         </select>
       </label>
       <label>Model<input type="text" name="model" value="{{.Data.LLMModel}}" placeholder="e.g. claude-sonnet-4-5 · meta/llama-3.3-70b-instruct" required></label>
-      <label>Base URL <span class="muted">(for openai-compatible / ollama; blank = provider default)</span><input type="text" name="base_url" value="{{.Data.LLMBaseURL}}" placeholder="https://integrate.api.nvidia.com"></label>
+      <label>Base URL <span class="muted">(openai-compatible / ollama; blank = provider default. LM Studio: use the host WITHOUT /v1, e.g. http://127.0.0.1:1234)</span><input type="text" name="base_url" value="{{.Data.LLMBaseURL}}" placeholder="http://127.0.0.1:1234"></label>
       <label>API key <span class="muted">({{if .Data.LLMKeySet}}configured — leave blank to keep{{else}}not set{{end}})</span><input type="password" name="api_key" autocomplete="off" placeholder="{{if .Data.LLMKeySet}}•••••••• (unchanged){{else}}paste key{{end}}"></label>
       <label>Max tokens <span class="muted">(optional)</span><input type="number" name="max_tokens" min="0" value="{{if .Data.LLMMaxTok}}{{.Data.LLMMaxTok}}{{end}}" placeholder="4096"></label>
       <button type="submit" class="primary">Save LLM configuration</button>
