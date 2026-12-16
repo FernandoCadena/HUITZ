@@ -99,13 +99,48 @@ func New(st *store.Store, cfg config.Config, reg *skills.Registry) *Engine {
 // providerFor selects a provider for a role. With a pool it routes by role and
 // returns the chosen profile name (for health reporting) and whether the choice
 // was a fallback; without a pool it uses the single Provider factory.
-func (e *Engine) providerFor(role, profile string) (llm.Provider, string, bool, error) {
+func (e *Engine) providerFor(ctx context.Context, role, profile string) (llm.Provider, string, bool, error) {
+	// A web-configured LLM override wins over the startup env config and the
+	// pool: the operator set it deliberately from the UI. It serves every role.
+	if ov, ok := e.loadLLMOverride(ctx); ok {
+		prov, err := llm.New(ov)
+		return prov, "", false, err
+	}
 	if e.Pool != nil {
 		prov, name, fb := e.Pool.Provider(role)
 		return prov, name, fb, nil
 	}
 	prov, err := e.Provider(profile)
 	return prov, "", false, err
+}
+
+// loadLLMOverride returns the web-configured LLM profile when one is saved and
+// usable (has a provider and model). Errors and empties fall back to env config.
+func (e *Engine) loadLLMOverride(ctx context.Context) (config.LLMProfile, bool) {
+	s, ok, err := e.Store.GetLLMSettings(ctx)
+	if err != nil || !ok {
+		return config.LLMProfile{}, false
+	}
+	if s.Provider == "" || s.Model == "" {
+		return config.LLMProfile{}, false
+	}
+	return config.LLMProfile{
+		Provider:  s.Provider,
+		BaseURL:   s.BaseURL,
+		Model:     s.Model,
+		APIKey:    s.APIKey,
+		MaxTokens: s.MaxTokens,
+	}, true
+}
+
+// EffectiveLLM reports the LLM configuration currently in effect, for display in
+// the UI. The key is never returned; keySet says whether one is configured.
+// source is "web" when a web override is active, otherwise "env".
+func (e *Engine) EffectiveLLM(ctx context.Context) (provider, baseURL, model string, keySet bool, source string) {
+	if ov, ok := e.loadLLMOverride(ctx); ok {
+		return ov.Provider, ov.BaseURL, ov.Model, ov.APIKey != "", "web"
+	}
+	return e.Cfg.LLM.Provider, e.Cfg.LLM.BaseURL, e.Cfg.LLM.Model, e.Cfg.LLM.APIKey != "", "env"
 }
 
 // reportLLM records a completion outcome against the pool (no-op without one).
@@ -155,7 +190,7 @@ func (e *Engine) Run(ctx context.Context, taskID string, enabledSkills []string)
 	if e.Cfg.Orchestrator == "planner-worker" {
 		leadRole = "planner"
 	}
-	provider, provName, fb, err := e.providerFor(leadRole, task.LLMProfile)
+	provider, provName, fb, err := e.providerFor(ctx, leadRole, task.LLMProfile)
 	if err != nil {
 		_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskFailed, "llm: "+err.Error())
 		return err
@@ -337,4 +372,27 @@ func (e *Engine) closeSessionIfDone(ctx context.Context, taskID string) {
 	case domain.TaskDone, domain.TaskFailed, domain.TaskCanceled:
 		e.Sessions.CloseTask(taskID)
 	}
+}
+
+// TestLLM performs a minimal completion against the currently effective LLM
+// configuration (web override if set, else env) and returns the provider/model
+// that answered, or an error describing why it failed. It is used by the UI's
+// "Test connection" button so the operator can confirm the LLM works before a run.
+func (e *Engine) TestLLM(ctx context.Context) (provider, model string, err error) {
+	prov, _, _, perr := e.providerFor(ctx, "any", "")
+	if perr != nil {
+		return "", "", perr
+	}
+	tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	resp, cerr := prov.Chat(tctx, llm.Request{
+		System:    "You are a connectivity probe. Reply with the single word: ok",
+		Messages:  []llm.Message{{Role: llm.RoleUser, Content: "ping"}},
+		MaxTokens: 16,
+	})
+	if cerr != nil {
+		return prov.Name(), prov.Model(), cerr
+	}
+	_ = resp
+	return prov.Name(), prov.Model(), nil
 }

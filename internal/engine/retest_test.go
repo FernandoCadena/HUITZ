@@ -410,3 +410,34 @@ func TestSessionPromptGating(t *testing.T) {
 		t.Fatal("session prompt missing when exec mode is session")
 	}
 }
+
+// A web-saved LLM override takes precedence over the env config, and clearing it
+// falls back to env. EffectiveLLM reports the source and never leaks the key.
+func TestLLMOverridePrecedence(t *testing.T) {
+	ctx := context.Background()
+	eng, st, _, _ := retestEngine(t, &fakeProvider{})
+	eng.Cfg.LLM = config.LLMProfile{Provider: "anthropic", Model: "env-model", APIKey: "envkey"}
+
+	prov, base, model, keySet, source := eng.EffectiveLLM(ctx)
+	if source != "env" || prov != "anthropic" || model != "env-model" || !keySet || base != "" {
+		t.Fatalf("env effective wrong: %s/%s/%s key=%v src=%s", prov, base, model, keySet, source)
+	}
+
+	if err := st.SetLLMSettings(ctx, domain.LLMSettings{Provider: "openai", BaseURL: "https://nim", Model: "web-model", APIKey: "webkey"}); err != nil {
+		t.Fatal(err)
+	}
+	prov, base, model, keySet, source = eng.EffectiveLLM(ctx)
+	if source != "web" || prov != "openai" || base != "https://nim" || model != "web-model" || !keySet {
+		t.Fatalf("web override not in effect: %s/%s/%s key=%v src=%s", prov, base, model, keySet, source)
+	}
+	// An override missing a model is ignored (falls back to env).
+	_ = st.SetLLMSettings(ctx, domain.LLMSettings{Provider: "openai", Model: ""})
+	if _, _, _, _, src := eng.EffectiveLLM(ctx); src != "env" {
+		t.Fatalf("incomplete override should be ignored, src=%s", src)
+	}
+
+	_ = st.ClearLLMSettings(ctx)
+	if _, _, m, _, src := eng.EffectiveLLM(ctx); src != "env" || m != "env-model" {
+		t.Fatalf("clear did not fall back to env: %s src=%s", m, src)
+	}
+}

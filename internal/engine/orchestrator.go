@@ -118,7 +118,7 @@ func (e *Engine) dispatchWorker(ctx context.Context, p *planner, input json.RawM
 	// Route the worker to a worker-role provider from the pool (falls back to the
 	// planner's provider when there is no pool).
 	wprov, wname, fb := p.provider, p.providerName, false
-	if prov, name, isFb, err := e.providerFor("worker", ""); err == nil && prov != nil {
+	if prov, name, isFb, err := e.providerFor(ctx, "worker", ""); err == nil && prov != nil {
 		wprov, wname, fb = prov, name, isFb
 	}
 	if fb {

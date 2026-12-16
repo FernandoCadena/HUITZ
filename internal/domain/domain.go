@@ -497,3 +497,25 @@ type OOBInteraction struct {
 	EvidenceID string    `json:"evidence_id,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
 }
+
+// ---------------------------------------------------------------------------
+// Runtime settings (web-configurable)
+// ---------------------------------------------------------------------------
+
+// LLMSettings is a web-configurable LLM profile that overrides the startup
+// environment configuration at runtime. It is stored in the settings table.
+// The APIKey is secret and never rendered back to the UI.
+type LLMSettings struct {
+	// Provider is "anthropic", "openai" (OpenAI-compatible) or "ollama".
+	Provider string `json:"provider"`
+	// BaseURL overrides the provider default (gateways / Ollama / NVIDIA NIM).
+	BaseURL string `json:"base_url,omitempty"`
+	// Model is the model identifier.
+	Model string `json:"model"`
+	// APIKey authenticates to the provider. Secret.
+	APIKey string `json:"api_key,omitempty"`
+	// MaxTokens caps a single completion (0 = provider/default).
+	MaxTokens int `json:"max_tokens,omitempty"`
+	// UpdatedAt records when the override was last saved.
+	UpdatedAt time.Time `json:"updated_at,omitempty"`
+}

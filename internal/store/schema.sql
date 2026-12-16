@@ -293,3 +293,12 @@ CREATE TABLE IF NOT EXISTS oob_interactions (
 );
 CREATE INDEX IF NOT EXISTS idx_oob_interactions_task ON oob_interactions(task_id);
 CREATE INDEX IF NOT EXISTS idx_oob_interactions_token ON oob_interactions(token);
+
+-- Settings: small runtime key/value store for web-configurable options that
+-- override startup environment config (currently the LLM profile). Values are
+-- JSON blobs; secrets (e.g. the LLM API key) live here on the local host only.
+CREATE TABLE IF NOT EXISTS settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TIMESTAMP NOT NULL
+);

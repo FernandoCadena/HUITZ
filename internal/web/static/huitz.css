@@ -53,7 +53,7 @@ h2{font-size:1.02rem; color:var(--jade); margin:0 0 12px; letter-spacing:.03em}
 
 /* forms */
 label{display:block; margin:10px 0; font-size:.9em; color:var(--smoke)}
-input[type=text],input[type=password],textarea,select{
+input[type=text],input[type=password],input[type=number],input[type=url],textarea,select{
   width:100%; margin-top:5px; padding:9px 10px; background:var(--obsidian);
   border:1px solid var(--line); border-radius:8px; color:var(--ink); font:inherit}
 input:focus,textarea:focus,select:focus{outline:none; border-color:var(--jade)}

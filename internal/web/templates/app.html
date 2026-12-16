@@ -318,6 +318,31 @@
   <h1>Settings</h1>
 
   <section class="panel">
+    <h2>LLM configuration</h2>
+    <p class="hint">The model that drives autonomous runs. Saved here, it overrides the <code>HUITZ_LLM_*</code> environment variables and applies to the next task — no restart. Source in effect: <strong>{{if eq .Data.LLMSource "web"}}web override{{else}}environment{{end}}</strong>.</p>
+    <form method="post" action="/settings/llm" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Provider
+        <select name="provider">
+          <option value="anthropic" {{if eq .Data.LLMProvider "anthropic"}}selected{{end}}>anthropic</option>
+          <option value="openai" {{if eq .Data.LLMProvider "openai"}}selected{{end}}>openai (OpenAI-compatible / NVIDIA NIM / gateways)</option>
+          <option value="ollama" {{if eq .Data.LLMProvider "ollama"}}selected{{end}}>ollama</option>
+        </select>
+      </label>
+      <label>Model<input type="text" name="model" value="{{.Data.LLMModel}}" placeholder="e.g. claude-sonnet-4-5 · meta/llama-3.3-70b-instruct" required></label>
+      <label>Base URL <span class="muted">(for openai-compatible / ollama; blank = provider default)</span><input type="text" name="base_url" value="{{.Data.LLMBaseURL}}" placeholder="https://integrate.api.nvidia.com"></label>
+      <label>API key <span class="muted">({{if .Data.LLMKeySet}}configured — leave blank to keep{{else}}not set{{end}})</span><input type="password" name="api_key" autocomplete="off" placeholder="{{if .Data.LLMKeySet}}•••••••• (unchanged){{else}}paste key{{end}}"></label>
+      <label>Max tokens <span class="muted">(optional)</span><input type="number" name="max_tokens" min="0" value="{{if .Data.LLMMaxTok}}{{.Data.LLMMaxTok}}{{end}}" placeholder="4096"></label>
+      <button type="submit" class="primary">Save LLM configuration</button>
+    </form>
+    <div class="row" style="margin-top:10px">
+      <form method="post" action="/settings/llm/test" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Test connection</button></form>
+      {{if eq .Data.LLMSource "web"}}<form method="post" action="/settings/llm/clear" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="danger">Clear override (use env)</button></form>{{end}}
+    </div>
+    <p class="muted">The key is stored on this host only and never shown back. For multi-model routing (planner/worker/judge), use <code>HUITZ_LLM_POOL</code>; a web override here takes precedence over it.</p>
+  </section>
+
+  <section class="panel">
     <h2>Change password</h2>
     <form method="post" action="/settings/password" autocomplete="off">
       <input type="hidden" name="csrf" value="{{.CSRF}}">

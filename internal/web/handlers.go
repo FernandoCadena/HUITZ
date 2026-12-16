@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -524,10 +525,31 @@ func (s *Server) postDecide(w http.ResponseWriter, r *http.Request) {
 type settingsData struct {
 	PendingSecret string
 	OTPAuthURI    string
+
+	// LLM configuration (web-editable).
+	LLMProvider string
+	LLMBaseURL  string
+	LLMModel    string
+	LLMKeySet   bool
+	LLMSource   string // "web" (override active) or "env"
+	LLMMaxTok   int
+}
+
+// llmSettingsData reads the currently effective LLM config for display.
+func (s *Server) llmSettingsData(r *http.Request) settingsData {
+	prov, base, model, keySet, source := s.Engine.EffectiveLLM(r.Context())
+	d := settingsData{
+		LLMProvider: prov, LLMBaseURL: base, LLMModel: model,
+		LLMKeySet: keySet, LLMSource: source,
+	}
+	if ov, ok, _ := s.Store.GetLLMSettings(r.Context()); ok {
+		d.LLMMaxTok = ov.MaxTokens
+	}
+	return d
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, "settings", view{Title: "Settings"})
+	s.render(w, r, "settings", view{Title: "Settings", Data: s.llmSettingsData(r)})
 }
 
 func (s *Server) postSettingsPassword(w http.ResponseWriter, r *http.Request) {
@@ -553,6 +575,65 @@ func (s *Server) postSettingsPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.Store.SetPassword(r.Context(), user.ID, hash)
 	s.render(w, r, "settings", view{Title: "Settings", OK: "Password updated."})
+}
+
+// postSettingsLLM saves the web-configured LLM profile. A blank API-key field
+// keeps the previously stored key, so the operator can change the model without
+// re-entering the secret. The key value is never rendered back.
+func (s *Server) postSettingsLLM(w http.ResponseWriter, r *http.Request) {
+	provider := strings.ToLower(strings.TrimSpace(r.PostFormValue("provider")))
+	model := strings.TrimSpace(r.PostFormValue("model"))
+	baseURL := strings.TrimSpace(r.PostFormValue("base_url"))
+	key := strings.TrimSpace(r.PostFormValue("api_key"))
+	maxTok, _ := strconv.Atoi(strings.TrimSpace(r.PostFormValue("max_tokens")))
+
+	switch provider {
+	case "anthropic", "openai", "ollama":
+	default:
+		s.render(w, r, "settings", view{Title: "Settings", Err: "Choose a valid provider.", Data: s.llmSettingsData(r)})
+		return
+	}
+	if model == "" {
+		s.render(w, r, "settings", view{Title: "Settings", Err: "Model is required.", Data: s.llmSettingsData(r)})
+		return
+	}
+
+	cfg := domain.LLMSettings{Provider: provider, BaseURL: baseURL, Model: model, MaxTokens: maxTok}
+	// Preserve the existing key when the field is left blank.
+	if key == "" {
+		if prev, ok, _ := s.Store.GetLLMSettings(r.Context()); ok {
+			cfg.APIKey = prev.APIKey
+		}
+	} else {
+		cfg.APIKey = key
+	}
+	if err := s.Store.SetLLMSettings(r.Context(), cfg); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not save LLM settings.")
+		return
+	}
+	s.render(w, r, "settings", view{Title: "Settings", OK: "LLM configuration saved. It applies to the next task run.", Data: s.llmSettingsData(r)})
+}
+
+// postSettingsLLMClear removes the web override so the engine falls back to the
+// startup environment configuration.
+func (s *Server) postSettingsLLMClear(w http.ResponseWriter, r *http.Request) {
+	if err := s.Store.ClearLLMSettings(r.Context()); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not clear LLM settings.")
+		return
+	}
+	s.render(w, r, "settings", view{Title: "Settings", OK: "LLM override cleared; using environment configuration.", Data: s.llmSettingsData(r)})
+}
+
+// postSettingsLLMTest runs a minimal completion against the effective LLM config
+// and reports whether it answered.
+func (s *Server) postSettingsLLMTest(w http.ResponseWriter, r *http.Request) {
+	prov, model, err := s.Engine.TestLLM(r.Context())
+	d := s.llmSettingsData(r)
+	if err != nil {
+		s.render(w, r, "settings", view{Title: "Settings", Err: "LLM test failed: " + err.Error(), Data: d})
+		return
+	}
+	s.render(w, r, "settings", view{Title: "Settings", OK: "LLM responded: " + prov + " / " + model, Data: d})
 }
 
 func (s *Server) postMFAEnroll(w http.ResponseWriter, r *http.Request) {

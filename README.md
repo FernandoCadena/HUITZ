@@ -127,6 +127,7 @@ huitz report "$CO" --format html --out informe.html   # o desde la CLI
 | `HUITZ_LLM_BASE_URL` | *(default del proveedor)* | Endpoint OpenAI-compat / Ollama |
 | `HUITZ_LLM_MODEL` | `claude-sonnet-4-5` | Modelo |
 | `HUITZ_LLM_API_KEY` | — | Clave del proveedor |
+| *(o en la web)* | | El LLM también se configura en **Settings → LLM configuration** de la interfaz web (provider, base URL, modelo, API key). Lo guardado ahí **sobrescribe** estas variables y se aplica a la siguiente task sin reiniciar; la clave se guarda solo en este host y nunca se muestra de vuelta. Incluye botón *Test connection*. |
 | `HUITZ_LLM_POOL` | — | JSON opcional: varios perfiles con `name`, `roles` (`planner`/`worker`/`judge`/`any`) y `priority`. El motor enruta cada rol al mejor perfil sano con fallback. Vacío = el perfil `HUITZ_LLM_*` sirve todo |
 | `HUITZ_ALLOW_TOOL_EXEC` | `false` | Habilita ejecución real de tools |
 | `HUITZ_EGRESS_PROXY` | `true` | Proxy de egreso MITM por task: impone scope a nivel de red y captura todo el tráfico como evidencia (requiere `HUITZ_ALLOW_TOOL_EXEC=1`) |
