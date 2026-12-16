@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -864,4 +866,53 @@ func reportSlug(name string) string {
 		slug = slug[:48]
 	}
 	return slug
+}
+
+// getTaskStream relays a task's live activity to the browser as Server-Sent
+// Events: command start, output chunks, command end, and audit events. The page
+// opens this with EventSource and appends to a live console in real time.
+func (s *Server) getTaskStream(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	hub := s.Engine.Stream
+	if hub == nil {
+		http.Error(w, "streaming not available", http.StatusServiceUnavailable)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	subID, ch := hub.Subscribe(id)
+	defer hub.Unsubscribe(id, subID)
+
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no") // disable proxy buffering
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprint(w, ": connected\n\n")
+	flusher.Flush()
+
+	keepalive := time.NewTicker(20 * time.Second)
+	defer keepalive.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-keepalive.C:
+			fmt.Fprint(w, ": keepalive\n\n")
+			flusher.Flush()
+		case e, open := <-ch:
+			if !open {
+				return
+			}
+			b, err := json.Marshal(e)
+			if err != nil {
+				continue
+			}
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.Type, b)
+			flusher.Flush()
+		}
+	}
 }

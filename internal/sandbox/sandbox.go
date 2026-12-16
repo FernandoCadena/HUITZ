@@ -26,6 +26,10 @@ type Request struct {
 	Argv     []string
 	// Timeout bounds the run; <=0 uses DefaultTimeout.
 	Timeout time.Duration
+	// OnOutput, when set, is called with each chunk of live output as the command
+	// runs ("stdout" or "stderr"). It enables real-time streaming to the UI. The
+	// full output is still captured into the recorded Command regardless.
+	OnOutput func(stream string, chunk []byte)
 }
 
 // Result is the captured outcome.
@@ -130,8 +134,15 @@ func (r *LocalRunner) Run(ctx context.Context, req Request) (Result, error) {
 	r.applyIsolation(ec) // platform-specific: process group + privilege drop
 	var out, errbuf capBuffer
 	out.cap, errbuf.cap = captureCap, captureCap
-	ec.Stdout = &out
-	ec.Stderr = &errbuf
+	// When a streaming sink is set, tee each stream to it as the command runs so
+	// the UI shows partial output live; the capBuffer still records the full text.
+	if req.OnOutput != nil {
+		ec.Stdout = &teeWriter{cap: &out, sink: req.OnOutput, stream: "stdout"}
+		ec.Stderr = &teeWriter{cap: &errbuf, sink: req.OnOutput, stream: "stderr"}
+	} else {
+		ec.Stdout = &out
+		ec.Stderr = &errbuf
+	}
 	runErr := ec.Run()
 	cmd.Duration = time.Since(start)
 	cmd.Stdout = out.String()
@@ -242,6 +253,25 @@ type capBuffer struct {
 	buf       []byte
 	cap       int
 	truncated bool
+}
+
+// teeWriter captures output into a capBuffer and forwards a copy of each chunk to
+// a streaming sink. Writes from exec happen on one goroutine per stream.
+type teeWriter struct {
+	cap    *capBuffer
+	sink   func(stream string, chunk []byte)
+	stream string
+}
+
+func (t *teeWriter) Write(p []byte) (int, error) {
+	n, err := t.cap.Write(p)
+	if t.sink != nil && len(p) > 0 {
+		// Copy: the sink may outlive this call's buffer.
+		c := make([]byte, len(p))
+		copy(c, p)
+		t.sink(t.stream, c)
+	}
+	return n, err
 }
 
 func (c *capBuffer) Write(p []byte) (int, error) {

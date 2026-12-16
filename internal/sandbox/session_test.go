@@ -4,6 +4,7 @@ import (
 	"context"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -140,5 +141,40 @@ func TestSessionTimeoutKeepsSession(t *testing.T) {
 	res2 := run(t, r, "t", "echo", "alive")
 	if strings.TrimSpace(res2.Command.Stdout) != "alive" {
 		t.Fatalf("session not usable after timeout: %q", res2.Command.Stdout)
+	}
+}
+
+// A LocalRunner with OnOutput tees live output to the sink while still capturing
+// the full command result.
+func TestLocalRunnerStreaming(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not available")
+	}
+	r := &LocalRunner{AllowExec: true, DataDir: t.TempDir()}
+	var got []byte
+	var mu sync.Mutex
+	res, err := r.Run(context.Background(), Request{
+		TaskID: "t", Argv: []string{"sh", "-c", "printf 'hello '; printf 'world'"},
+		OnOutput: func(stream string, chunk []byte) {
+			mu.Lock()
+			got = append(got, chunk...)
+			mu.Unlock()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Command.ExitCode != 0 {
+		t.Fatalf("exit=%d stderr=%q", res.Command.ExitCode, res.Command.Stderr)
+	}
+	mu.Lock()
+	streamed := string(got)
+	mu.Unlock()
+	if streamed != "hello world" {
+		t.Fatalf("streamed = %q, want 'hello world'", streamed)
+	}
+	// The full output is still captured in the record.
+	if res.Command.Stdout != "hello world" {
+		t.Fatalf("recorded stdout = %q", res.Command.Stdout)
 	}
 }

@@ -31,6 +31,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/scope"
 	"github.com/fernandocadena/huitz/internal/skills"
 	"github.com/fernandocadena/huitz/internal/store"
+	"github.com/fernandocadena/huitz/internal/stream"
 )
 
 // ProviderFactory builds an LLM provider for a task's profile.
@@ -69,6 +70,10 @@ type Engine struct {
 	// Sessions, when set, manages the per-task persistent shells used by the
 	// "session" execution mode. Nil in the default one-shot mode.
 	Sessions *sandbox.SessionManager
+
+	// Stream, when set, receives live task events (command start/output/end and
+	// audit) for real-time streaming to the UI over SSE.
+	Stream *stream.Hub
 }
 
 // New builds an Engine with default wiring from config.
@@ -350,6 +355,9 @@ func (e *Engine) audit(ctx context.Context, t domain.Task, kind, msg string, fie
 	_ = e.Store.Audit(ctx, domain.AuditEvent{
 		CompanyID: t.CompanyID, TaskID: t.ID, Kind: kind, Message: msg, Fields: fields,
 	})
+	if e.Stream != nil {
+		e.Stream.Publish(t.ID, stream.Event{Type: "audit", Kind: kind, Message: msg})
+	}
 }
 
 func mustSchema(v any) json.RawMessage {

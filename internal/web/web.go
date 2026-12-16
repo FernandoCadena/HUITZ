@@ -107,6 +107,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /scope/{id}/delete", s.protected(s.postDeleteScope))
 	mux.HandleFunc("POST /tasks", s.protected(s.postTask))
 	mux.HandleFunc("GET /tasks/{id}", s.protected(s.getTask))
+	mux.HandleFunc("GET /tasks/{id}/stream", s.protected(s.getTaskStream))
 	mux.HandleFunc("POST /tasks/{id}/cancel", s.protected(s.postCancelTask))
 	mux.HandleFunc("POST /tasks/{id}/delete", s.protected(s.postDeleteTask))
 	mux.HandleFunc("GET /flows/{id}", s.protected(s.getFlow))
@@ -133,9 +134,10 @@ func (s *Server) Routes() http.Handler {
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		// No inline scripts/styles are used, so the CSP can be strict.
+		// Scripts and SSE come only from our own origin; still no inline/eval.
 		h.Set("Content-Security-Policy",
 			"default-src 'none'; img-src 'self' data:; style-src 'self'; "+
+				"script-src 'self'; connect-src 'self'; "+
 				"form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")

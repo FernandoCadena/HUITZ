@@ -233,6 +233,13 @@
     </details>
   </p>
 
+  <section class="panel" id="live-console" data-task="{{.Data.Task.ID}}" data-active="{{if .Refresh}}1{{else}}0{{end}}">
+    <h2>Live console <span id="live-status" class="badge">connecting…</span></h2>
+    <p class="hint">Real-time command output over a live stream. Without JavaScript this page auto-reloads instead.</p>
+    <div id="live-body" class="live-body"></div>
+  </section>
+  <script src="/static/stream.js" defer></script>
+
   {{with .Data.Approvals}}
   <section class="panel approvals">
     <h2>Approvals</h2>

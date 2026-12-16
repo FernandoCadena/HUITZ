@@ -245,7 +245,11 @@ Varios playbooks de ARTEX están, a su vez, adaptados de terceros (p. ej.
   e instalador systemd. Tests nuevos.
 - **Fase 3 (en curso):** interfaz web endurecida (auth bcrypt, sesiones opacas,
   CSRF, lockout, MFA TOTP opcional, cabeceras CSP/HSTS) montada junto a la API;
-  integración de los playbooks de ARTEX. Tests de auth nuevos.
+  integración de los playbooks de ARTEX. Tests de auth nuevos. La página de una
+  task transmite la salida de los comandos **en vivo por SSE** (consola en tiempo
+  real en `GET /tasks/{id}/stream`); sin JavaScript hace auto-reload como respaldo.
+  La UI también administra engagements/scope/tasks (borrar/cancelar), aprueba en
+  lote y configura el LLM.
 - **Tier 1 (hecho):** "findings con recibos". (A) Ledger de evidencia a prueba de
   manipulación — cada captura es content-addressed (sha256), encadenada por hash
   y firmada con Ed25519; `huitz evidence verify [task]` valida la cadena. (B)

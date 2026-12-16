@@ -31,6 +31,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/scope"
 	"github.com/fernandocadena/huitz/internal/skills"
 	"github.com/fernandocadena/huitz/internal/store"
+	"github.com/fernandocadena/huitz/internal/stream"
 	"github.com/fernandocadena/huitz/internal/tools"
 	"github.com/fernandocadena/huitz/internal/web"
 )
@@ -123,6 +124,7 @@ func evidenceDir(cfg config.Config) string {
 // one-shot CLI commands so they behave identically.
 func buildEngine(cfg config.Config, st *store.Store, reg *skills.Registry) (*engine.Engine, error) {
 	eng := engine.New(st, cfg, reg)
+	eng.Stream = stream.New()
 	led, err := evidence.New(st, evidenceDir(cfg))
 	if err != nil {
 		return nil, fmt.Errorf("init evidence ledger: %w", err)

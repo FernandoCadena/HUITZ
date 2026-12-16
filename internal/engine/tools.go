@@ -14,6 +14,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/guard"
 	"github.com/fernandocadena/huitz/internal/llm"
 	"github.com/fernandocadena/huitz/internal/sandbox"
+	"github.com/fernandocadena/huitz/internal/stream"
 )
 
 // agentTools declares the tools the LLM agent may call. These are HUITZ
@@ -209,11 +210,23 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 		return fmt.Sprintf("BLOCKED: operator approval required (approval %s). The task will pause; the command runs only if approved.", appr.ID), ctrlBlock
 
 	default: // Allow
-		res, err := a.runner.Run(ctx, sandbox.Request{TaskID: a.task.ID, IntentID: in.IntentID, Argv: in.Argv})
+		argvStr := strings.Join(in.Argv, " ")
+		a.publishStream(stream.Event{Type: "command_start", Argv: argvStr})
+		req := sandbox.Request{TaskID: a.task.ID, IntentID: in.IntentID, Argv: in.Argv}
+		// Only tee live output when someone is watching this task's stream.
+		if a.eng.Stream != nil && a.eng.Stream.HasSubscribers(a.task.ID) {
+			req.OnOutput = func(s string, chunk []byte) {
+				a.publishStream(stream.Event{Type: "output", Stream: s, Data: string(chunk)})
+			}
+		}
+		res, err := a.runner.Run(ctx, req)
 		if err != nil {
+			a.publishStream(stream.Event{Type: "command_end", Message: "sandbox error: " + err.Error()})
 			return "sandbox error: " + err.Error(), ctrlContinue
 		}
 		cmd, _ := a.eng.Store.RecordCommand(ctx, res.Command)
+		ec := cmd.ExitCode
+		a.publishStream(stream.Event{Type: "command_end", CmdID: cmd.ID, Argv: argvStr, ExitCode: &ec, Message: res.Refused})
 		a.task.Spent.ToolCalls++
 		a.toolSpent++
 		_ = a.eng.Store.UpdateTaskSpent(ctx, a.task.ID, a.task.Spent)
@@ -551,4 +564,11 @@ func fingerprint(companyID, title string, sev domain.Severity, assetIDs []string
 	sort.Strings(ids)
 	h := sha256.Sum256([]byte(companyID + "|" + strings.ToLower(title) + "|" + string(sev) + "|" + strings.Join(ids, ",")))
 	return hex.EncodeToString(h[:16])
+}
+
+// publishStream emits a live event for this agent's task (no-op without a hub).
+func (a *agent) publishStream(e stream.Event) {
+	if a.eng.Stream != nil {
+		a.eng.Stream.Publish(a.task.ID, e)
+	}
 }

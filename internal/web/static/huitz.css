@@ -139,3 +139,14 @@ form.inline{margin:0}
 .dot.ok{background:var(--jade)}
 .dot.bad{background:var(--danger)}
 details.cmd summary{cursor:pointer}
+
+/* live SSE console */
+.live-body{background:#0a0d10; border:1px solid var(--line); border-radius:8px; padding:10px 12px;
+  max-height:420px; overflow:auto; font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace; font-size:12px; line-height:1.5}
+.live-body:empty::after{content:"waiting for activity…"; color:var(--smoke)}
+.live-cmd{color:var(--jade); font-weight:600; margin-top:6px}
+.live-out{margin:2px 0 4px; white-space:pre-wrap; word-break:break-word; color:#b9c6d2}
+.live-out.has-err{color:#e6b9b9}
+.live-ok{color:var(--jade)}
+.live-bad{color:var(--danger)}
+.live-audit{color:var(--gold)}
