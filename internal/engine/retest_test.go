@@ -474,3 +474,28 @@ func TestLLMToolCallingProbe(t *testing.T) {
 		t.Fatalf("note should explain the missing tool_call: %q", res2.Note)
 	}
 }
+
+// Every tool schema must serialize "required" as a JSON array, never null:
+// strict OpenAI-schema validators (LM Studio) reject a null required.
+func TestToolSchemasRequiredIsArray(t *testing.T) {
+	var specs []llm.ToolSpec
+	specs = append(specs, agentTools()...)
+	specs = append(specs, buildPlannerToolSpecs()...)
+	for _, s := range specs {
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(s.Schema, &m); err != nil {
+			t.Fatalf("tool %s: bad schema json: %v", s.Name, err)
+		}
+		req, ok := m["required"]
+		if !ok {
+			t.Fatalf("tool %s: schema has no 'required' key", s.Name)
+		}
+		if string(req) == "null" {
+			t.Fatalf("tool %s: 'required' is null (must be [])", s.Name)
+		}
+		var arr []string
+		if err := json.Unmarshal(req, &arr); err != nil {
+			t.Fatalf("tool %s: 'required' is not an array: %s", s.Name, string(req))
+		}
+	}
+}

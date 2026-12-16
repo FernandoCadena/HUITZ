@@ -25,6 +25,12 @@ var toolSpecs = buildToolSpecs()
 
 func buildToolSpecs() []llm.ToolSpec {
 	obj := func(props map[string]any, required ...string) json.RawMessage {
+		// Always emit "required" as an array, never null: strict OpenAI-schema
+		// validators (e.g. LM Studio) reject a null here for tools with no
+		// required fields.
+		if required == nil {
+			required = []string{}
+		}
 		return mustSchema(map[string]any{
 			"type":       "object",
 			"properties": props,

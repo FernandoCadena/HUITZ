@@ -16,6 +16,9 @@ var plannerToolSpecs = buildPlannerToolSpecs()
 
 func buildPlannerToolSpecs() []llm.ToolSpec {
 	obj := func(props map[string]any, required ...string) json.RawMessage {
+		if required == nil {
+			required = []string{}
+		}
 		return mustSchema(map[string]any{"type": "object", "properties": props, "required": required})
 	}
 	str := map[string]any{"type": "string"}
