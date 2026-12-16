@@ -133,3 +133,9 @@ details.confirm[open] summary{margin-bottom:6px}
 details.confirm form{display:inline-flex; gap:8px; align-items:center; flex-wrap:wrap}
 .inline{display:inline-block}
 form.inline{margin:0}
+
+/* command status dot (live command panel) */
+.dot{display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:middle}
+.dot.ok{background:var(--jade)}
+.dot.bad{background:var(--danger)}
+details.cmd summary{cursor:pointer}

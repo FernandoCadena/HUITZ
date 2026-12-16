@@ -370,14 +370,22 @@
   </section>
 
   <section class="panel">
-    <h2>Commands <span class="muted">({{len .Data.Commands}})</span></h2>
-    {{range .Data.Commands}}
-    <details class="cmd">
-      <summary><code>{{join .Argv " "}}</code> <span class="muted">exit {{.ExitCode}}</span></summary>
+    <h2>Commands <span class="muted">({{len .Data.Commands}})</span>
+      {{if .Refresh}}<span class="badge running">live · auto-refresh {{.Refresh}}s</span>{{end}}
+    </h2>
+    {{if .Refresh}}<p class="hint">This task is active — the page reloads itself so you can watch output and errors as commands finish. Newest first.</p>{{end}}
+    {{range $i, $c := .Data.Commands}}
+    <details class="cmd" {{if eq $i 0}}open{{end}}>
+      <summary>
+        <span class="dot {{if eq .ExitCode 0}}ok{{else}}bad{{end}}"></span>
+        <code>{{join .Argv " "}}</code>
+        <span class="muted">exit {{.ExitCode}} · {{.Duration}}{{if not .StartedAt.IsZero}} · {{fmtTime .StartedAt}}{{end}}{{if .Truncated}} · truncated{{end}}</span>
+      </summary>
       {{if .Stdout}}<pre>{{.Stdout}}</pre>{{end}}
       {{if .Stderr}}<pre class="stderr">{{.Stderr}}</pre>{{end}}
+      {{if and (not .Stdout) (not .Stderr)}}<p class="muted">(no output)</p>{{end}}
     </details>
-    {{else}}<p class="muted">No commands executed.</p>{{end}}
+    {{else}}<p class="muted">No commands executed yet.{{if .Refresh}} Waiting for the agent…{{end}}</p>{{end}}
   </section>
 
   <section class="panel">

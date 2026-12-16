@@ -25,7 +25,10 @@ type view struct {
 	OK        string
 	BrandName string
 	Tagline   string
-	Data      any
+	// Refresh, when > 0, emits a meta-refresh so the page auto-reloads every N
+	// seconds (used to follow a running task's command output without JS).
+	Refresh int
+	Data    any
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, v view) {
@@ -475,7 +478,20 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	coverage, _ := s.Store.ListCoverage(ctx, id)
 	questions, _ := s.Store.ListQuestions(ctx, id, false)
 	oobs, _ := s.Store.ListOOBInteractions(ctx, id)
-	s.render(w, r, "task", view{Title: "Task", Data: taskData{
+	// Show newest commands first so the latest activity is on top while running.
+	for i, j := 0, len(commands)-1; i < j; i, j = i+1, j-1 {
+		commands[i], commands[j] = commands[j], commands[i]
+	}
+	// Auto-refresh while the task is active so the operator follows command
+	// output live (no JS; a meta-refresh under the strict CSP).
+	refresh := 0
+	switch t.State {
+	case domain.TaskRunning, domain.TaskPending:
+		refresh = 4
+	case domain.TaskBlocked:
+		refresh = 8
+	}
+	s.render(w, r, "task", view{Title: "Task", Refresh: refresh, Data: taskData{
 		Task: t, Company: company, Intents: intents, Commands: commands,
 		Findings: tf, Approvals: approvals, Audit: audit,
 		Evidence: ev, EvOK: evOK, EvProblem: evProblem, Retests: retests,
