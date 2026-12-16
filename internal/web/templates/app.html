@@ -4,6 +4,18 @@
   {{template "flash" .}}
   <h1>Dashboard</h1>
 
+  {{if .Data.PendingApprovals}}
+  <section class="panel approvals">
+    <p class="row">
+      <strong>{{.Data.PendingApprovals}}</strong> <span class="muted">intrusive action(s) waiting for approval across all tasks.</span>
+      <form method="post" action="/approvals/approve-all" class="inline">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button type="submit" class="primary">Approve all pending</button>
+      </form>
+    </p>
+  </section>
+  {{end}}
+
   <section class="grid">
     <div class="tile"><span class="num">{{len .Data.Companies}}</span><span class="lbl">Engagements</span></div>
     <div class="tile"><span class="num">{{len .Data.Tasks}}</span><span class="lbl">Recent tasks</span></div>
@@ -224,6 +236,12 @@
   {{with .Data.Approvals}}
   <section class="panel approvals">
     <h2>Approvals</h2>
+    {{if $.Data.HasPendingApprovals}}
+    <form method="post" action="/tasks/{{$.Data.Task.ID}}/approve-all" class="inline">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <button type="submit" class="primary">Approve all pending for this task</button>
+    </form>
+    {{end}}
     {{range .}}
     <div class="approval {{if eq (printf "%s" .State) "pending"}}pending{{end}}">
       <div><strong>{{.State}}</strong> — {{.Reason}}</div>

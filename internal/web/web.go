@@ -111,6 +111,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /tasks/{id}/delete", s.protected(s.postDeleteTask))
 	mux.HandleFunc("GET /flows/{id}", s.protected(s.getFlow))
 	mux.HandleFunc("POST /approvals/{id}/decide", s.protected(s.postDecide))
+	mux.HandleFunc("POST /approvals/approve-all", s.protected(s.postApproveAllPending))
+	mux.HandleFunc("POST /tasks/{id}/approve-all", s.protected(s.postApproveAllTask))
 	mux.HandleFunc("POST /findings/{id}/retest", s.protected(s.postRetest))
 	mux.HandleFunc("POST /questions/{id}/answer", s.protected(s.postAnswer))
 	mux.HandleFunc("GET /settings", s.protected(s.getSettings))

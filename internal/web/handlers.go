@@ -223,13 +223,14 @@ func (s *Server) postChangePassword(w http.ResponseWriter, r *http.Request) {
 // ---- app handlers ----
 
 type dashboardData struct {
-	Companies []domain.Company
-	Tasks     []domain.Task
-	Findings  []domain.Finding
-	SevCount  map[string]int
-	Skills    []skills.Skill
-	Agents    []domain.AgentProfile
-	Lessons   []domain.Lesson
+	Companies        []domain.Company
+	Tasks            []domain.Task
+	Findings         []domain.Finding
+	SevCount         map[string]int
+	Skills           []skills.Skill
+	Agents           []domain.AgentProfile
+	Lessons          []domain.Lesson
+	PendingApprovals int
 }
 
 func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
@@ -246,9 +247,11 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	agents, _ := s.Store.ListAgents(ctx)
 	lessons, _ := s.Store.ListLessons(ctx, false)
+	pending, _ := s.Store.ListApprovals(ctx, "", true)
 	s.render(w, r, "dashboard", view{Title: "Dashboard", Data: dashboardData{
 		Companies: companies, Tasks: tasks, Findings: findings, SevCount: sev,
 		Skills: s.Skills.List(), Agents: agents, Lessons: lessons,
+		PendingApprovals: len(pending),
 	}})
 }
 
@@ -407,20 +410,21 @@ func (s *Server) startTask(taskID string, enabledSkills []string) {
 }
 
 type taskData struct {
-	Task      domain.Task
-	Company   domain.Company
-	Intents   []domain.Intent
-	Commands  []domain.Command
-	Findings  []domain.Finding
-	Approvals []domain.Approval
-	Audit     []domain.AuditEvent
-	Evidence  []domain.Evidence
-	EvOK      bool
-	EvProblem string
-	Retests   map[string][]domain.Retest
-	Coverage  []domain.CoverageItem
-	Questions []domain.Question
-	OOB       []domain.OOBInteraction
+	Task                domain.Task
+	Company             domain.Company
+	Intents             []domain.Intent
+	Commands            []domain.Command
+	Findings            []domain.Finding
+	Approvals           []domain.Approval
+	Audit               []domain.AuditEvent
+	Evidence            []domain.Evidence
+	EvOK                bool
+	EvProblem           string
+	Retests             map[string][]domain.Retest
+	Coverage            []domain.CoverageItem
+	Questions           []domain.Question
+	OOB                 []domain.OOBInteraction
+	HasPendingApprovals bool
 }
 
 func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
@@ -436,6 +440,13 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	commands, _ := s.Store.ListCommands(ctx, id)
 	findings, _ := s.Store.ListFindings(ctx, t.CompanyID)
 	approvals, _ := s.Store.ListApprovals(ctx, id, false)
+	hasPending := false
+	for _, a := range approvals {
+		if a.State == domain.ApprovalPending {
+			hasPending = true
+			break
+		}
+	}
 	audit, _ := s.Store.ListAudit(ctx, id, 200)
 	// findings for this task only
 	var tf []domain.Finding
@@ -468,7 +479,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		Task: t, Company: company, Intents: intents, Commands: commands,
 		Findings: tf, Approvals: approvals, Audit: audit,
 		Evidence: ev, EvOK: evOK, EvProblem: evProblem, Retests: retests,
-		Coverage: coverage, Questions: questions, OOB: oobs,
+		Coverage: coverage, Questions: questions, OOB: oobs, HasPendingApprovals: hasPending,
 	}})
 }
 
@@ -569,6 +580,42 @@ func (s *Server) postDecide(w http.ResponseWriter, r *http.Request) {
 		}
 	}(task.Skills)
 	redirect(w, r, "/tasks/"+ap.TaskID)
+}
+
+// postApproveAllTask approves every pending approval of one task at once.
+func (s *Server) postApproveAllTask(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	by := approverName(r)
+	task, _ := s.Store.GetTask(r.Context(), id)
+	go func(skills []string) {
+		rctx, cancel := context.WithTimeout(context.Background(), 4*time.Hour)
+		defer cancel()
+		if n, err := s.Engine.ApproveAllForTask(rctx, id, by, skills); err != nil {
+			slog.Warn("web: approve-all (task) ended with error", "task", id, "approved", n, "err", err.Error())
+		}
+	}(task.Skills)
+	redirect(w, r, "/tasks/"+id)
+}
+
+// postApproveAllPending approves every pending approval across all tasks.
+func (s *Server) postApproveAllPending(w http.ResponseWriter, r *http.Request) {
+	by := approverName(r)
+	go func() {
+		rctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
+		defer cancel()
+		if n, err := s.Engine.ApproveAllPending(rctx, by); err != nil {
+			slog.Warn("web: approve-all (global) ended with error", "approved", n, "err", err.Error())
+		}
+	}()
+	redirect(w, r, "/")
+}
+
+// approverName is the username recorded as the approver.
+func approverName(r *http.Request) string {
+	if u := userFrom(r); u != nil {
+		return u.Username
+	}
+	return "web"
 }
 
 // ---- settings & MFA ----

@@ -104,3 +104,52 @@ func (e *Engine) AnswerQuestion(ctx context.Context, questionID, answer, by stri
 	}
 	return e.Run(ctx, task.ID, enabledSkills)
 }
+
+// ApproveAllForTask approves every pending approval of a task, in order. Decide
+// executes each blessed command; the final one (once nothing is pending) resumes
+// the run. Returns the number approved.
+func (e *Engine) ApproveAllForTask(ctx context.Context, taskID, by string, enabledSkills []string) (int, error) {
+	pending, err := e.Store.ListApprovals(ctx, taskID, true)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, ap := range pending {
+		if derr := e.Decide(ctx, ap.ID, true, by, enabledSkills); derr != nil {
+			return n, derr
+		}
+		n++
+	}
+	return n, nil
+}
+
+// ApproveAllPending approves every pending approval across all tasks, grouped by
+// task so each run resumes once its queue is cleared. Returns the number approved.
+func (e *Engine) ApproveAllPending(ctx context.Context, by string) (int, error) {
+	pending, err := e.Store.ListApprovals(ctx, "", true)
+	if err != nil {
+		return 0, err
+	}
+	// Collect distinct task IDs (preserve first-seen order).
+	seen := map[string]bool{}
+	var taskIDs []string
+	for _, ap := range pending {
+		if !seen[ap.TaskID] {
+			seen[ap.TaskID] = true
+			taskIDs = append(taskIDs, ap.TaskID)
+		}
+	}
+	total := 0
+	for _, tid := range taskIDs {
+		t, terr := e.Store.GetTask(ctx, tid)
+		if terr != nil {
+			continue
+		}
+		n, aerr := e.ApproveAllForTask(ctx, tid, by, t.Skills)
+		total += n
+		if aerr != nil {
+			return total, aerr
+		}
+	}
+	return total, nil
+}

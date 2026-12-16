@@ -499,3 +499,66 @@ func TestToolSchemasRequiredIsArray(t *testing.T) {
 		}
 	}
 }
+
+// ApproveAllForTask clears a task's whole approval queue in one call: every
+// pending approval is executed and the run resumes once the queue is empty.
+func TestApproveAllForTask(t *testing.T) {
+	ctx := context.Background()
+	// On resume the agent simply completes.
+	eng, st, co, task := retestEngine(t, &fakeProvider{responses: []llm.Response{
+		{ToolCalls: []llm.ToolCall{call("complete", map[string]string{"summary": "done"})}},
+	}})
+	_ = co
+	// Seed two pending approvals and block the task (as the agent would).
+	a1, _ := st.CreateApproval(ctx, domain.Approval{TaskID: task.ID, Reason: "needs ok", Argv: []string{"nmap", "-sS", "example.com"}})
+	a2, _ := st.CreateApproval(ctx, domain.Approval{TaskID: task.ID, Reason: "needs ok", Argv: []string{"nikto", "-h", "example.com"}})
+	_ = st.UpdateTaskState(ctx, task.ID, domain.TaskBlocked, "")
+
+	n, err := eng.ApproveAllForTask(ctx, task.ID, "op", task.Skills)
+	if err != nil {
+		t.Fatalf("ApproveAllForTask: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("approved %d, want 2", n)
+	}
+	// Both approvals are now approved, none pending.
+	if p, _ := st.ListApprovals(ctx, task.ID, true); len(p) != 0 {
+		t.Fatalf("still %d pending after approve-all", len(p))
+	}
+	g1, _ := st.GetApproval(ctx, a1.ID)
+	g2, _ := st.GetApproval(ctx, a2.ID)
+	if g1.State != domain.ApprovalApproved || g2.State != domain.ApprovalApproved {
+		t.Fatalf("approvals not approved: %s %s", g1.State, g2.State)
+	}
+	// The run resumed and completed.
+	got, _ := st.GetTask(ctx, task.ID)
+	if got.State != domain.TaskDone {
+		t.Fatalf("task state = %s, want done", got.State)
+	}
+}
+
+// ApproveAllPending spans tasks: a pending approval in each of two tasks is
+// cleared by one call.
+func TestApproveAllPendingAcrossTasks(t *testing.T) {
+	ctx := context.Background()
+	eng, st, co, taskA := retestEngine(t, &fakeProvider{responses: []llm.Response{
+		{ToolCalls: []llm.ToolCall{call("complete", map[string]string{"summary": "a"})}},
+		{ToolCalls: []llm.ToolCall{call("complete", map[string]string{"summary": "b"})}},
+	}})
+	taskB, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "second", State: domain.TaskBlocked,
+		Budget: domain.Budget{Turns: 5, ToolCalls: 5, WallClock: time.Minute}})
+	st.CreateApproval(ctx, domain.Approval{TaskID: taskA.ID, Reason: "x", Argv: []string{"id"}})
+	st.CreateApproval(ctx, domain.Approval{TaskID: taskB.ID, Reason: "x", Argv: []string{"id"}})
+	_ = st.UpdateTaskState(ctx, taskA.ID, domain.TaskBlocked, "")
+
+	n, err := eng.ApproveAllPending(ctx, "op")
+	if err != nil {
+		t.Fatalf("ApproveAllPending: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("approved %d across tasks, want 2", n)
+	}
+	if p, _ := st.ListApprovals(ctx, "", true); len(p) != 0 {
+		t.Fatalf("still %d pending globally", len(p))
+	}
+}
