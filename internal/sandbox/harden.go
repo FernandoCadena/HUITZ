@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 // Resource-limit defaults applied via prlimit when available. These bound a
@@ -43,13 +44,41 @@ func (r *LocalRunner) workdir(taskID string) string {
 // secrets. HOME/TMPDIR point at the task working directory.
 func scrubbedEnv(workdir string) []string {
 	return []string{
-		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"PATH=" + toolPATH(),
 		"HOME=" + workdir,
 		"TMPDIR=" + workdir,
 		"LANG=C.UTF-8",
 		"LC_ALL=C.UTF-8",
 		"HUITZ_SANDBOX=1",
 	}
+}
+
+// toolPATH is the PATH the sandbox runs tools with. It inherits the process PATH
+// (so tools install wherever the operator put them, and `huitz doctor` — which
+// looks up the process PATH — agrees with what actually runs) and adds the
+// common Kali/Go/pipx locations where offensive tools land. Only existing
+// directories are kept, deduplicated, process PATH first.
+func toolPATH() string {
+	base := os.Getenv("PATH")
+	if base == "" {
+		base = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	}
+	extra := []string{"/root/go/bin", "/usr/local/go/bin", "/snap/bin", "/opt/metasploit-framework/bin"}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		extra = append(extra, home+"/go/bin", home+"/.local/bin")
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, d := range append(strings.Split(base, ":"), extra...) {
+		if d == "" || seen[d] {
+			continue
+		}
+		seen[d] = true
+		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+			out = append(out, d)
+		}
+	}
+	return strings.Join(out, ":")
 }
 
 // wrapArgv prepends resource-limit and optional isolation wrappers in front of

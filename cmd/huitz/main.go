@@ -39,6 +39,13 @@ import (
 var version = "0.1.0"
 
 func main() {
+	// Extra tool directories (HUITZ_TOOL_PATH) are prepended to PATH up front so
+	// every command — doctor's lookup and the sandbox's execution alike — finds
+	// tools installed outside the standard dirs (e.g. ~/go/bin, pipx).
+	if extra := strings.TrimSpace(os.Getenv("HUITZ_TOOL_PATH")); extra != "" {
+		_ = os.Setenv("PATH", extra+":"+os.Getenv("PATH"))
+	}
+
 	cmd := "serve"
 	if len(os.Args) > 1 {
 		cmd = os.Args[1]

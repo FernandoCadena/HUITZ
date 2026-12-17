@@ -168,6 +168,7 @@ huitz report "$CO" --format html --out informe.html   # o desde la CLI
 | `HUITZ_OOB_PUBLIC_URL` | — | URL base que el agente incrusta en payloads ciegos, ej. `http://scanner.example:8800` o un túnel |
 | `HUITZ_SANDBOX_WRAP` | `none` | Wrapper de aislamiento: `none`·`firejail`·`bwrap`·`auto` |
 | `HUITZ_RUN_USER` | — | Usuario al que se baja cada tool (si HUITZ corre como root) |
+| `HUITZ_TOOL_PATH` | — | Directorios extra (separados por `:`) donde buscar herramientas, antepuestos al PATH. El sandbox hereda el PATH del proceso + ubicaciones comunes de Kali (`/root/go/bin`, `~/.local/bin`, `/snap/bin`…); usa esto si instalaste tools en otra ruta |
 | `HUITZ_SKILLS_DIR` | `skills` | Directorio de skills a cargar |
 | `HUITZ_BUDGET_*` | varios | `TURNS`, `TOKENS`, `TOOL_CALLS`, `WALL_MINUTES` |
 | `HUITZ_WEB_ENABLED` | `true` | Sirve la interfaz web en `/` |
