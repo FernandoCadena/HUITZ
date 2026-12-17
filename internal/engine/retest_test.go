@@ -562,3 +562,41 @@ func TestApproveAllPendingAcrossTasks(t *testing.T) {
 		t.Fatalf("still %d pending globally", len(p))
 	}
 }
+
+// With AutoApprove on, a guard "needs approval" action runs immediately instead
+// of blocking the task.
+func TestAutoApproveRunsWithoutBlocking(t *testing.T) {
+	ctx := context.Background()
+	fr := &fakeRunner{}
+	// nikto is neither allow-prefixed nor denied -> NeedApproval.
+	eng, st, co, task := retestEngine(t, &fakeProvider{responses: []llm.Response{
+		{ToolCalls: []llm.ToolCall{call("run_tool", map[string]any{"argv": []string{"nikto", "-h", "example.com"}, "rationale": "scan"})}},
+		{ToolCalls: []llm.ToolCall{call("complete", map[string]string{"summary": "done"})}},
+	}})
+	eng.Runner = func(*scope.Policy, []string) sandbox.Runner { return fr }
+	// Turn on auto-approve and reload the task so the agent sees the flag.
+	if err := st.SetTaskAutoApprove(ctx, task.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	task, _ = st.GetTask(ctx, task.ID)
+	if !task.AutoApprove {
+		t.Fatal("auto-approve not persisted")
+	}
+
+	if err := eng.Run(ctx, task.ID, nil); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	got, _ := st.GetTask(ctx, task.ID)
+	if got.State != domain.TaskDone {
+		t.Fatalf("state = %s, want done (should not block)", got.State)
+	}
+	// No approval row should have been created.
+	if ap, _ := st.ListApprovals(ctx, task.ID, false); len(ap) != 0 {
+		t.Fatalf("auto-approve created %d approval rows, want 0", len(ap))
+	}
+	// The command actually ran.
+	if cmds, _ := st.ListCommands(ctx, task.ID); len(cmds) != 1 {
+		t.Fatalf("commands = %d, want 1", len(cmds))
+	}
+	_ = co
+}

@@ -615,6 +615,30 @@ func (s *Server) postApproveAllTask(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/tasks/"+id)
 }
 
+// postAutoApprove toggles a task's auto-approve mode. Turning it ON also clears
+// any currently-pending approvals (so one click approves the queue AND
+// pre-authorizes the rest of the run); turning it OFF just stops auto-approving.
+func (s *Server) postAutoApprove(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	on := r.PostFormValue("on") == "1"
+	if err := s.Store.SetTaskAutoApprove(r.Context(), id, on); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not change auto-approve: "+err.Error())
+		return
+	}
+	if on {
+		by := approverName(r)
+		task, _ := s.Store.GetTask(r.Context(), id)
+		go func(skills []string) {
+			rctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
+			defer cancel()
+			if n, err := s.Engine.ApproveAllForTask(rctx, id, by, skills); err != nil {
+				slog.Warn("web: auto-approve clear-queue ended with error", "task", id, "approved", n, "err", err.Error())
+			}
+		}(task.Skills)
+	}
+	redirect(w, r, "/tasks/"+id)
+}
+
 // postApproveAllPending approves every pending approval across all tasks.
 func (s *Server) postApproveAllPending(w http.ResponseWriter, r *http.Request) {
 	by := approverName(r)

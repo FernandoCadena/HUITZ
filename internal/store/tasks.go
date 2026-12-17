@@ -22,28 +22,38 @@ func (s *Store) CreateTask(ctx context.Context, t domain.Task) (domain.Task, err
 	}
 	t.CreatedAt, t.UpdatedAt = now, now
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO tasks(id,company_id,goal,state,llm_profile,skills,budget,spent,error,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		INSERT INTO tasks(id,company_id,goal,state,llm_profile,skills,budget,spent,auto_approve,error,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
 		t.ID, t.CompanyID, t.Goal, t.State, t.LLMProfile, mustJSON(t.Skills),
-		mustJSON(t.Budget), mustJSON(t.Spent), t.Error, t.CreatedAt, t.UpdatedAt)
+		mustJSON(t.Budget), mustJSON(t.Spent), boolToInt(t.AutoApprove), t.Error, t.CreatedAt, t.UpdatedAt)
 	return t, err
 }
 
 func scanTask(sc interface{ Scan(...any) error }) (domain.Task, error) {
 	var t domain.Task
 	var skills, budget, spent string
+	var autoApprove int
 	err := sc.Scan(&t.ID, &t.CompanyID, &t.Goal, &t.State, &t.LLMProfile, &skills,
-		&budget, &spent, &t.Error, &t.CreatedAt, &t.UpdatedAt)
+		&budget, &spent, &autoApprove, &t.Error, &t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
 		return t, err
 	}
 	fromJSON(skills, &t.Skills)
 	fromJSON(budget, &t.Budget)
 	fromJSON(spent, &t.Spent)
+	t.AutoApprove = autoApprove != 0
 	return t, nil
 }
 
-const taskCols = `id,company_id,goal,state,llm_profile,skills,budget,spent,error,created_at,updated_at`
+const taskCols = `id,company_id,goal,state,llm_profile,skills,budget,spent,auto_approve,error,created_at,updated_at`
+
+// SetTaskAutoApprove toggles a task's auto-approve flag.
+func (s *Store) SetTaskAutoApprove(ctx context.Context, id string, on bool) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE tasks SET auto_approve=?, updated_at=? WHERE id=?`,
+		boolToInt(on), time.Now().UTC(), id)
+	return err
+}
 
 func (s *Store) GetTask(ctx context.Context, id string) (domain.Task, error) {
 	return scanTask(s.db.QueryRowContext(ctx,

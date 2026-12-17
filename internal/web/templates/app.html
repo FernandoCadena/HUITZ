@@ -218,6 +218,18 @@
   {{if .Data.Task.Error}}<div class="flash err">{{.Data.Task.Error}}</div>{{end}}
   <p class="muted">Budget: {{.Data.Task.Spent.Turns}}/{{.Data.Task.Budget.Turns}} turns · {{.Data.Task.Spent.ToolCalls}}/{{.Data.Task.Budget.ToolCalls}} tool calls · skills: {{if .Data.Task.Skills}}{{join .Data.Task.Skills ", "}}{{else}}none{{end}}</p>
   <p class="row">
+    {{if .Data.Task.AutoApprove}}
+    <span class="badge sev-high">auto-approve ON</span>
+    <form method="post" action="/tasks/{{.Data.Task.ID}}/auto-approve" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="0">
+      <button type="submit">Turn auto-approve off</button>
+    </form>
+    {{else}}
+    <form method="post" action="/tasks/{{.Data.Task.ID}}/auto-approve" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="1">
+      <button type="submit">Auto-approve all actions</button>
+    </form>
+    {{end}}
     {{if or (eq (printf "%s" .Data.Task.State) "running") (eq (printf "%s" .Data.Task.State) "blocked") (eq (printf "%s" .Data.Task.State) "pending")}}
     <form method="post" action="/tasks/{{.Data.Task.ID}}/cancel" class="inline">
       <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Cancel task</button>
@@ -244,10 +256,18 @@
   <section class="panel approvals">
     <h2>Approvals</h2>
     {{if $.Data.HasPendingApprovals}}
-    <form method="post" action="/tasks/{{$.Data.Task.ID}}/approve-all" class="inline">
-      <input type="hidden" name="csrf" value="{{$.CSRF}}">
-      <button type="submit" class="primary">Approve all pending for this task</button>
-    </form>
+    <p class="row">
+      <form method="post" action="/tasks/{{$.Data.Task.ID}}/approve-all" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button type="submit" class="primary">Approve all pending</button>
+      </form>
+      {{if not $.Data.Task.AutoApprove}}
+      <form method="post" action="/tasks/{{$.Data.Task.ID}}/auto-approve" class="inline">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="on" value="1">
+        <button type="submit" class="primary">Approve all &amp; auto-approve the rest</button>
+      </form>
+      {{end}}
+    </p>
     {{end}}
     {{range .}}
     <div class="approval {{if eq (printf "%s" .State) "pending"}}pending{{end}}">

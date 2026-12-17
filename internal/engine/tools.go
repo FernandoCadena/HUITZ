@@ -165,12 +165,14 @@ func (a *agent) dispatch(ctx context.Context, tc llm.ToolCall) (string, control)
 	}
 }
 
+type runToolInput struct {
+	Argv      []string `json:"argv"`
+	Rationale string   `json:"rationale"`
+	IntentID  string   `json:"intent_id"`
+}
+
 func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, control) {
-	var in struct {
-		Argv      []string `json:"argv"`
-		Rationale string   `json:"rationale"`
-		IntentID  string   `json:"intent_id"`
-	}
+	var in runToolInput
 	if err := json.Unmarshal(input, &in); err != nil {
 		return "invalid input: " + err.Error(), ctrlContinue
 	}
@@ -195,6 +197,13 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 		return "DENIED by guard: " + dec.Reason + ". Do not retry; choose another approach.", ctrlContinue
 
 	case guard.NeedApproval:
+		// Auto-approve mode: the operator has pre-authorized this task's intrusive
+		// actions, so run it now instead of pausing. Hard denies and scope were
+		// already enforced above / in the sandbox.
+		if a.task.AutoApprove {
+			a.eng.audit(ctx, a.task, "approval.auto", dec.Reason, map[string]string{"argv": strings.Join(in.Argv, " ")})
+			return a.runAllowed(ctx, in, fields)
+		}
 		appr, _ := a.eng.Store.CreateApproval(ctx, domain.Approval{
 			TaskID:   a.task.ID,
 			IntentID: in.IntentID,
@@ -210,37 +219,44 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 		return fmt.Sprintf("BLOCKED: operator approval required (approval %s). The task will pause; the command runs only if approved.", appr.ID), ctrlBlock
 
 	default: // Allow
-		argvStr := strings.Join(in.Argv, " ")
-		a.publishStream(stream.Event{Type: "command_start", Argv: argvStr})
-		req := sandbox.Request{TaskID: a.task.ID, IntentID: in.IntentID, Argv: in.Argv}
-		// Only tee live output when someone is watching this task's stream.
-		if a.eng.Stream != nil && a.eng.Stream.HasSubscribers(a.task.ID) {
-			req.OnOutput = func(s string, chunk []byte) {
-				a.publishStream(stream.Event{Type: "output", Stream: s, Data: string(chunk)})
-			}
-		}
-		res, err := a.runner.Run(ctx, req)
-		if err != nil {
-			a.publishStream(stream.Event{Type: "command_end", Message: "sandbox error: " + err.Error()})
-			return "sandbox error: " + err.Error(), ctrlContinue
-		}
-		cmd, _ := a.eng.Store.RecordCommand(ctx, res.Command)
-		ec := cmd.ExitCode
-		a.publishStream(stream.Event{Type: "command_end", CmdID: cmd.ID, Argv: argvStr, ExitCode: &ec, Message: res.Refused})
-		a.task.Spent.ToolCalls++
-		a.toolSpent++
-		_ = a.eng.Store.UpdateTaskSpent(ctx, a.task.ID, a.task.Spent)
-		if res.Refused != "" {
-			a.eng.audit(ctx, a.task, "tool.refused", res.Refused, fields)
-			return "sandbox refused: " + res.Refused, ctrlContinue
-		}
-		a.eng.audit(ctx, a.task, "tool.run", strings.Join(in.Argv, " "), map[string]string{"command_id": cmd.ID, "exit": fmt.Sprint(cmd.ExitCode)})
-		out := formatCommandResult(cmd)
-		if summary := a.ingestOutput(ctx, baseExe(in.Argv[0]), cmd); summary != "" {
-			out += summary
-		}
-		return out, ctrlContinue
+		return a.runAllowed(ctx, in, fields)
 	}
+}
+
+// runAllowed executes a vetted argv in the sandbox, records it, streams its
+// output and ingests results. Used for both guard-allowed and auto-approved (or
+// operator-approved) commands.
+func (a *agent) runAllowed(ctx context.Context, in runToolInput, fields map[string]string) (string, control) {
+	argvStr := strings.Join(in.Argv, " ")
+	a.publishStream(stream.Event{Type: "command_start", Argv: argvStr})
+	req := sandbox.Request{TaskID: a.task.ID, IntentID: in.IntentID, Argv: in.Argv}
+	// Only tee live output when someone is watching this task's stream.
+	if a.eng.Stream != nil && a.eng.Stream.HasSubscribers(a.task.ID) {
+		req.OnOutput = func(s string, chunk []byte) {
+			a.publishStream(stream.Event{Type: "output", Stream: s, Data: string(chunk)})
+		}
+	}
+	res, err := a.runner.Run(ctx, req)
+	if err != nil {
+		a.publishStream(stream.Event{Type: "command_end", Message: "sandbox error: " + err.Error()})
+		return "sandbox error: " + err.Error(), ctrlContinue
+	}
+	cmd, _ := a.eng.Store.RecordCommand(ctx, res.Command)
+	ec := cmd.ExitCode
+	a.publishStream(stream.Event{Type: "command_end", CmdID: cmd.ID, Argv: argvStr, ExitCode: &ec, Message: res.Refused})
+	a.task.Spent.ToolCalls++
+	a.toolSpent++
+	_ = a.eng.Store.UpdateTaskSpent(ctx, a.task.ID, a.task.Spent)
+	if res.Refused != "" {
+		a.eng.audit(ctx, a.task, "tool.refused", res.Refused, fields)
+		return "sandbox refused: " + res.Refused, ctrlContinue
+	}
+	a.eng.audit(ctx, a.task, "tool.run", argvStr, map[string]string{"command_id": cmd.ID, "exit": fmt.Sprint(cmd.ExitCode)})
+	out := formatCommandResult(cmd)
+	if summary := a.ingestOutput(ctx, baseExe(in.Argv[0]), cmd); summary != "" {
+		out += summary
+	}
+	return out, ctrlContinue
 }
 
 // baseExe returns the program's base name (so "/usr/bin/nmap" ingests as nmap).

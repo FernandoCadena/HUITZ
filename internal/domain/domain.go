@@ -103,10 +103,14 @@ type Task struct {
 	// Budget caps autonomous spend so a run cannot loop forever.
 	Budget Budget `json:"budget"`
 	// Spent tracks consumption against Budget.
-	Spent     Budget    `json:"spent"`
-	Error     string    `json:"error,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Spent Budget `json:"spent"`
+	// AutoApprove, when true, approves future guard "needs approval" actions for
+	// this task automatically instead of pausing for the operator. Hard denies
+	// (destruction/DoS/mass-targeting) and scope are still enforced.
+	AutoApprove bool      `json:"auto_approve"`
+	Error       string    `json:"error,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // Budget bounds a task's autonomous activity.
