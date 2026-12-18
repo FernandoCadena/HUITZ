@@ -17,6 +17,14 @@ ETC=/etc/huitz
 USER_NAME=huitz
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# bbot (external OSINT orchestrator) is installed by default; --no-bbot skips it.
+INSTALL_BBOT=1
+for arg in "$@"; do
+  case "$arg" in
+    --no-bbot) INSTALL_BBOT=0 ;;
+  esac
+done
+
 if [[ $EUID -ne 0 ]]; then
   echo "error: run as root (sudo $0)" >&2
   exit 1
@@ -60,6 +68,31 @@ echo "==> Installing systemd unit"
 install -m 0644 "${REPO_ROOT}/deploy/huitz.service" /etc/systemd/system/huitz.service
 systemctl daemon-reload
 systemctl enable huitz.service >/dev/null 2>&1 || true
+
+if [[ $INSTALL_BBOT -eq 1 ]]; then
+  echo "==> Installing bbot (OSINT orchestrator; --no-bbot to skip)"
+  if command -v bbot >/dev/null 2>&1; then
+    echo "    bbot already installed ($(command -v bbot))"
+  else
+    # Install globally so the unprivileged '${USER_NAME}' service user can run it.
+    # Best-effort: a failure here (offline, pip policy) must not abort the install.
+    ok=0
+    if command -v pipx >/dev/null 2>&1 || apt-get install -y pipx >/dev/null 2>&1; then
+      if pipx install --global bbot >/dev/null 2>&1; then ok=1
+      elif PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install bbot >/dev/null 2>&1; then ok=1
+      fi
+    fi
+    if [[ $ok -eq 0 ]]; then
+      pip install --break-system-packages bbot >/dev/null 2>&1 && ok=1 || true
+    fi
+    if [[ $ok -eq 1 ]] && command -v bbot >/dev/null 2>&1; then
+      echo "    bbot installed ($(command -v bbot))"
+    else
+      echo "    WARNING: could not install bbot automatically. Install it later with:"
+      echo "               pipx install --global bbot    # or: pip install --break-system-packages bbot"
+    fi
+  fi
+fi
 
 echo "==> Tool coverage on this host"
 "${PREFIX}/huitz" doctor || true

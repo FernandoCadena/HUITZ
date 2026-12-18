@@ -65,8 +65,10 @@ sudo ./deploy/install-kali.sh
 ```
 
 Instala HUITZ en `/opt/huitz`, crea el usuario de servicio `huitz`, el estado en
-`/var/lib/huitz`, la config en `/etc/huitz/huitz.env` y un servicio systemd.
-Luego edita la config y arranca:
+`/var/lib/huitz`, la config en `/etc/huitz/huitz.env` y un servicio systemd. Por
+defecto instala también **bbot** (orquestador OSINT) con pipx; usa `--no-bbot`
+para omitirlo. El resto de la suite ofensiva se reutiliza de Kali (ver `huitz
+doctor`). Luego edita la config y arranca:
 
 ```bash
 sudo nano /etc/huitz/huitz.env     # LLM key, API token, HUITZ_ALLOW_TOOL_EXEC=1
