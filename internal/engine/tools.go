@@ -173,9 +173,83 @@ func (a *agent) dispatch(ctx context.Context, tc llm.ToolCall) (string, control)
 }
 
 type runToolInput struct {
-	Argv      []string `json:"argv"`
-	Rationale string   `json:"rationale"`
-	IntentID  string   `json:"intent_id"`
+	Argv      argvField `json:"argv"`
+	Rationale string    `json:"rationale"`
+	IntentID  string    `json:"intent_id"`
+}
+
+// argvField accepts argv as a JSON array of strings (the intended shape) OR as a
+// single JSON string, and a single array element that is really a whole command
+// line. Models sometimes emit `"argv": "nmap -sV x"` or `["nmap -sV x"]` instead
+// of `["nmap","-sV","x"]`; without this the sandbox tried to exec a file named
+// "nmap -sV x" and failed with ENOENT ("prlimit: ... No such file or directory").
+type argvField []string
+
+func (a *argvField) UnmarshalJSON(b []byte) error {
+	var arr []string
+	if err := json.Unmarshal(b, &arr); err == nil {
+		*a = normalizeArgv(arr)
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(b, &s); err == nil {
+		*a = splitArgv(s)
+		return nil
+	}
+	return fmt.Errorf("argv must be a string array or a command string")
+}
+
+// normalizeArgv splits a single element that is actually a full command line.
+func normalizeArgv(arr []string) []string {
+	if len(arr) == 1 && strings.ContainsAny(arr[0], " \t") {
+		return splitArgv(arr[0])
+	}
+	return arr
+}
+
+// splitArgv splits a command line into argv, honoring single and double quotes
+// so paths with spaces survive. It does not interpret any other shell syntax.
+func splitArgv(s string) []string {
+	var out []string
+	var cur strings.Builder
+	var inSingle, inDouble, started bool
+	flush := func() {
+		if started {
+			out = append(out, cur.String())
+			cur.Reset()
+			started = false
+		}
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case inSingle:
+			if c == '\'' {
+				inSingle = false
+			} else {
+				cur.WriteByte(c)
+			}
+			started = true
+		case inDouble:
+			if c == '"' {
+				inDouble = false
+			} else {
+				cur.WriteByte(c)
+			}
+			started = true
+		case c == '\'':
+			inSingle, started = true, true
+		case c == '"':
+			inDouble, started = true, true
+		case c == ' ' || c == '\t':
+			flush()
+		default:
+			cur.WriteByte(c)
+			started = true
+		}
+	}
+	flush()
+	return out
 }
 
 func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, control) {

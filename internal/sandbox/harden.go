@@ -87,8 +87,9 @@ func toolPATH() string {
 func (r *LocalRunner) wrapArgv(argv []string, wallSecs int) []string {
 	final := append([]string{}, argv...)
 
-	// Resource limits via prlimit (util-linux; present on Kali).
-	if path, err := exec.LookPath("prlimit"); err == nil {
+	// Resource limits via prlimit (util-linux; present on Kali). Set HUITZ_RLIMITS=0
+	// to run tools without the prlimit wrapper (escape hatch for odd hosts).
+	if path, err := exec.LookPath("prlimit"); err == nil && os.Getenv("HUITZ_RLIMITS") != "0" {
 		cpu := wallSecs + cpuSlackSecs
 		if cpu <= 0 {
 			cpu = 60

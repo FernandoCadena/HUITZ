@@ -647,3 +647,34 @@ func TestPathsGuidance(t *testing.T) {
 		t.Fatalf("session guidance wrong: %q", se)
 	}
 }
+
+// run_tool must accept argv as a proper array, as a single command string, and
+// as a one-element array holding a whole command line (what broke execution).
+func TestArgvNormalization(t *testing.T) {
+	cases := []struct {
+		in   string
+		want []string
+	}{
+		{`{"argv":["nmap","-sV","x"]}`, []string{"nmap", "-sV", "x"}},
+		{`{"argv":"httpx -c -l https://x"}`, []string{"httpx", "-c", "-l", "https://x"}},
+		{`{"argv":["ffuf -w /usr/share/wordlists/common.txt -u https://x/FUZZ"]}`,
+			[]string{"ffuf", "-w", "/usr/share/wordlists/common.txt", "-u", "https://x/FUZZ"}},
+		{`{"argv":["sh","-c","echo hi"]}`, []string{"sh", "-c", "echo hi"}}, // real 3-element argv untouched
+		{`{"argv":"gobuster -w \"/path with space/w.txt\" -u https://x"}`,
+			[]string{"gobuster", "-w", "/path with space/w.txt", "-u", "https://x"}},
+	}
+	for _, c := range cases {
+		var in runToolInput
+		if err := json.Unmarshal([]byte(c.in), &in); err != nil {
+			t.Fatalf("%s: %v", c.in, err)
+		}
+		if len(in.Argv) != len(c.want) {
+			t.Fatalf("%s -> %v, want %v", c.in, in.Argv, c.want)
+		}
+		for i := range c.want {
+			if in.Argv[i] != c.want[i] {
+				t.Fatalf("%s -> %v, want %v", c.in, in.Argv, c.want)
+			}
+		}
+	}
+}
