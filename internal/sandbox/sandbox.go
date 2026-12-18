@@ -220,10 +220,42 @@ func ExtractTargets(argv []string) []string {
 
 func looksLikeHost(tok string) bool {
 	// A token with a dot or colon and no path/space that isn't a flag.
-	if strings.ContainsAny(tok, " \t/\\") {
+	if strings.ContainsAny(tok, " \t/\\,") {
 		return false
 	}
-	return strings.Contains(tok, ".") || strings.Contains(tok, ":")
+	if !(strings.Contains(tok, ".") || strings.Contains(tok, ":")) {
+		return false
+	}
+	// Don't mistake a filename for a host: wordlists, output files and extension
+	// lists (e.g. "common.txt", "report.json") look domain-shaped but are not
+	// network targets. The scope pre-check is best-effort; the egress proxy is the
+	// authoritative network gate, so skipping an ambiguous token is safe.
+	if isFilenameLike(tok) {
+		return false
+	}
+	return true
+}
+
+// fileExtensions are suffixes that mark a token as a filename, not a host. Note
+// some double as TLDs (.zip, .sh); the egress proxy still enforces real scope, so
+// treating these as files in the best-effort pre-check is the safer default.
+var fileExtensions = map[string]bool{
+	"txt": true, "html": true, "htm": true, "php": true, "asp": true, "aspx": true,
+	"jsp": true, "js": true, "json": true, "xml": true, "yaml": true, "yml": true,
+	"csv": true, "tsv": true, "bak": true, "zip": true, "tar": true, "gz": true,
+	"tgz": true, "conf": true, "cfg": true, "cnf": true, "ini": true, "log": true,
+	"md": true, "pdf": true, "png": true, "jpg": true, "jpeg": true, "gif": true,
+	"svg": true, "sh": true, "py": true, "rb": true, "pl": true, "out": true,
+	"bin": true, "db": true, "sqlite": true, "pcap": true, "lst": true, "list": true,
+	"dic": true, "wordlist": true, "map": true, "cache": true, "tmp": true,
+}
+
+func isFilenameLike(tok string) bool {
+	i := strings.LastIndex(tok, ".")
+	if i < 0 || i == len(tok)-1 {
+		return false
+	}
+	return fileExtensions[strings.ToLower(tok[i+1:])]
 }
 
 // splitHostMaybePort splits host:port, tolerating a bare host (no port).

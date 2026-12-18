@@ -17,6 +17,23 @@ func TestExtractTargets(t *testing.T) {
 	if len(got) != 1 || got[0] != "api.example.com" {
 		t.Fatalf("url host extraction got %v", got)
 	}
+
+	// Filenames and extension lists must NOT be mistaken for hosts, so an
+	// in-scope command that references a wordlist/output file is not refused.
+	got = ExtractTargets([]string{"gobuster", "-u", "http://testfire.net", "-w", "common.txt", "-x", "php,html,bak,zip", "-o", "out.json"})
+	if len(got) != 1 || got[0] != "testfire.net" {
+		t.Fatalf("filename false-positive: got %v, want only testfire.net", got)
+	}
+	// A real multi-label domain is still extracted.
+	got = ExtractTargets([]string{"nikto", "-h", "shop.testfire.net"})
+	if len(got) != 1 || got[0] != "shop.testfire.net" {
+		t.Fatalf("host got %v", got)
+	}
+	// Bare IP and CIDR still match.
+	got = ExtractTargets([]string{"masscan", "-p1-1000", "203.0.113.5"})
+	if len(got) != 1 || got[0] != "203.0.113.5" {
+		t.Fatalf("ip got %v", got)
+	}
 }
 
 func TestExecDisabledRefuses(t *testing.T) {
