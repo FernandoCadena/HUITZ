@@ -11,12 +11,17 @@ import (
 // Resource-limit defaults applied via prlimit when available. These bound a
 // single tool run so a misbehaving tool cannot exhaust the host.
 const (
-	rlimitNproc  = 512
-	rlimitFsize  = 1 << 30 // 1 GiB per output file
-	rlimitAS     = 4 << 30 // 4 GiB address space
-	rlimitNofile = 4096
+	rlimitNproc  = 2048
+	rlimitFsize  = 2 << 30 // 2 GiB per output file
+	rlimitNofile = 8192
 	cpuSlackSecs = 30 // CPU-seconds allowed beyond the wall timeout
 )
+
+// Note: we deliberately do NOT cap address space (RLIMIT_AS). Go binaries and
+// heavy Python tools (e.g. bbot) reserve huge *virtual* memory at startup and
+// fail under an --as cap (manifesting as odd errors like "failure writing
+// logs"). Bound real memory with systemd MemoryMax instead; RSS, not virtual
+// address space, is what matters.
 
 // workdir returns (creating) the per-task working directory the tool runs in.
 // When DataDir is empty a temp dir is used. On a privilege drop the directory
@@ -98,7 +103,6 @@ func (r *LocalRunner) wrapArgv(argv []string, wallSecs int) []string {
 			"--cpu=" + strconv.Itoa(cpu),
 			"--nproc=" + strconv.Itoa(rlimitNproc),
 			"--fsize=" + strconv.Itoa(rlimitFsize),
-			"--as=" + strconv.Itoa(rlimitAS),
 			"--nofile=" + strconv.Itoa(rlimitNofile),
 			"--",
 		}
