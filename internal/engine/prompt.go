@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 
@@ -94,6 +95,9 @@ METHOD
 	for _, s := range a.scopeRulesText(ctx) {
 		b.WriteString("  - " + s + "\n")
 	}
+	b.WriteString("\nPATHS & INVOCATION\n")
+	b.WriteString(pathsGuidance(a.eng.Cfg.ExecMode))
+
 	b.WriteString("\nTOOL CATALOG (Kali suite; ✓ = installed on this host, prefer these)\n")
 	b.WriteString(toolCatalogText())
 
@@ -278,4 +282,49 @@ func min(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// pathsGuidance tells the agent how to invoke tools and where real files live on
+// THIS host, so it stops inventing paths like /opt/wordlists and stops using
+// shell constructs that the one-shot sandbox cannot interpret.
+func pathsGuidance(execMode string) string {
+	var b strings.Builder
+	if execMode == "session" {
+		b.WriteString("- Commands run in a persistent shell: pipes, redirects and `&` work. Still pass real, existing paths.\n")
+	} else {
+		b.WriteString("- Each run_tool runs ONE program directly (no shell): do NOT use pipes `|`, redirects `>`, `&&`, globs `*` or process substitution `<(...)`. Pass arguments as a plain argv.\n")
+	}
+	b.WriteString("- Use absolute paths that actually EXIST on this host. Do not invent paths (e.g. there is no /opt/wordlists).\n")
+	if dirs := existingWordlistPaths(); len(dirs) > 0 {
+		b.WriteString("- Wordlists available on this host:\n")
+		for _, d := range dirs {
+			b.WriteString("    " + d + "\n")
+		}
+	} else {
+		b.WriteString("- No standard wordlist directory was found; if a tool needs a wordlist, ask the operator for its path (ask_operator) instead of guessing.\n")
+	}
+	return b.String()
+}
+
+// wordlistCandidates are the usual Kali locations; only existing ones are shown.
+var wordlistCandidates = []string{
+	"/usr/share/wordlists",
+	"/usr/share/wordlists/dirb/common.txt",
+	"/usr/share/wordlists/dirbuster",
+	"/usr/share/wordlists/rockyou.txt",
+	"/usr/share/seclists",
+	"/usr/share/seclists/Discovery/Web-Content/common.txt",
+	"/usr/share/dirb/wordlists",
+	"/usr/share/wfuzz/wordlist",
+	"/usr/share/dnsrecon",
+}
+
+func existingWordlistPaths() []string {
+	var out []string
+	for _, p := range wordlistCandidates {
+		if _, err := os.Stat(p); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
 }

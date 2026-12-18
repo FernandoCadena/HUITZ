@@ -631,3 +631,19 @@ func TestWebSearchTool(t *testing.T) {
 		t.Fatalf("results not framed as untrusted: %q", out)
 	}
 }
+
+// pathsGuidance warns against shell constructs in sandbox mode and against
+// inventing paths.
+func TestPathsGuidance(t *testing.T) {
+	sb := pathsGuidance("sandbox")
+	if !strings.Contains(sb, "no shell") || !strings.Contains(sb, "process substitution") {
+		t.Fatalf("sandbox guidance missing no-shell rule: %q", sb)
+	}
+	if !strings.Contains(sb, "/opt/wordlists") {
+		t.Fatalf("guidance should warn against invented paths: %q", sb)
+	}
+	se := pathsGuidance("session")
+	if !strings.Contains(se, "persistent shell") {
+		t.Fatalf("session guidance wrong: %q", se)
+	}
+}
