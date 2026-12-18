@@ -206,7 +206,7 @@ func Load() (Config, error) {
 		OOBAddr:      env("HUITZ_OOB_ADDR", "0.0.0.0:8800"),
 		OOBPublicURL: strings.TrimRight(strings.TrimSpace(os.Getenv("HUITZ_OOB_PUBLIC_URL")), "/"),
 
-		SearchProvider: strings.ToLower(strings.TrimSpace(os.Getenv("HUITZ_SEARCH_PROVIDER"))),
+		SearchProvider: strings.ToLower(env("HUITZ_SEARCH_PROVIDER", "duckduckgo")),
 		SearchAPIKey:   strings.TrimSpace(os.Getenv("HUITZ_SEARCH_API_KEY")),
 		SearchURL:      strings.TrimSpace(os.Getenv("HUITZ_SEARCH_URL")),
 

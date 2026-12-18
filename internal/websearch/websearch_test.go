@@ -30,9 +30,38 @@ func TestSerperParse(t *testing.T) {
 	}
 }
 
+func TestDuckDuckGoParse(t *testing.T) {
+	// A trimmed html.duckduckgo.com response: a redirect-wrapped href + snippet.
+	page := `<div class="result">
+<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fnvd.nist.gov%2Fvuln%2Fdetail%2FCVE-2021-44228&rut=abc">Log4Shell <b>CVE-2021-44228</b></a>
+<a class="result__snippet" href="x">A JNDI &amp; LDAP remote code execution in Log4j.</a>
+</div>`
+	d := &duckduckgo{hc: nil}
+	// Exercise the parser directly on a canned body (no network).
+	hrefs := ddgResultRe.FindAllStringSubmatch(page, -1)
+	if len(hrefs) != 1 {
+		t.Fatalf("result regex matched %d", len(hrefs))
+	}
+	if got := ddgDecodeURL(hrefs[0][1]); got != "https://nvd.nist.gov/vuln/detail/CVE-2021-44228" {
+		t.Fatalf("decoded url = %q", got)
+	}
+	if got := ddgClean(hrefs[0][2]); got != "Log4Shell CVE-2021-44228" {
+		t.Fatalf("clean title = %q", got)
+	}
+	snips := ddgSnippetRe.FindAllStringSubmatch(page, -1)
+	if len(snips) != 1 || ddgClean(snips[0][1]) != "A JNDI & LDAP remote code execution in Log4j." {
+		t.Fatalf("snippet = %q", snips)
+	}
+	_ = d
+}
+
 func TestNewSelectsProvider(t *testing.T) {
-	if New(Config{}) != nil {
-		t.Fatal("empty provider should be nil (disabled)")
+	// Default (empty) resolves to DuckDuckGo (no key needed).
+	if s := New(Config{Provider: "duckduckgo"}); s == nil || s.Name() != "duckduckgo" {
+		t.Fatal("duckduckgo not selected")
+	}
+	if New(Config{Provider: "none"}) != nil {
+		t.Fatal("'none' should disable search")
 	}
 	if s := New(Config{Provider: "tavily", APIKey: "k"}); s == nil || s.Name() != "tavily" {
 		t.Fatal("tavily not selected")

@@ -13,9 +13,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -46,8 +48,13 @@ func New(c Config) Searcher {
 	if p == "" {
 		return nil
 	}
+	if p == "none" || p == "off" || p == "disabled" {
+		return nil
+	}
 	hc := &http.Client{Timeout: 20 * time.Second}
 	switch p {
+	case "duckduckgo", "ddg", "duck":
+		return &duckduckgo{hc: hc}
 	case "tavily":
 		return &tavily{key: c.APIKey, hc: hc}
 	case "serper":
@@ -208,6 +215,78 @@ func (s *searxng) Search(ctx context.Context, q string, max int) ([]Result, erro
 		rs = append(rs, Result{Title: r.Title, URL: r.URL, Snippet: clipText(r.Content, 400)})
 	}
 	return rs, nil
+}
+
+// ---- DuckDuckGo (no API key; scrapes the HTML endpoint) ----
+
+type duckduckgo struct{ hc *http.Client }
+
+func (d *duckduckgo) Name() string { return "duckduckgo" }
+
+var (
+	ddgResultRe  = regexp.MustCompile(`(?s)<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>`)
+	ddgSnippetRe = regexp.MustCompile(`(?s)<a[^>]+class="result__snippet"[^>]*>(.*?)</a>`)
+	ddgTagRe     = regexp.MustCompile(`<[^>]+>`)
+	ddgWSRe      = regexp.MustCompile(`\s+`)
+)
+
+func (d *duckduckgo) Search(ctx context.Context, q string, max int) ([]Result, error) {
+	form := url.Values{"q": {q}}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://html.duckduckgo.com/html/", strings.NewReader(form.Encode()))
+	req.Header.Set("content-type", "application/x-www-form-urlencoded")
+	// A generic browser-like User-Agent (no personal/identifying data): the HTML
+	// endpoint rejects empty/obviously-automated agents.
+	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+	raw, err := do(d.hc, req)
+	if err != nil {
+		return nil, err
+	}
+	body := string(raw)
+	hrefs := ddgResultRe.FindAllStringSubmatch(body, -1)
+	snips := ddgSnippetRe.FindAllStringSubmatch(body, -1)
+	n := capMax(max)
+	var out []Result
+	for i, m := range hrefs {
+		if len(out) >= n {
+			break
+		}
+		link := ddgDecodeURL(m[1])
+		if link == "" {
+			continue
+		}
+		title := ddgClean(m[2])
+		snip := ""
+		if i < len(snips) {
+			snip = ddgClean(snips[i][1])
+		}
+		out = append(out, Result{Title: title, URL: link, Snippet: clipText(snip, 400)})
+	}
+	return out, nil
+}
+
+// ddgDecodeURL unwraps DuckDuckGo's redirect (…/l/?uddg=<encoded>) to the real URL.
+func ddgDecodeURL(href string) string {
+	href = html.UnescapeString(href)
+	if strings.HasPrefix(href, "//") {
+		href = "https:" + href
+	}
+	if u, err := url.Parse(href); err == nil {
+		if ud := u.Query().Get("uddg"); ud != "" {
+			return ud
+		}
+		if u.Scheme == "http" || u.Scheme == "https" {
+			return href
+		}
+	}
+	return ""
+}
+
+// ddgClean strips HTML tags, unescapes entities and collapses whitespace.
+func ddgClean(s string) string {
+	s = ddgTagRe.ReplaceAllString(s, "")
+	s = html.UnescapeString(s)
+	s = ddgWSRe.ReplaceAllString(s, " ")
+	return strings.TrimSpace(s)
 }
 
 func do(hc *http.Client, req *http.Request) ([]byte, error) {
