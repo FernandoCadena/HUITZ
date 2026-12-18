@@ -9,6 +9,7 @@ package ingest
 import (
 	"encoding/json"
 	"encoding/xml"
+	"net"
 	"strconv"
 	"strings"
 
@@ -47,6 +48,8 @@ func Parse(tool, stdout string) Result {
 		return parseJSONLines(stdout, dnsxLine)
 	case "subfinder":
 		return parseSubfinder(stdout)
+	case "bbot":
+		return parseBbot(stdout)
 	}
 	// Sniff: nmap XML on stdout regardless of the recorded name.
 	if strings.Contains(stdout, "<nmaprun") {
@@ -210,6 +213,111 @@ func parseSubfinder(s string) Result {
 		}
 	}
 	return res
+}
+
+// ---- bbot output.json (NDJSON events) ----
+//
+// bbot emits one JSON event per line. Its output is shaped by the target and by
+// third parties (DNS records, pages, certificates, FINDING descriptions) and can
+// carry text addressed at an AI. So this parser is deliberately narrow: it reads
+// ONLY typed, validated fields (type, scope_distance, host, port and a string
+// data value) and ingests an asset only when scope_distance == 0 (in scope).
+// Free text (a FINDING description, or any object-valued data) is never parsed,
+// never scoped and never turned into an action here.
+func parseBbot(s string) Result {
+	return parseJSONLines(s, bbotLine)
+}
+
+func bbotLine(m map[string]any) Result {
+	// In-scope only: bbot's scope_distance==0 means the event is on the target
+	// itself. Anything else (or missing) is third-party intel we do not auto-add.
+	sd, ok := numField(m["scope_distance"])
+	if !ok || sd != 0 {
+		return Result{}
+	}
+	typ := strings.ToUpper(str(m["type"]))
+	host := strings.ToLower(strings.TrimSpace(str(m["host"])))
+	// data is used only when it is a plain string (a host/ip/url value); an
+	// object-valued data (e.g. a FINDING description) is ignored.
+	data := ""
+	if ds, isStr := m["data"].(string); isStr {
+		data = strings.TrimSpace(ds)
+	}
+
+	switch typ {
+	case "DNS_NAME":
+		v := firstNonEmpty(host, data)
+		if looksLikeDomain(v) {
+			return Result{Assets: []Asset{{Kind: domain.AssetDomain, Value: strings.ToLower(v)}}}
+		}
+	case "IP_ADDRESS":
+		v := firstNonEmpty(data, host)
+		if net.ParseIP(v) != nil {
+			return Result{Assets: []Asset{{Kind: domain.AssetHost, Value: v}}}
+		}
+	case "OPEN_TCP_PORT":
+		// data is "host:port"; prefer the typed host + port when present.
+		hp := firstNonEmpty(data, host)
+		h, port := hp, ""
+		if hh, pp, err := splitHostMaybePortIngest(hp); err == nil {
+			h, port = hh, pp
+		}
+		if port == "" {
+			port = num(m["port"])
+		}
+		if h == "" {
+			return Result{}
+		}
+		svc := h
+		if port != "" {
+			svc = h + ":" + port
+		}
+		res := Result{Assets: []Asset{{Kind: domain.AssetService, Value: svc, Attrs: map[string]string{"port": port}}}}
+		// Link the service to its host node.
+		if net.ParseIP(h) != nil {
+			res.Assets = append(res.Assets, Asset{Kind: domain.AssetHost, Value: h})
+		} else if looksLikeDomain(h) {
+			res.Assets = append(res.Assets, Asset{Kind: domain.AssetDomain, Value: h})
+		}
+		res.Edges = []Edge{{FromValue: h, ToValue: svc, Relation: "exposes"}}
+		return res
+	case "URL", "URL_UNVERIFIED":
+		if data != "" && strings.Contains(data, "://") {
+			return Result{Assets: []Asset{{Kind: domain.AssetEndpoint, Value: data}}}
+		}
+	}
+	return Result{}
+}
+
+// numField reads a JSON number (decoded as float64) as an int.
+func numField(v any) (int, bool) {
+	switch n := v.(type) {
+	case float64:
+		return int(n), true
+	case int:
+		return n, true
+	case json.Number:
+		if i, err := n.Int64(); err == nil {
+			return int(i), true
+		}
+	}
+	return 0, false
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// splitHostMaybePortIngest splits "host:port" tolerating a bare host and IPv6.
+func splitHostMaybePortIngest(s string) (host, port string, err error) {
+	h, p, err := net.SplitHostPort(s)
+	if err != nil {
+		return s, "", err
+	}
+	return h, p, nil
 }
 
 func looksLikeDomain(s string) bool {

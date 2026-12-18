@@ -52,6 +52,7 @@ var catalog = []Tool{
 	{Name: "dnsrecon", Phase: PhaseRecon, Summary: "DNS enumeration"},
 	{Name: "dnsx", Phase: PhaseRecon, Summary: "fast DNS toolkit", SafePrefixes: [][]string{{"dnsx"}}},
 	{Name: "subfinder", Phase: PhaseRecon, Summary: "passive subdomain discovery", SafePrefixes: [][]string{{"subfinder"}}},
+	{Name: "bbot", Phase: PhaseRecon, Summary: "recursive OSINT recon orchestrator (blacklanternsecurity)", SafePrefixes: [][]string{{"bbot"}}},
 	{Name: "amass", Phase: PhaseRecon, Summary: "attack-surface mapping"},
 	{Name: "theharvester", Phase: PhaseRecon, Summary: "OSINT email/host gathering"},
 	{Name: "fierce", Phase: PhaseRecon, Summary: "DNS reconnaissance"},

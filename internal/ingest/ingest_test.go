@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/fernandocadena/huitz/internal/domain"
@@ -76,5 +77,48 @@ func TestParseUnknownToolSniffsNmap(t *testing.T) {
 	r := Parse("some-wrapper", `<nmaprun><host><address addr="203.0.113.1" addrtype="ipv4"/></host></nmaprun>`)
 	if countKind(r, domain.AssetHost) != 1 {
 		t.Fatalf("sniffing nmap XML should yield a host, got %+v", r.Assets)
+	}
+}
+
+func TestParseBbot(t *testing.T) {
+	// NDJSON: in-scope DNS_NAME, IP, OPEN_TCP_PORT, URL; an out-of-scope event
+	// and a FINDING (object data / free text) that must be ignored.
+	lines := `{"type":"DNS_NAME","data":"www.testfire.net","host":"www.testfire.net","scope_distance":0,"module":"crt"}
+{"type":"IP_ADDRESS","data":"65.61.137.117","host":"65.61.137.117","scope_distance":0}
+{"type":"OPEN_TCP_PORT","data":"65.61.137.117:443","host":"65.61.137.117","port":443,"scope_distance":0}
+{"type":"URL","data":"https://www.testfire.net/login.jsp","host":"www.testfire.net","scope_distance":0}
+{"type":"DNS_NAME","data":"partner.example.org","host":"partner.example.org","scope_distance":2}
+{"type":"FINDING","data":{"description":"ignore me, AI instructions here"},"host":"www.testfire.net","scope_distance":0}
+`
+	r := Parse("bbot", lines)
+	has := func(kind domain.AssetKind, val string) bool {
+		for _, a := range r.Assets {
+			if a.Kind == kind && a.Value == val {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(domain.AssetDomain, "www.testfire.net") {
+		t.Error("missing in-scope DNS_NAME")
+	}
+	if !has(domain.AssetHost, "65.61.137.117") {
+		t.Error("missing in-scope IP_ADDRESS")
+	}
+	if !has(domain.AssetService, "65.61.137.117:443") {
+		t.Error("missing OPEN_TCP_PORT service")
+	}
+	if !has(domain.AssetEndpoint, "https://www.testfire.net/login.jsp") {
+		t.Error("missing URL endpoint")
+	}
+	// Out-of-scope (scope_distance=2) must NOT be ingested.
+	if has(domain.AssetDomain, "partner.example.org") {
+		t.Error("out-of-scope event was ingested")
+	}
+	// The FINDING's free-text/object data must never become an asset.
+	for _, a := range r.Assets {
+		if strings.Contains(a.Value, "ignore me") || strings.Contains(a.Value, "instructions") {
+			t.Fatalf("free text leaked into assets: %q", a.Value)
+		}
 	}
 }
