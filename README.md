@@ -165,6 +165,9 @@ huitz report "$CO" --format html --out informe.html   # o desde la CLI
 | `HUITZ_WORKER_TOOL_CALLS` | `6` | Tope de tools por worker antes de reportar al planner (solo `planner-worker`) |
 | `HUITZ_EXEC_MODE` | `sandbox` | `sandbox` (cada comando aislado, one-shot) o `session` (todos los comandos de una task comparten un shell persistente: `cd`, variables exportadas y jobs en background con `&` persisten entre comandos) |
 | `HUITZ_MCP_ENABLED` | `false` | Expone el endpoint MCP de solo-lectura en `POST /mcp` |
+| `HUITZ_SEARCH_PROVIDER` | — | Búsqueda en internet para el agente (tool `web_search`): `tavily`·`serper`·`brave`·`searxng`. Vacío = desactivada |
+| `HUITZ_SEARCH_API_KEY` | — | Clave del proveedor de búsqueda |
+| `HUITZ_SEARCH_URL` | — | Base URL de SearXNG (solo `searxng`) |
 | `HUITZ_OOB_ENABLED` | `false` | Arranca el webhook de interacción out-of-band (listener aparte, sin auth, alcanzable por los targets) |
 | `HUITZ_OOB_ADDR` | `0.0.0.0:8800` | Dirección de escucha del webhook OOB (debe ser alcanzable por el target) |
 | `HUITZ_OOB_PUBLIC_URL` | — | URL base que el agente incrusta en payloads ciegos, ej. `http://scanner.example:8800` o un túnel |

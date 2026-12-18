@@ -34,6 +34,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/stream"
 	"github.com/fernandocadena/huitz/internal/tools"
 	"github.com/fernandocadena/huitz/internal/web"
+	"github.com/fernandocadena/huitz/internal/websearch"
 )
 
 var version = "0.1.0"
@@ -132,6 +133,9 @@ func evidenceDir(cfg config.Config) string {
 func buildEngine(cfg config.Config, st *store.Store, reg *skills.Registry) (*engine.Engine, error) {
 	eng := engine.New(st, cfg, reg)
 	eng.Stream = stream.New()
+	eng.Search = websearch.New(websearch.Config{
+		Provider: cfg.SearchProvider, APIKey: cfg.SearchAPIKey, BaseURL: cfg.SearchURL,
+	})
 	led, err := evidence.New(st, evidenceDir(cfg))
 	if err != nil {
 		return nil, fmt.Errorf("init evidence ledger: %w", err)

@@ -91,6 +91,13 @@ type Config struct {
 	// from OOBAddr. No path, no trailing slash.
 	OOBPublicURL string
 
+	// Web search gives the agent an open-internet knowledge lookup (research,
+	// separate from the target and not scope-limited). Set a provider to enable
+	// the web_search tool. Provider: tavily | serper | brave | searxng.
+	SearchProvider string
+	SearchAPIKey   string
+	SearchURL      string // searxng base URL
+
 	// Web UI.
 	// WebEnabled serves the browser UI (default true).
 	WebEnabled bool
@@ -198,6 +205,10 @@ func Load() (Config, error) {
 		OOBEnabled:   envBool("HUITZ_OOB_ENABLED", false),
 		OOBAddr:      env("HUITZ_OOB_ADDR", "0.0.0.0:8800"),
 		OOBPublicURL: strings.TrimRight(strings.TrimSpace(os.Getenv("HUITZ_OOB_PUBLIC_URL")), "/"),
+
+		SearchProvider: strings.ToLower(strings.TrimSpace(os.Getenv("HUITZ_SEARCH_PROVIDER"))),
+		SearchAPIKey:   strings.TrimSpace(os.Getenv("HUITZ_SEARCH_API_KEY")),
+		SearchURL:      strings.TrimSpace(os.Getenv("HUITZ_SEARCH_URL")),
 
 		WebEnabled:          envBool("HUITZ_WEB_ENABLED", true),
 		CookieSecure:        envBool("HUITZ_COOKIE_SECURE", false),

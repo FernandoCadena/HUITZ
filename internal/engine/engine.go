@@ -32,6 +32,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/skills"
 	"github.com/fernandocadena/huitz/internal/store"
 	"github.com/fernandocadena/huitz/internal/stream"
+	"github.com/fernandocadena/huitz/internal/websearch"
 )
 
 // ProviderFactory builds an LLM provider for a task's profile.
@@ -74,6 +75,10 @@ type Engine struct {
 	// Stream, when set, receives live task events (command start/output/end and
 	// audit) for real-time streaming to the UI over SSE.
 	Stream *stream.Hub
+
+	// Search, when set, gives the agent an open-internet knowledge lookup via the
+	// web_search tool (research, not scope-limited).
+	Search websearch.Searcher
 }
 
 // New builds an Engine with default wiring from config.

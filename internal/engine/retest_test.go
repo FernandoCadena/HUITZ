@@ -20,6 +20,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/scope"
 	"github.com/fernandocadena/huitz/internal/skills"
 	"github.com/fernandocadena/huitz/internal/store"
+	"github.com/fernandocadena/huitz/internal/websearch"
 )
 
 func retestEngine(t *testing.T, fp llm.Provider) (*Engine, *store.Store, domain.Company, domain.Task) {
@@ -599,4 +600,34 @@ func TestAutoApproveRunsWithoutBlocking(t *testing.T) {
 		t.Fatalf("commands = %d, want 1", len(cmds))
 	}
 	_ = co
+}
+
+type fakeSearcher struct{ results []websearch.Result }
+
+func (f *fakeSearcher) Name() string { return "fake" }
+func (f *fakeSearcher) Search(ctx context.Context, q string, max int) ([]websearch.Result, error) {
+	return f.results, nil
+}
+
+// web_search returns results framed as untrusted; without a provider it explains
+// it is not configured.
+func TestWebSearchTool(t *testing.T) {
+	ctx := context.Background()
+	eng, _, _, task := retestEngine(t, &fakeProvider{})
+	a := &agent{eng: eng, task: task}
+
+	if out, _ := a.doWebSearch(ctx, mustInput(map[string]any{"query": "log4shell"})); !strings.Contains(out, "not configured") {
+		t.Fatalf("expected not-configured message, got %q", out)
+	}
+
+	eng.Search = &fakeSearcher{results: []websearch.Result{
+		{Title: "Log4Shell", URL: "https://ex/cve", Snippet: "JNDI lookup RCE"},
+	}}
+	out, _ := a.doWebSearch(ctx, mustInput(map[string]any{"query": "log4shell"}))
+	if !strings.Contains(out, "Log4Shell") || !strings.Contains(out, "https://ex/cve") {
+		t.Fatalf("results missing: %q", out)
+	}
+	if !strings.Contains(strings.ToUpper(out), "UNTRUSTED") {
+		t.Fatalf("results not framed as untrusted: %q", out)
+	}
 }
