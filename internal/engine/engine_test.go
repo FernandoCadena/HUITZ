@@ -732,3 +732,42 @@ func TestPreflightWordlist(t *testing.T) {
 		t.Fatalf("non-wordlist tool should be ignored, got %q", m)
 	}
 }
+
+func TestSkillsIndexAndLoad(t *testing.T) {
+	reg := skills.NewRegistry()
+	reg.Add(skills.Skill{ID: "offensive-sqli", Name: "SQL Injection", Phase: "exploitation", Description: "find and exploit SQLi", Offensive: true, Body: "STEP 1: test quotes. STEP 2: sqlmap."})
+	reg.Add(skills.Skill{ID: "subdomain-enum", Name: "Subdomain enum", Phase: "recon", Description: "enumerate subdomains", Body: "use subfinder + amass"})
+	eng := &Engine{Skills: reg, Cfg: config.Config{}, Store: mustStore(t)}
+	a := &agent{eng: eng, enabled: []string{"offensive-sqli", "subdomain-enum"},
+		task: domain.Task{ID: "t1", Phase: domain.PhaseRecon}}
+
+	idx := a.enabledSkillsText()
+	if !strings.Contains(idx, "You have 2 skills") {
+		t.Fatalf("index should state the count: %q", idx)
+	}
+	// In recon, the recon skill is starred, the sqli one is not.
+	if !strings.Contains(idx, "subdomain-enum (recon) ★") {
+		t.Errorf("recon skill should be starred in recon phase:\n%s", idx)
+	}
+	if strings.Contains(idx, "offensive-sqli (exploitation) ★") {
+		t.Errorf("sqli skill should NOT be starred in recon phase:\n%s", idx)
+	}
+	// Bodies are NOT dumped in the index.
+	if strings.Contains(idx, "sqlmap") {
+		t.Error("index must not contain skill bodies")
+	}
+
+	// load_skill returns the body of an enabled skill only.
+	out, _ := a.doLoadSkill(context.Background(), mustJSONRaw(map[string]string{"id": "offensive-sqli"}))
+	if !strings.Contains(out, "sqlmap") {
+		t.Fatalf("load_skill should return the body, got %q", out)
+	}
+	if !a.loadedSkills["offensive-sqli"] {
+		t.Error("loaded skill should be tracked")
+	}
+	// A non-enabled id is refused.
+	out2, _ := a.doLoadSkill(context.Background(), mustJSONRaw(map[string]string{"id": "offensive-xss"}))
+	if !strings.Contains(out2, "not enabled") {
+		t.Fatalf("non-enabled skill should be refused, got %q", out2)
+	}
+}

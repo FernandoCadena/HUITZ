@@ -9,6 +9,7 @@ import (
 
 	"github.com/fernandocadena/huitz/internal/brand"
 	"github.com/fernandocadena/huitz/internal/domain"
+	"github.com/fernandocadena/huitz/internal/skills"
 	"github.com/fernandocadena/huitz/internal/tools"
 )
 
@@ -120,7 +121,7 @@ METHOD
 	b.WriteString(toolCatalogText())
 
 	if skillsText := a.enabledSkillsText(); skillsText != "" {
-		b.WriteString("\nENABLED SKILLS (methodology to apply)\n")
+		b.WriteString("\nSKILLS AVAILABLE (load with load_skill before applying)\n")
 		b.WriteString(skillsText)
 	}
 	return b.String()
@@ -166,26 +167,68 @@ func toolCatalogText() string {
 	return b.String()
 }
 
+// enabledSkillsText renders an INDEX of the enabled skills (not their full
+// bodies) so the agent knows what methodology playbooks exist and can pull the
+// right one for the current surface with load_skill — keeping the context lean
+// enough for smaller local models. Skills likely relevant to the current phase
+// are starred.
 func (a *agent) enabledSkillsText() string {
 	if len(a.enabled) == 0 || a.eng.Skills == nil {
 		return ""
 	}
 	selected, _ := a.eng.Skills.Select(a.enabled)
+	if len(selected) == 0 {
+		return ""
+	}
+	cur := a.task.Phase
+	if cur == "" {
+		cur = domain.PhaseRecon
+	}
 	var b strings.Builder
+	fmt.Fprintf(&b, "You have %d skills (methodology playbooks). Their full procedures are NOT shown here — call load_skill(id) to read the one(s) that fit the current surface/phase, then apply them. Load the few that match; do not load all at once. ★ = likely relevant to the current phase (%s).\n", len(selected), cur)
 	for _, s := range selected {
-		fmt.Fprintf(&b, "\n### %s", s.Name)
+		star := ""
+		if skillMatchesPhase(s, cur) {
+			star = " ★"
+		}
+		tag := s.Phase
+		if tag == "" {
+			tag = "general"
+		}
+		off := ""
 		if s.Offensive {
-			b.WriteString(" [intrusive]")
+			off = " [intrusive]"
 		}
-		b.WriteByte('\n')
-		if s.Description != "" {
-			b.WriteString(s.Description + "\n")
-		}
-		// Include the body but clip very long skills to keep context bounded.
-		b.WriteString(clip(strings.TrimSpace(s.Body), 6000))
-		b.WriteByte('\n')
+		fmt.Fprintf(&b, "  - %s (%s)%s%s: %s\n", s.ID, tag, star, off, firstLine(s.Description))
 	}
 	return b.String()
+}
+
+// skillMatchesPhase reports whether a skill is likely relevant to the current
+// methodology phase, by its declared phase or id/tag keywords.
+func skillMatchesPhase(s skills.Skill, phase domain.Phase) bool {
+	hay := strings.ToLower(s.Phase + " " + s.ID + " " + strings.Join(s.Tags, " "))
+	kw := func(words ...string) bool {
+		for _, w := range words {
+			if strings.Contains(hay, w) {
+				return true
+			}
+		}
+		return false
+	}
+	switch phase {
+	case domain.PhaseRecon:
+		return kw("recon", "subdomain", "osint", "enum", "discovery", "dns")
+	case domain.PhaseVuln:
+		return kw("vuln", "scan", "triage", "web", "api", "audit", "nuclei", "fuzz")
+	case domain.PhaseExploit:
+		return kw("exploit", "sqli", "xss", "ssrf", "ssti", "idor", "rce", "jwt", "xxe", "upload", "deserial", "graphql", "injection", "bypass", "waf")
+	case domain.PhaseLateral:
+		return kw("lateral", "pivot", "smb", "network", "ad", "kerber")
+	case domain.PhasePrivesc:
+		return kw("privesc", "escalat", "priv", "root", "suid")
+	}
+	return false
 }
 
 // kickoff builds the first user message: the goal plus the task's current known

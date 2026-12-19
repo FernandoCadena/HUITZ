@@ -103,6 +103,11 @@ func buildToolSpecs() []llm.ToolSpec {
 			}, "title", "severity", "summary"),
 		},
 		{
+			Name:        "load_skill",
+			Description: "Read the full methodology of one or more enabled skills by id (comma-separated for several). The SKILLS AVAILABLE list shows the ids and which fit the current phase (★). Load the skill(s) that match the attack surface you are working, then follow their procedure. Load only what you need.",
+			Schema:      obj(map[string]any{"id": str}, "id"),
+		},
+		{
 			Name:        "run_playbook",
 			Description: "Run the deterministic playbook for a methodology phase: HUITZ executes the standard, correctly-formed tool sequence for that phase against the in-scope targets (recon = subfinder/host/nmap/whatweb; vuln-analysis = nuclei/nikto/ffuf), parsing results into the asset graph and findings. Use this to cover a phase reliably instead of hand-typing each command; then reason over the results and advance_phase. Args: phase (defaults to the current phase).",
 			Schema:      obj(map[string]any{"phase": str}),
@@ -186,6 +191,8 @@ func (a *agent) dispatch(ctx context.Context, tc llm.ToolCall) (string, control)
 		return a.doAskOperator(ctx, tc.Input)
 	case "record_lesson":
 		return a.doRecordLesson(ctx, tc.Input)
+	case "load_skill":
+		return a.doLoadSkill(ctx, tc.Input)
 	case "run_playbook":
 		return a.doRunPlaybook(ctx, tc.Input)
 	case "advance_phase":
@@ -879,6 +886,61 @@ func preflightWordlist(argv []string) string {
 		}
 	}
 	return ""
+}
+
+// doLoadSkill returns the full body of one or more enabled skills by id, so the
+// agent pulls a methodology on demand (keeping the base context lean).
+func (a *agent) doLoadSkill(ctx context.Context, input json.RawMessage) (string, control) {
+	var in struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return "invalid input: " + err.Error(), ctrlContinue
+	}
+	if a.eng.Skills == nil {
+		return "no skills are loaded on this host", ctrlContinue
+	}
+	enabled := map[string]bool{}
+	for _, id := range a.enabled {
+		enabled[id] = true
+	}
+	ids := strings.FieldsFunc(in.ID, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' })
+	if len(ids) == 0 {
+		return "load_skill needs a skill id (see the SKILLS AVAILABLE list)", ctrlContinue
+	}
+	if a.loadedSkills == nil {
+		a.loadedSkills = map[string]bool{}
+	}
+	var b strings.Builder
+	loaded := 0
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if !enabled[id] {
+			fmt.Fprintf(&b, "(skill %q is not enabled for this task)\n", id)
+			continue
+		}
+		s, ok := a.eng.Skills.Get(id)
+		if !ok {
+			fmt.Fprintf(&b, "(no skill %q)\n", id)
+			continue
+		}
+		fmt.Fprintf(&b, "### %s", s.Name)
+		if s.Offensive {
+			b.WriteString(" [intrusive]")
+		}
+		b.WriteByte('\n')
+		b.WriteString(clip(strings.TrimSpace(s.Body), 6000))
+		b.WriteString("\n\n")
+		a.loadedSkills[id] = true
+		loaded++
+	}
+	if loaded > 0 {
+		a.eng.audit(ctx, a.task, "skill.loaded", strings.Join(ids, ","), map[string]string{"count": fmt.Sprint(loaded)})
+	}
+	return strings.TrimSpace(b.String()), ctrlContinue
 }
 
 // doAdvancePhase records the between-phase decision (reasoning + plan) and moves

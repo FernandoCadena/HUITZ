@@ -369,6 +369,10 @@ type agent struct {
 	argvFails  map[string]int // identical argv → consecutive failure count
 	noProgress int            // turns since the last productive action
 	escalated  bool           // whether we already swapped to a stronger model
+
+	// loadedSkills tracks skill bodies already pulled via load_skill this run, so
+	// the agent is reminded rather than re-dumping them.
+	loadedSkills map[string]bool
 }
 
 func (a *agent) loop(ctx context.Context) error {

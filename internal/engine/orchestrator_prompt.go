@@ -144,7 +144,7 @@ RULES OF ENGAGEMENT
 		b.WriteString("  - " + s + "\n")
 	}
 	if skillsText := a.enabledSkillsText(); skillsText != "" {
-		b.WriteString("\nENABLED SKILLS (methodology to apply)\n")
+		b.WriteString("\nSKILLS AVAILABLE (load with load_skill before applying)\n")
 		b.WriteString(skillsText)
 	}
 	return b.String()
