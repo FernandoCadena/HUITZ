@@ -301,6 +301,7 @@ type companyData struct {
 	Tasks    []domain.Task
 	Findings []domain.Finding
 	Skills   []skills.Skill
+	Agents   []domain.AgentProfile
 }
 
 func (s *Server) getCompany(w http.ResponseWriter, r *http.Request) {
@@ -315,9 +316,10 @@ func (s *Server) getCompany(w http.ResponseWriter, r *http.Request) {
 	assets, _ := s.Store.ListAssets(ctx, id)
 	tasks, _ := s.Store.ListTasks(ctx, id)
 	findings, _ := s.Store.ListFindings(ctx, id)
+	agents, _ := s.Store.ListAgents(ctx)
 	s.render(w, r, "company", view{Title: c.Name, Data: companyData{
 		Company: c, Scope: scope, Assets: assets, Tasks: tasks, Findings: findings,
-		Skills: s.Skills.List(),
+		Skills: s.Skills.List(), Agents: agents,
 	}})
 }
 
@@ -409,11 +411,12 @@ func (s *Server) postTask(w http.ResponseWriter, r *http.Request) {
 	}
 	selSkills := r.PostForm["skills"]
 	task, err := s.Store.CreateTask(ctx, domain.Task{
-		CompanyID:  companyID,
-		Goal:       goal,
-		LLMProfile: strings.TrimSpace(r.PostFormValue("llm_profile")),
-		Skills:     selSkills,
-		Budget:     s.Cfg.DefaultBudget,
+		CompanyID:    companyID,
+		Goal:         goal,
+		LLMProfile:   strings.TrimSpace(r.PostFormValue("llm_profile")),
+		AgentProfile: strings.TrimSpace(r.PostFormValue("agent_profile")),
+		Skills:       selSkills,
+		Budget:       s.Cfg.DefaultBudget,
 	})
 	if err != nil {
 		s.renderError(w, r, http.StatusInternalServerError, err.Error())
@@ -646,6 +649,56 @@ func (s *Server) postApproveAllTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}(task.Skills)
 	redirect(w, r, "/tasks/"+id)
+}
+
+// postRetryTask re-runs a task that ended (failed/canceled/done).
+func (s *Server) postRetryTask(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	t, _ := s.Store.GetTask(r.Context(), id)
+	go func(skills []string) {
+		rctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+		defer cancel()
+		if err := s.Engine.RetryTask(rctx, id, skills); err != nil {
+			slog.Warn("web: retry ended with error", "task", id, "err", err.Error())
+		}
+	}(t.Skills)
+	redirect(w, r, "/tasks/"+id)
+}
+
+// postAgent creates or updates an agent profile.
+func (s *Server) postAgent(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	if name == "" {
+		s.renderError(w, r, http.StatusBadRequest, "Agent name is required.")
+		return
+	}
+	var skills []string
+	for _, s := range strings.Split(r.PostFormValue("skills"), ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			skills = append(skills, s)
+		}
+	}
+	_, err := s.Store.UpsertAgent(r.Context(), domain.AgentProfile{
+		Name:         name,
+		Role:         strings.TrimSpace(r.PostFormValue("role")),
+		Instructions: strings.TrimSpace(r.PostFormValue("instructions")),
+		Skills:       skills,
+		Enabled:      true,
+	})
+	if err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not save agent: "+err.Error())
+		return
+	}
+	redirect(w, r, "/")
+}
+
+// postDeleteAgent removes an agent profile.
+func (s *Server) postDeleteAgent(w http.ResponseWriter, r *http.Request) {
+	if err := s.Store.DeleteAgent(r.Context(), r.PathValue("name")); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, err.Error())
+		return
+	}
+	redirect(w, r, "/")
 }
 
 // postDirective posts an operator steering message ("chat") to a task. It is

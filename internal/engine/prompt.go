@@ -91,6 +91,14 @@ METHOD
 `)
 	}
 
+	if a.profileName != "" {
+		fmt.Fprintf(&b, "AGENT ROLE: %s\n", a.profileName)
+		if a.profileInstr != "" {
+			b.WriteString(a.profileInstr + "\n")
+		}
+		b.WriteString("\n")
+	}
+
 	b.WriteString("AUTHORIZED SCOPE\n")
 	for _, s := range a.scopeRulesText(ctx) {
 		b.WriteString("  - " + s + "\n")

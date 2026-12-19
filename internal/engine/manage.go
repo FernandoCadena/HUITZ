@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -67,4 +68,27 @@ func (e *Engine) removeTaskArtifacts(taskID string) {
 	if e.Cfg.DataDir != "" && taskID != "" {
 		_ = os.RemoveAll(filepath.Join(e.Cfg.DataDir, "tasks", taskID))
 	}
+}
+
+// RetryTask re-runs a task that ended (failed/canceled/done). It clears the
+// error and resets the spend counters for a fresh budget, then drives the loop
+// again; prior intents/commands/findings remain as history. Returns an error if
+// the task is still active.
+func (e *Engine) RetryTask(ctx context.Context, taskID string, enabledSkills []string) error {
+	t, err := e.Store.GetTask(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	switch t.State {
+	case domain.TaskRunning, domain.TaskPending:
+		return fmt.Errorf("task is still %s; cannot retry", t.State)
+	}
+	t.Spent = domain.Budget{}
+	_ = e.Store.UpdateTaskSpent(ctx, taskID, t.Spent)
+	_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskPending, "")
+	e.audit(ctx, t, "task.retried", "re-run requested by operator", nil)
+	if enabledSkills == nil {
+		enabledSkills = t.Skills
+	}
+	return e.Run(ctx, taskID, enabledSkills)
 }

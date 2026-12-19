@@ -49,8 +49,27 @@ func (r *LocalRunner) workdir(taskID string) string {
 // sandbox points at the workdir), so a tool's first-run config/cache write does
 // not fail just because the parent directory is missing.
 func ensureToolHome(dir string) {
-	for _, sub := range []string{".config", ".cache", ".local/share"} {
+	for _, sub := range []string{
+		".config", ".cache", ".local/share",
+		// Tools that fatally error when their own config dir is missing. We
+		// pre-create them (and seed empty configs) so a run in a fresh,
+		// HOME-isolated workdir does not die on first launch — e.g. subfinder's
+		// "open ~/.config/subfinder/config.yaml: no such file or directory".
+		".config/subfinder", ".config/nuclei", ".config/httpx",
+	} {
 		_ = os.MkdirAll(filepath.Join(dir, sub), 0o750)
+	}
+	// An empty provider-config is valid: subfinder/nuclei fall back to their
+	// free sources rather than aborting. Only seed when absent so operator keys
+	// (mounted via a real HOME) are never clobbered.
+	for _, f := range []string{
+		".config/subfinder/provider-config.yaml",
+		".config/subfinder/config.yaml",
+	} {
+		p := filepath.Join(dir, f)
+		if _, err := os.Stat(p); os.IsNotExist(err) {
+			_ = os.WriteFile(p, []byte("# seeded by HUITZ: empty is valid\n"), 0o640)
+		}
 	}
 }
 

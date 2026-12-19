@@ -71,3 +71,9 @@ func (s *Store) CountAgents(ctx context.Context) (int, error) {
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM agents`).Scan(&n)
 	return n, err
 }
+
+// DeleteAgent removes an agent profile by name.
+func (s *Store) DeleteAgent(ctx context.Context, name string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM agents WHERE name=?`, name)
+	return err
+}

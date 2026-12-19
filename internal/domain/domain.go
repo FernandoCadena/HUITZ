@@ -98,6 +98,9 @@ type Task struct {
 	State     TaskState `json:"state"`
 	// LLMProfile names the model profile the engine should drive this task with.
 	LLMProfile string `json:"llm_profile"`
+	// AgentProfile names the agent persona that drives this task (its
+	// instructions + default skills are applied). Empty = the generic operator.
+	AgentProfile string `json:"agent_profile,omitempty"`
 	// Skills are the enabled skill IDs offered to the agent for this task.
 	Skills []string `json:"skills,omitempty"`
 	// Budget caps autonomous spend so a run cannot loop forever.

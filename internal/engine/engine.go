@@ -174,6 +174,14 @@ func (e *Engine) Run(ctx context.Context, taskID string, enabledSkills []string)
 	if task.State == domain.TaskDone || task.State == domain.TaskCanceled {
 		return nil
 	}
+	// Flip to running up front, before any setup that could block or fail, so a
+	// launched task is never silently stuck in "pending": from here every exit
+	// path lands on a terminal state (running→done/failed/blocked) or flips the
+	// task back to failed with a reason the operator can see.
+	if task.State == domain.TaskPending {
+		_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskRunning, "")
+		task.State = domain.TaskRunning
+	}
 	// Fall back to the task's persisted skills when the caller passes none, so
 	// a resume keeps the same enabled skills.
 	if enabledSkills == nil {
@@ -182,10 +190,12 @@ func (e *Engine) Run(ctx context.Context, taskID string, enabledSkills []string)
 
 	rules, err := e.Store.ListScopeRules(ctx, task.CompanyID)
 	if err != nil {
+		_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskFailed, "scope: "+err.Error())
 		return err
 	}
 	policy, err := scope.Compile(rules, nil)
 	if err != nil {
+		_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskFailed, "compile scope: "+err.Error())
 		return fmt.Errorf("compile scope: %w", err)
 	}
 	if policy.Empty() {
@@ -244,6 +254,15 @@ func (e *Engine) Run(ctx context.Context, taskID string, enabledSkills []string)
 		started:      time.Now(),
 		enabled:      enabledSkills,
 	}
+	// Apply the task's chosen agent persona: its instructions steer the system
+	// prompt and its default skills are added to the enabled set.
+	if task.AgentProfile != "" {
+		if prof, perr := e.Store.GetAgentByName(ctx, task.AgentProfile); perr == nil && prof.Enabled {
+			a.profileName = prof.Name
+			a.profileInstr = prof.Instructions
+			a.enabled = mergeSkills(a.enabled, prof.Skills)
+		}
+	}
 	return a.loop(ctx)
 }
 
@@ -289,11 +308,14 @@ func (a *agent) loop(ctx context.Context) error {
 		// inject them into the context so the run can be redirected live.
 		a.drainDirectives(ctx)
 
-		resp, err := a.provider.Chat(ctx, llm.Request{
+		resp, err := chatWithRetry(ctx, a.provider, llm.Request{
 			System:    system,
 			Messages:  a.messages,
 			Tools:     agentTools(),
 			MaxTokens: a.eng.Cfg.LLM.MaxTokens,
+		}, func(attempt int, retryErr error) {
+			e.audit(ctx, a.task, "llm.retry",
+				fmt.Sprintf("transient LLM error (attempt %d), retrying: %s", attempt, retryErr.Error()), nil)
 		})
 		if err != nil {
 			e.reportLLM(a.providerName, false)
@@ -461,4 +483,68 @@ func (a *agent) drainDirectives(ctx context.Context) {
 	}
 	a.messages = append(a.messages, llm.Message{Role: llm.RoleUser, Content: b.String()})
 	a.eng.audit(ctx, a.task, "operator.directive", strings.TrimSpace(b.String()), nil)
+}
+
+// mergeSkills unions two skill-id lists, preserving order and dropping dups.
+// chatWithRetry calls the provider, retrying a few times on transient errors
+// before giving up. Weak local models (e.g. small quantized models behind LM
+// Studio / Ollama) intermittently emit malformed tool calls that gateways
+// surface as HTTP 5xx "failed to generate a valid tool call"; a single bad turn
+// should not kill the whole engagement. Permanent errors (auth, bad request,
+// context canceled) are returned immediately. onRetry, if set, is called before
+// each retry for auditing.
+func chatWithRetry(ctx context.Context, p llm.Provider, req llm.Request, onRetry func(attempt int, err error)) (llm.Response, error) {
+	const maxAttempts = 3
+	var resp llm.Response
+	var err error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		resp, err = p.Chat(ctx, req)
+		if err == nil || !transientLLMError(err) || ctx.Err() != nil {
+			return resp, err
+		}
+		if attempt < maxAttempts {
+			if onRetry != nil {
+				onRetry(attempt, err)
+			}
+			// Linear backoff (1s, 2s), aborting early if the context ends.
+			select {
+			case <-ctx.Done():
+				return resp, err
+			case <-time.After(time.Duration(attempt) * time.Second):
+			}
+		}
+	}
+	return resp, err
+}
+
+// transientLLMError reports whether an LLM error is worth retrying: server-side
+// 5xx, tool-call generation hiccups from weak models, and transport blips.
+func transientLLMError(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	for _, sig := range []string{
+		"http 500", "http 502", "http 503", "http 504", "http 429",
+		"failed to generate a valid tool call", "valid tool call",
+		"eof", "connection reset", "timeout", "temporarily", "overloaded",
+	} {
+		if strings.Contains(s, sig) {
+			return true
+		}
+	}
+	return false
+}
+
+func mergeSkills(a, b []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range append(append([]string{}, a...), b...) {
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	return out
 }

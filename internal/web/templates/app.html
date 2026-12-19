@@ -85,9 +85,9 @@
     </table>
   </section>
 
-  {{with .Data.Agents}}
   <section class="panel">
-    <h2>Agent profiles <span class="muted">({{len .}})</span></h2>
+    <h2>Agent profiles <span class="muted">({{len .Data.Agents}})</span></h2>
+    {{with .Data.Agents}}
     <table>
       <thead><tr><th>Name</th><th>Role</th><th>Skills</th><th></th></tr></thead>
       <tbody>
@@ -95,13 +95,27 @@
         <td><code>{{.Name}}</code></td>
         <td>{{.Role}}</td>
         <td class="muted">{{if .Skills}}{{join .Skills ", "}}{{else}}—{{end}}</td>
-        <td>{{if not .Enabled}}<span class="badge muted">disabled</span>{{end}}</td>
+        <td>
+          {{if not .Enabled}}<span class="badge muted">disabled</span>{{end}}
+          <form method="post" action="/agents/{{.Name}}/delete" class="inline">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <button type="submit" class="linkbtn">delete</button>
+          </form>
+        </td>
       </tr>{{end}}
       </tbody>
     </table>
-    <p class="muted">The planner can dispatch workers under these personas (planner-worker mode).</p>
+    {{end}}
+    <p class="hint">Define personas you can assign per task (its instructions + default skills are applied). The planner can also dispatch workers under them.</p>
+    <form method="post" action="/agents">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Name<input type="text" name="name" placeholder="e.g. api-hunter" required></label>
+      <label>Role<input type="text" name="role" placeholder="one-line purpose shown when choosing"></label>
+      <label>Instructions<textarea name="instructions" rows="3" placeholder="How this persona should work (appended to its system prompt)"></textarea></label>
+      <label>Default skills <span class="muted">(comma-separated skill ids)</span><input type="text" name="skills" placeholder="offensive-api-security, offensive-jwt"></label>
+      <button type="submit" class="primary">Save agent</button>
+    </form>
   </section>
-  {{end}}
 
   {{with .Data.Lessons}}
   <section class="panel">
@@ -172,6 +186,12 @@
       <input type="hidden" name="company_id" value="{{.Data.Company.ID}}">
       <label>Goal<textarea name="goal" rows="2" placeholder="e.g. Enumerate the web surface and triage authentication weaknesses" required></textarea></label>
       <label>Model profile (optional)<input type="text" name="llm_profile" placeholder="default"></label>
+      <label>Agent persona (optional)
+        <select name="agent_profile">
+          <option value="">generic operator</option>
+          {{range .Data.Agents}}{{if .Enabled}}<option value="{{.Name}}">{{.Name}} — {{.Role}}</option>{{end}}{{end}}
+        </select>
+      </label>
       <fieldset class="skills">
         <legend>Skills ({{len .Data.Skills}} available — offensive ones are flagged; intrusive steps still require approval)</legend>
         <div class="skillgrid">
@@ -251,6 +271,11 @@
     {{if or (eq (printf "%s" .Data.Task.State) "running") (eq (printf "%s" .Data.Task.State) "blocked") (eq (printf "%s" .Data.Task.State) "pending")}}
     <form method="post" action="/tasks/{{.Data.Task.ID}}/cancel" class="inline">
       <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Cancel task</button>
+    </form>
+    {{end}}
+    {{if or (eq (printf "%s" .Data.Task.State) "failed") (eq (printf "%s" .Data.Task.State) "canceled") (eq (printf "%s" .Data.Task.State) "done")}}
+    <form method="post" action="/tasks/{{.Data.Task.ID}}/retry" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="primary">Retry task</button>
     </form>
     {{end}}
     <details class="confirm inline"><summary>Delete task</summary>

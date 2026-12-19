@@ -32,12 +32,24 @@ func newOpenAI(p config.LLMProfile, hc *http.Client) (Provider, error) {
 	// A key is required for api.openai.com but may be empty for a local
 	// gateway; we do not hard-fail here.
 	return &openaiClient{
-		base:      strings.TrimRight(base, "/"),
+		base:      normalizeOpenAIBase(base),
 		key:       p.APIKey,
 		model:     p.Model,
 		maxTokens: defaultMaxTokens(p),
 		hc:        hc,
 	}, nil
+}
+
+// normalizeOpenAIBase trims a trailing slash and a trailing "/v1" so operators
+// can paste either "http://host:1234" or the "http://host:1234/v1" that LM
+// Studio / Ollama / llama.cpp show in their UI — the request path already adds
+// "/v1/chat/completions", so an un-trimmed "/v1" would double it to a 404.
+func normalizeOpenAIBase(base string) string {
+	b := strings.TrimRight(strings.TrimSpace(base), "/")
+	if strings.HasSuffix(b, "/v1") {
+		b = strings.TrimSuffix(b, "/v1")
+	}
+	return strings.TrimRight(b, "/")
 }
 
 func (c *openaiClient) Name() string  { return "openai" }

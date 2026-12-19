@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"path/filepath"
 	"testing"
@@ -267,3 +268,126 @@ func TestAutoScopeResolvedIP(t *testing.T) {
 		t.Fatal("live policy should allow the auto-scoped IP")
 	}
 }
+
+// TestRetryTask: a task that ended (done/failed/canceled) can be re-run; the
+// retry resets the spend counter, records a task.retried audit entry, and
+// drives the task to completion again. A still-running/pending task is refused.
+func TestRetryTask(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "retry.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+
+	co, _ := st.CreateCompany(ctx, "acme")
+	_, _ = st.AddScopeRule(ctx, co.ID, "domain", "example.com", "authorized")
+	task, _ := st.CreateTask(ctx, domain.Task{
+		CompanyID: co.ID, Goal: "enumerate web",
+		Budget: domain.Budget{Turns: 10, ToolCalls: 10, WallClock: time.Minute},
+	})
+	// Simulate a prior failure with some spend already recorded.
+	_ = st.UpdateTaskSpent(ctx, task.ID, domain.Budget{Turns: 5, ToolCalls: 2})
+	_ = st.UpdateTaskState(ctx, task.ID, domain.TaskFailed, "llm error: boom")
+
+	newEng := func() *Engine {
+		fp := &fakeProvider{responses: []llm.Response{
+			{ToolCalls: []llm.ToolCall{call("complete", map[string]string{"summary": "done"})}},
+		}}
+		return &Engine{
+			Store: st, Cfg: config.Config{}, Skills: skills.NewRegistry(),
+			Guard:    guard.Rules{DenyExecutables: guard.DefaultDenyExecutables},
+			Provider: func(string) (llm.Provider, error) { return fp, nil },
+			Runner:   func(*scope.Policy, []string) sandbox.Runner { return &fakeRunner{} },
+		}
+	}
+
+	if err := newEng().RetryTask(ctx, task.ID, nil); err != nil {
+		t.Fatalf("RetryTask: %v", err)
+	}
+	got, _ := st.GetTask(ctx, task.ID)
+	if got.State != domain.TaskDone {
+		t.Fatalf("after retry state = %s, want done", got.State)
+	}
+	if got.Error != "" {
+		t.Fatalf("retry should clear prior error, got %q", got.Error)
+	}
+	// task.retried must be in the audit trail.
+	ev, _ := st.ListAudit(ctx, task.ID, 200)
+	var retried bool
+	for _, e := range ev {
+		if e.Kind == "task.retried" {
+			retried = true
+		}
+	}
+	if !retried {
+		t.Fatal("expected a task.retried audit entry")
+	}
+
+	// A running task cannot be retried.
+	_ = st.UpdateTaskState(ctx, task.ID, domain.TaskRunning, "")
+	if err := newEng().RetryTask(ctx, task.ID, nil); err == nil {
+		t.Fatal("retry of a running task should be refused")
+	}
+}
+
+// TestTaskAgentProfilePersisted: a task created with an agent persona round-trips
+// through the store so the single-agent runner can apply it.
+func TestTaskAgentProfilePersisted(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "agprof.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	task, _ := st.CreateTask(ctx, domain.Task{
+		CompanyID: co.ID, Goal: "x", AgentProfile: "web-breaker",
+		Budget: domain.Budget{Turns: 1, ToolCalls: 1, WallClock: time.Minute},
+	})
+	got, _ := st.GetTask(ctx, task.ID)
+	if got.AgentProfile != "web-breaker" {
+		t.Fatalf("agent_profile = %q, want web-breaker", got.AgentProfile)
+	}
+}
+
+func TestMergeSkills(t *testing.T) {
+	got := mergeSkills([]string{"a", "b"}, []string{"b", "c", ""})
+	want := []string{"a", "b", "c"}
+	if len(got) != len(want) {
+		t.Fatalf("mergeSkills = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("mergeSkills[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestTransientLLMError(t *testing.T) {
+	transient := []string{
+		"anthropic: http 500: Failed to generate a valid tool call",
+		"openai: http 503: upstream",
+		"http 429: rate limited",
+		"read tcp: connection reset by peer",
+		"context deadline exceeded: timeout",
+		"model is overloaded",
+	}
+	for _, s := range transient {
+		if !transientLLMError(errorsNew(s)) {
+			t.Errorf("expected transient: %q", s)
+		}
+	}
+	permanent := []string{
+		"anthropic: http 401: invalid api key",
+		"http 400: bad request",
+		"no healthy provider",
+	}
+	for _, s := range permanent {
+		if transientLLMError(errorsNew(s)) {
+			t.Errorf("expected permanent: %q", s)
+		}
+	}
+}
+
+func errorsNew(s string) error { return errors.New(s) }
