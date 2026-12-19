@@ -30,7 +30,47 @@ type view struct {
 	// Refresh, when > 0, emits a meta-refresh so the page auto-reloads every N
 	// seconds (used to follow a running task's command output without JS).
 	Refresh int
+	Nav     *navData
 	Data    any
+}
+
+// navData feeds the sidebar: the engagements and most-recent tasks so the
+// operator can jump straight to any of them (or its plan graph).
+type navData struct {
+	Companies []domain.Company
+	Tasks     []navTask
+}
+
+type navTask struct {
+	ID      string
+	Goal    string
+	Company string
+	State   string
+}
+
+// buildNav loads the sidebar's engagements + recent tasks. Best-effort: on any
+// store error it returns what it has so a page still renders.
+func (s *Server) buildNav(ctx context.Context) *navData {
+	n := &navData{}
+	companies, _ := s.Store.ListCompanies(ctx)
+	n.Companies = companies
+	name := map[string]string{}
+	for _, c := range companies {
+		name[c.ID] = c.Name
+	}
+	var all []domain.Task
+	for _, c := range companies {
+		ts, _ := s.Store.ListTasks(ctx, c.ID)
+		all = append(all, ts...)
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].CreatedAt.After(all[j].CreatedAt) })
+	for i, t := range all {
+		if i >= 8 {
+			break
+		}
+		n.Tasks = append(n.Tasks, navTask{ID: t.ID, Goal: t.Goal, Company: name[t.CompanyID], State: string(t.State)})
+	}
+	return n
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, v view) {
@@ -42,6 +82,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, v v
 	}
 	v.BrandName = brand.Name
 	v.Tagline = brand.Descriptor
+	if v.User != nil && v.Nav == nil {
+		v.Nav = s.buildNav(r.Context())
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := s.tmpl.ExecuteTemplate(w, name, v); err != nil {
 		slog.Error("template render failed", "tmpl", name, "err", err.Error())

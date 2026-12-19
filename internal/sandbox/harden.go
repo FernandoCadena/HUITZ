@@ -184,6 +184,12 @@ func (r *LocalRunner) pickWrapper() []string {
 	if choice == "" || choice == "none" {
 		return nil
 	}
+	// bwrap/firejail refuse to run with inherited capabilities ("Unexpected
+	// capabilities but not setuid") and would strip the caps raw-socket tools
+	// need anyway, so privileged mode runs tools unwrapped.
+	if r.Privileged {
+		return nil
+	}
 	firejail, haveFJ := lookInstalled("firejail")
 	bwrap, haveBW := lookInstalled("bwrap")
 

@@ -95,12 +95,15 @@ if [[ $PRIVILEGED -eq 1 ]]; then
   # 2) systemd drop-in: file caps only apply when NoNewPrivileges is off; also
   #    grant the caps ambiently so the dropped tool user keeps them.
   mkdir -p "$DROPIN_DIR"
+  # NoNewPrivileges must be OFF for the file capabilities set above to apply to
+  # the spawned tools. We do NOT set AmbientCapabilities: bubblewrap/firejail
+  # inherit them and abort ("Unexpected capabilities but not setuid"), and the
+  # file caps alone are enough. Privileged mode also disables the isolation
+  # wrapper (below), since it would strip those caps anyway.
   cat > "${DROPIN_DIR}/privileged.conf" <<'UNIT'
 [Service]
 # HUITZ --privileged: allow raw-socket pentest tools (nmap -sS/-sU/-O, masscan).
 NoNewPrivileges=false
-AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN CAP_NET_BIND_SERVICE
-CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE
 UNIT
   # 3) Passwordless sudo for the service user (you asked for sudo). Validated
   #    before install so a bad file never breaks sudo.
@@ -113,11 +116,17 @@ UNIT
     rm -f "${SUDOERS}.tmp"
     echo "    WARNING: sudoers validation failed; skipped"
   fi
-  # 4) Flag it in the env so the agent is told raw scans are available.
+  # 4) Flag it in the env so the agent is told raw scans are available, and turn
+  #    the isolation wrapper off (bwrap/firejail strip caps and choke on them).
   if ! grep -q '^HUITZ_PRIVILEGED=' "${ETC}/huitz.env" 2>/dev/null; then
     echo "HUITZ_PRIVILEGED=1" >> "${ETC}/huitz.env"
   else
     sed -i 's/^HUITZ_PRIVILEGED=.*/HUITZ_PRIVILEGED=1/' "${ETC}/huitz.env"
+  fi
+  if grep -q '^HUITZ_SANDBOX_WRAP=' "${ETC}/huitz.env" 2>/dev/null; then
+    sed -i 's/^HUITZ_SANDBOX_WRAP=.*/HUITZ_SANDBOX_WRAP=none/' "${ETC}/huitz.env"
+  else
+    echo "HUITZ_SANDBOX_WRAP=none" >> "${ETC}/huitz.env"
   fi
   echo "    NOTE: privileged mode relaxes service hardening (NoNewPrivileges off)."
 else

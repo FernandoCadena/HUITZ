@@ -103,12 +103,13 @@ func New(st *store.Store, cfg config.Config, reg *skills.Registry) *Engine {
 		},
 		Runner: func(policy *scope.Policy, extraEnv []string) sandbox.Runner {
 			return &sandbox.LocalRunner{
-				AllowExec: cfg.AllowToolExec,
-				Policy:    policy,
-				DataDir:   cfg.DataDir,
-				RunUser:   cfg.RunUser,
-				Wrap:      cfg.SandboxWrap,
-				ExtraEnv:  extraEnv,
+				AllowExec:  cfg.AllowToolExec,
+				Policy:     policy,
+				DataDir:    cfg.DataDir,
+				RunUser:    cfg.RunUser,
+				Wrap:       cfg.SandboxWrap,
+				Privileged: cfg.Privileged,
+				ExtraEnv:   extraEnv,
 			}
 		},
 	}

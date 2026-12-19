@@ -75,6 +75,11 @@ type LocalRunner struct {
 	// Wrap selects an isolation wrapper: "", "none", "firejail", "bwrap" or
 	// "auto".
 	Wrap string
+	// Privileged, when true, means the host grants raw-socket tools their
+	// capabilities (file caps / NoNewPrivileges off). bwrap/firejail strip caps
+	// and refuse to start under inherited caps ("unexpected capabilities"), so
+	// the isolation wrapper is skipped in this mode.
+	Privileged bool
 	// ExtraEnv is appended to the scrubbed environment of every spawned tool.
 	// The engine uses it to point HTTP(S)_PROXY and the CA-trust variables at the
 	// task's scope-enforcing egress proxy, so tool traffic is captured as

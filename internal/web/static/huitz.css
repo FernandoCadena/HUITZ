@@ -49,6 +49,18 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size
   border-radius:8px; font-size:.92em}
 .sidenav a:hover{background:var(--panel2); text-decoration:none}
 .sidenav .ico{color:var(--jade); width:16px; text-align:center}
+.sidegroup{margin-top:16px; overflow-y:auto}
+.sidelabel{color:var(--smoke); font-size:.68em; text-transform:uppercase; letter-spacing:.1em; margin:0 11px 6px}
+.sidelink{display:block; color:var(--ink); padding:6px 11px; border-radius:6px; font-size:.86em;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.sidelink:hover{background:var(--panel2); text-decoration:none}
+.sidelink .dot{display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:7px; background:var(--smoke)}
+.sidelink .dot.done{background:var(--jade)} .sidelink .dot.running{background:var(--gold)}
+.sidelink .dot.failed,.sidelink .dot.canceled{background:var(--danger)} .sidelink .dot.blocked{background:var(--gold)}
+.sidetask{display:flex; align-items:center; gap:2px}
+.sidetask .sidelink{flex:1; min-width:0}
+.sidegraph{color:var(--smoke); padding:6px 8px; border-radius:6px; font-size:1em}
+.sidegraph:hover{color:var(--jade); background:var(--panel2); text-decoration:none}
 .sidefoot{margin-top:auto; padding-top:14px; border-top:1px solid var(--line);
   display:flex; flex-direction:column; gap:6px; font-size:.85em}
 .sidefoot .who{color:var(--smoke)}

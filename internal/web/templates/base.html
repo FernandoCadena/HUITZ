@@ -17,6 +17,25 @@
     <a href="/"><span class="ico">▣</span> Dashboard</a>
     <a href="/settings"><span class="ico">⚙</span> Settings</a>
   </nav>
+  {{if .Nav}}
+  {{if .Nav.Companies}}
+  <div class="sidegroup">
+    <div class="sidelabel">Engagements</div>
+    {{range .Nav.Companies}}<a class="sidelink" href="/companies/{{.ID}}">{{.Name}}</a>{{end}}
+  </div>
+  {{end}}
+  {{if .Nav.Tasks}}
+  <div class="sidegroup">
+    <div class="sidelabel">Recent tasks</div>
+    {{range .Nav.Tasks}}
+    <div class="sidetask">
+      <a class="sidelink" href="/tasks/{{.ID}}" title="{{.Goal}}"><span class="dot {{.State}}"></span>{{.Goal}}</a>
+      <a class="sidegraph" href="/tasks/{{.ID}}/graph" title="Plan graph">⤳</a>
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+  {{end}}
   <div class="sidefoot">
     {{if .User}}<span class="who">{{.User.Username}}</span>{{end}}
     <form method="post" action="/logout" class="inline">
