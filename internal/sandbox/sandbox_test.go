@@ -71,3 +71,17 @@ func TestLocalExecRuns(t *testing.T) {
 		t.Fatalf("unexpected result: %+v", res.Command)
 	}
 }
+
+func TestExtractTargetsCommaSeparatedURLs(t *testing.T) {
+	argv := []string{"httpx", "-l", "http://186.241.79.147:80,http://186.241.79.147:443,http://186.241.79.147:8080", "-title", "-server"}
+	got := ExtractTargets(argv)
+	// All three URLs collapse to the single bare IP — and NO bogus token.
+	if len(got) != 1 || got[0] != "186.241.79.147" {
+		t.Fatalf("ExtractTargets = %v, want [186.241.79.147]", got)
+	}
+	// Space-separated multi-host also splits.
+	g2 := ExtractTargets([]string{"nmap", "-sT", "a.example.com b.example.com"})
+	if len(g2) != 2 || g2[0] != "a.example.com" || g2[1] != "b.example.com" {
+		t.Fatalf("space-split = %v, want two hosts", g2)
+	}
+}

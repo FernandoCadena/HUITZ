@@ -186,33 +186,44 @@ func ExtractTargets(argv []string) []string {
 		seen[h] = true
 		out = append(out, h)
 	}
-	for _, tok := range argv[1:] {
-		if tok == "" || strings.HasPrefix(tok, "-") {
+	for _, raw := range argv[1:] {
+		if raw == "" || strings.HasPrefix(raw, "-") {
 			continue
 		}
-		if i := strings.Index(tok, "://"); i >= 0 {
-			rest := tok[i+3:]
-			rest = strings.TrimPrefix(rest, "//")
-			host := rest
-			if j := strings.IndexAny(rest, "/?#"); j >= 0 {
-				host = rest[:j]
+		// A single argv token may pack several targets separated by commas or
+		// whitespace (e.g. httpx's `-l http://h:80,http://h:443,...`). Split so
+		// each URL/host is parsed on its own instead of being mangled into one
+		// bogus token like "186.241.79.147:80,http:".
+		for _, tok := range strings.FieldsFunc(raw, func(r rune) bool {
+			return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+		}) {
+			if tok == "" || strings.HasPrefix(tok, "-") {
+				continue
 			}
-			if at := strings.LastIndex(host, "@"); at >= 0 {
-				host = host[at+1:]
+			if i := strings.Index(tok, "://"); i >= 0 {
+				rest := tok[i+3:]
+				rest = strings.TrimPrefix(rest, "//")
+				host := rest
+				if j := strings.IndexAny(rest, "/?#"); j >= 0 {
+					host = rest[:j]
+				}
+				if at := strings.LastIndex(host, "@"); at >= 0 {
+					host = host[at+1:]
+				}
+				host = strings.Trim(host, "[]")
+				if h, _, err := splitHostMaybePort(host); err == nil {
+					host = h
+				}
+				add(host)
+				continue
 			}
-			host = strings.Trim(host, "[]")
-			if h, _, err := splitHostMaybePort(host); err == nil {
-				host = h
+			if looksLikeHost(tok) {
+				h := tok
+				if hh, _, err := splitHostMaybePort(tok); err == nil {
+					h = hh
+				}
+				add(strings.Trim(h, "[]"))
 			}
-			add(host)
-			continue
-		}
-		if looksLikeHost(tok) {
-			h := tok
-			if hh, _, err := splitHostMaybePort(tok); err == nil {
-				h = hh
-			}
-			add(strings.Trim(h, "[]"))
 		}
 	}
 	return out
