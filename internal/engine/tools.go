@@ -103,6 +103,11 @@ func buildToolSpecs() []llm.ToolSpec {
 			}, "title", "severity", "summary"),
 		},
 		{
+			Name:        "run_playbook",
+			Description: "Run the deterministic playbook for a methodology phase: HUITZ executes the standard, correctly-formed tool sequence for that phase against the in-scope targets (recon = subfinder/host/nmap/whatweb; vuln-analysis = nuclei/nikto/ffuf), parsing results into the asset graph and findings. Use this to cover a phase reliably instead of hand-typing each command; then reason over the results and advance_phase. Args: phase (defaults to the current phase).",
+			Schema:      obj(map[string]any{"phase": str}),
+		},
+		{
 			Name:        "advance_phase",
 			Description: "Advance the methodology to the next phase (recon → vuln-analysis → exploitation → lateral-movement → privesc → reporting). Call this at a phase boundary with your REASONING for advancing (what you concluded from this phase) and your PLAN for the next phase (what it needs and how you will approach it). This is the decision point between phases — do not skip it.",
 			Schema: obj(map[string]any{
@@ -181,6 +186,8 @@ func (a *agent) dispatch(ctx context.Context, tc llm.ToolCall) (string, control)
 		return a.doAskOperator(ctx, tc.Input)
 	case "record_lesson":
 		return a.doRecordLesson(ctx, tc.Input)
+	case "run_playbook":
+		return a.doRunPlaybook(ctx, tc.Input)
 	case "advance_phase":
 		return a.doAdvancePhase(ctx, tc.Input)
 	case "record_conclusion":

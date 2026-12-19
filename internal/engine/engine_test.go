@@ -551,3 +551,45 @@ func TestAdvancePhaseAndConclusion(t *testing.T) {
 		t.Fatalf("conclusion not saved correctly: %+v", cs)
 	}
 }
+
+// TestRunPlaybookExecutesPhaseSteps: run_playbook builds targets from scope+assets
+// and runs the recon steps through the normal path (fakeRunner), recording commands.
+func TestRunPlaybookExecutesPhaseSteps(t *testing.T) {
+	st, _ := store.Open(filepath.Join(t.TempDir(), "pb.db"))
+	defer st.Close()
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	_, _ = st.AddScopeRule(ctx, co.ID, "domain", "*.example.com", "ok")
+	task, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "g", AutoApprove: true,
+		Budget: domain.Budget{Turns: 50, ToolCalls: 50, WallClock: time.Minute}})
+
+	// Targets: wildcard domain → bare "example.com"; default https URL added.
+	eng := &Engine{Store: st, Cfg: config.Config{AllowToolExec: false}, Skills: skills.NewRegistry(),
+		Guard:  guard.Rules{DenyExecutables: guard.DefaultDenyExecutables},
+		Runner: func(*scope.Policy, []string) sandbox.Runner { return &fakeRunner{} }}
+	tg := eng.buildTargets(ctx, co.ID)
+	if len(tg.Domains) != 1 || tg.Domains[0] != "example.com" {
+		t.Fatalf("buildTargets domains = %v, want [example.com]", tg.Domains)
+	}
+	foundURL := false
+	for _, u := range tg.WebURLs {
+		if u == "https://example.com" {
+			foundURL = true
+		}
+	}
+	if !foundURL {
+		t.Fatalf("buildTargets should add https://example.com, got %v", tg.WebURLs)
+	}
+
+	a := &agent{eng: eng, task: task, policy: &scope.Policy{}, runner: &fakeRunner{}, started: time.Now()}
+	msg, ctrl := a.doRunPlaybook(ctx, mustJSONRaw(map[string]string{"phase": "recon"}))
+	if ctrl == ctrlBlock {
+		t.Fatalf("playbook should not block under auto-approve: %s", msg)
+	}
+	cmds, _ := st.ListCommands(ctx, task.ID)
+	if len(cmds) == 0 {
+		t.Fatalf("expected playbook to run commands, got 0; msg=%s", msg)
+	}
+}
+
+func mustJSONRaw(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
