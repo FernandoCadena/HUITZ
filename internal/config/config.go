@@ -185,7 +185,7 @@ func Load() (Config, error) {
 		DefaultBudget: domain.Budget{
 			// A full phased engagement (recon → … → privesc) needs headroom,
 			// especially with weaker models that spend turns without a tool call.
-			Turns:     envInt("HUITZ_BUDGET_TURNS", 200),
+			Turns:     envInt("HUITZ_BUDGET_TURNS", 1000),
 			Tokens:    envInt("HUITZ_BUDGET_TOKENS", 2000000),
 			ToolCalls: envInt("HUITZ_BUDGET_TOOL_CALLS", 500),
 			WallClock: time.Duration(envInt("HUITZ_BUDGET_WALL_MINUTES", 120)) * time.Minute,
