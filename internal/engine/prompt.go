@@ -347,6 +347,7 @@ func pathsGuidance(execMode string, privileged bool) string {
 	}
 	b.WriteString("- Use absolute paths that actually EXIST on this host. Do not invent paths (e.g. there is no /opt/wordlists).\n")
 	b.WriteString("- The FIRST argv element is the program itself: [\"nmap\",\"-sT\",\"-Pn\",\"host\"], never [\"-sT\",\"host\"]. Include curl/nc/httpx/etc. explicitly.\n")
+	b.WriteString("- Content discovery (ffuf/gobuster/feroxbuster/dirb): `-w` is a wordlist FILE path, NOT an inline list. Use a real file (e.g. /usr/share/wordlists/dirb/common.txt). To check just a handful of known paths, curl each (curl -skI https://host/admin) instead of ffuf.\n")
 	if privileged {
 		b.WriteString("- PRIVILEGED host: raw-socket scans are available (nmap has CAP_NET_RAW). You MAY use -sS (SYN), -sU (UDP), -O (OS detect), -sV and masscan. Still prefer -n and a bounded port set. Use -Pn when host discovery is blocked.\n")
 	} else {

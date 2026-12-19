@@ -713,3 +713,22 @@ func (e *errProvider) Model() string { return e.model }
 func (e *errProvider) Chat(context.Context, llm.Request) (llm.Response, error) {
 	return llm.Response{}, errors.New("dial tcp: no route to host")
 }
+
+func TestPreflightWordlist(t *testing.T) {
+	// Inline list → rejected.
+	if m := preflightWordlist([]string{"ffuf", "-u", "https://x/FUZZ", "-w", "admin,login,manage"}); !strings.Contains(m, "expects a wordlist FILE") {
+		t.Fatalf("inline -w should be rejected, got %q", m)
+	}
+	// A real file path → allowed.
+	if m := preflightWordlist([]string{"ffuf", "-u", "https://x/FUZZ", "-w", "/usr/share/wordlists/dirb/common.txt"}); m != "" {
+		t.Fatalf("file path -w should pass, got %q", m)
+	}
+	// ffuf file:KEYWORD form with a path → allowed.
+	if m := preflightWordlist([]string{"ffuf", "-w", "/tmp/w.txt:FUZZ", "-u", "https://x/FUZZ"}); m != "" {
+		t.Fatalf("file:KEYWORD should pass, got %q", m)
+	}
+	// Non-wordlist tool → ignored.
+	if m := preflightWordlist([]string{"nmap", "-w", "x,y"}); m != "" {
+		t.Fatalf("non-wordlist tool should be ignored, got %q", m)
+	}
+}

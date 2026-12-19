@@ -312,6 +312,13 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 		a.eng.audit(ctx, a.task, "tool.not_installed", msg, map[string]string{"argv": strings.Join(in.Argv, " ")})
 		return msg, ctrlContinue
 	}
+	// Preflight: a content-discovery tool's -w is a wordlist FILE, not an inline
+	// list of words. Catches `ffuf -w admin,login,...` (the model's habit), which
+	// otherwise stat()s each word as a missing file.
+	if msg := preflightWordlist(in.Argv); msg != "" {
+		a.eng.audit(ctx, a.task, "tool.bad_wordlist", msg, map[string]string{"argv": strings.Join(in.Argv, " ")})
+		return msg, ctrlContinue
+	}
 
 	// Tool-call budget.
 	if a.task.Budget.ToolCalls > 0 && a.task.Spent.ToolCalls >= a.task.Budget.ToolCalls {
@@ -823,6 +830,55 @@ func isTargetNotProgram(s string) bool {
 		return true // a bare IP address
 	}
 	return false
+}
+
+// wordlistTools take a -w/--wordlist that must be a FILE path on disk.
+var wordlistTools = map[string]bool{"ffuf": true, "gobuster": true, "feroxbuster": true, "dirb": true, "wfuzz": true, "dirsearch": true}
+
+// preflightWordlist returns a corrective message when a content-discovery tool is
+// given an inline word list instead of a wordlist FILE path (the usual weak-model
+// mistake: `ffuf -w admin,login,manage`). "" means the command looks fine.
+func preflightWordlist(argv []string) string {
+	if len(argv) == 0 || !wordlistTools[strings.ToLower(baseExe(argv[0]))] {
+		return ""
+	}
+	for i := 0; i < len(argv); i++ {
+		a := argv[i]
+		val := ""
+		switch {
+		case (a == "-w" || a == "--wordlist") && i+1 < len(argv):
+			val = argv[i+1]
+		case strings.HasPrefix(a, "-w="):
+			val = strings.TrimPrefix(a, "-w=")
+		case strings.HasPrefix(a, "--wordlist="):
+			val = strings.TrimPrefix(a, "--wordlist=")
+		}
+		if val == "" {
+			continue
+		}
+		// A real wordlist is a path (has "/") or a .txt/.lst file. If no
+		// comma-separated part looks like a file, it is an inline list.
+		looksFile := false
+		for _, part := range strings.Split(val, ",") {
+			p := part
+			if j := strings.IndexByte(p, ':'); j >= 0 { // ffuf's file:KEYWORD form
+				p = p[:j]
+			}
+			if strings.Contains(p, "/") || strings.HasSuffix(p, ".txt") || strings.HasSuffix(p, ".lst") {
+				looksFile = true
+				break
+			}
+		}
+		if !looksFile {
+			hint := "use a wordlist FILE path"
+			if dirs := existingWordlistPaths(); len(dirs) > 0 {
+				hint = "use a wordlist file that exists here, e.g. " + dirs[0]
+			}
+			return "`-w` expects a wordlist FILE, not inline words. You passed `" + val + "`. " + hint +
+				". For just a few known paths, curl each instead (e.g. curl -skI https://host/admin). Then retry."
+		}
+	}
+	return ""
 }
 
 // doAdvancePhase records the between-phase decision (reasoning + plan) and moves
