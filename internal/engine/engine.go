@@ -388,21 +388,18 @@ func (a *agent) loop(ctx context.Context) error {
 		// inject them into the context so the run can be redirected live.
 		a.drainDirectives(ctx)
 
-		resp, err := chatWithRetry(ctx, a.provider, llm.Request{
+		resp, prov, pname, err := e.chatWithFallback(ctx, a.task, a.providerName, a.provider, llm.Request{
 			System:    system,
 			Messages:  a.messages,
 			Tools:     agentTools(),
 			MaxTokens: a.eng.Cfg.LLM.MaxTokens,
-		}, func(attempt int, retryErr error) {
-			e.audit(ctx, a.task, "llm.retry",
-				fmt.Sprintf("transient LLM error (attempt %d), retrying: %s", attempt, retryErr.Error()), nil)
 		})
+		a.provider, a.providerName = prov, pname
 		if err != nil {
-			e.reportLLM(a.providerName, false)
 			e.audit(ctx, a.task, "llm.error", err.Error(), nil)
-			return e.finish(ctx, a.task, domain.TaskFailed, "llm error: "+err.Error())
+			return e.finish(ctx, a.task, domain.TaskFailed,
+				"llm error: "+err.Error()+" — check the model host is reachable")
 		}
-		e.reportLLM(a.providerName, true)
 		// Account for the turn.
 		a.task.Spent.Turns++
 		a.task.Spent.Tokens += resp.Usage.Total()
@@ -665,6 +662,43 @@ func (a *agent) drainDirectives(ctx context.Context) {
 }
 
 // mergeSkills unions two skill-id lists, preserving order and dropping dups.
+// chatWithFallback runs a chat with retries and, if the provider still fails
+// (e.g. its host is unreachable), falls back once to another reachable pool
+// provider before giving up — so one dead model in the pool does not kill the
+// task. It reports health and returns the provider/name actually used so the
+// caller can keep using it.
+func (e *Engine) chatWithFallback(ctx context.Context, task domain.Task, provName string, prov llm.Provider, req llm.Request) (llm.Response, llm.Provider, string, error) {
+	onRetry := func(n int, err error) {
+		e.audit(ctx, task, "llm.retry", fmt.Sprintf("transient LLM error (attempt %d): %s", n, err.Error()), nil)
+	}
+	resp, err := chatWithRetry(ctx, prov, req, onRetry)
+	if err == nil {
+		e.reportLLM(provName, true)
+		return resp, prov, provName, nil
+	}
+	e.reportLLM(provName, false)
+	if alt, altName, ok := e.fallbackProvider(ctx, prov); ok {
+		e.audit(ctx, task, "llm.fallback", "provider failed, falling back to "+altName+": "+err.Error(), map[string]string{"from": prov.Model(), "to": alt.Model()})
+		if r2, e2 := chatWithRetry(ctx, alt, req, onRetry); e2 == nil {
+			e.reportLLM(altName, true)
+			return r2, alt, altName, nil
+		}
+	}
+	return resp, prov, provName, err
+}
+
+// fallbackProvider returns a pool/override provider whose model differs from
+// current (preferring the worker, then any, then planner role), so a failed lead
+// provider can hand off to a reachable one.
+func (e *Engine) fallbackProvider(ctx context.Context, current llm.Provider) (llm.Provider, string, bool) {
+	for _, role := range []string{"worker", "any", "planner"} {
+		if p, name, _, err := e.providerFor(ctx, role, ""); err == nil && p != nil && p.Model() != current.Model() {
+			return p, name, true
+		}
+	}
+	return nil, "", false
+}
+
 // chatWithRetry calls the provider, retrying a few times on transient errors
 // before giving up. Weak local models (e.g. small quantized models behind LM
 // Studio / Ollama) intermittently emit malformed tool calls that gateways

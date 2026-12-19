@@ -31,18 +31,18 @@ func (e *Engine) runPlannerWorker(ctx context.Context, p *planner) error {
 			return e.finish(ctx, p.task, domain.TaskDone, "stopped: "+st.Reason)
 		}
 
-		resp, err := p.provider.Chat(ctx, llm.Request{
+		resp, prov, pname, err := e.chatWithFallback(ctx, p.task, p.providerName, p.provider, llm.Request{
 			System:    p.systemPrompt(ctx),
 			Messages:  p.messages,
 			Tools:     plannerToolSpecs,
 			MaxTokens: e.Cfg.LLM.MaxTokens,
 		})
+		p.provider, p.providerName = prov, pname
 		if err != nil {
-			e.reportLLM(p.providerName, false)
 			e.audit(ctx, p.task, "llm.error", err.Error(), nil)
-			return e.finish(ctx, p.task, domain.TaskFailed, "planner llm error: "+err.Error())
+			return e.finish(ctx, p.task, domain.TaskFailed,
+				"planner llm error: "+err.Error()+" — check the planner model host is reachable, or remove it from the LLM pool")
 		}
-		e.reportLLM(p.providerName, true)
 		p.task.Spent.Turns++
 		p.task.Spent.Tokens += resp.Usage.Total()
 		_ = e.Store.UpdateTaskSpent(ctx, p.task.ID, p.task.Spent)

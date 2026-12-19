@@ -674,3 +674,42 @@ func TestFindingProofGate(t *testing.T) {
 		t.Fatalf("low severity should record without proof, got %q", msg3)
 	}
 }
+
+// TestChatWithFallback: when the primary provider errors, it falls back to a
+// reachable pool provider and returns that one.
+func TestChatWithFallback(t *testing.T) {
+	st := mustStore(t)
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	task, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "g"})
+
+	// Primary always errors; a worker-role pool member answers.
+	good := &fakeNamed{fakeProvider{responses: []llm.Response{{Text: "ok"}}}, "good-model"}
+	e := &Engine{Store: st, Cfg: config.Config{}}
+	e.Provider = func(string) (llm.Provider, error) { return good, nil } // used as the fallback via providerFor
+	bad := &errProvider{model: "bad-model"}
+
+	resp, prov, name, err := e.chatWithFallback(ctx, task, "bad", bad, llm.Request{})
+	if err != nil {
+		t.Fatalf("fallback should succeed via the pool, got err %v", err)
+	}
+	if prov.Model() != "good-model" || resp.Text != "ok" {
+		t.Fatalf("expected fallback to good-model, got %s / %q (name %s)", prov.Model(), resp.Text, name)
+	}
+}
+
+type fakeNamed struct {
+	fakeProvider
+	model string
+}
+
+func (f *fakeNamed) Name() string  { return "fake" }
+func (f *fakeNamed) Model() string { return f.model }
+
+type errProvider struct{ model string }
+
+func (e *errProvider) Name() string  { return "err" }
+func (e *errProvider) Model() string { return e.model }
+func (e *errProvider) Chat(context.Context, llm.Request) (llm.Response, error) {
+	return llm.Response{}, errors.New("dial tcp: no route to host")
+}
