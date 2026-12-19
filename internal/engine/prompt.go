@@ -107,7 +107,7 @@ METHOD
 	}
 	b.WriteString("  A rule like `*.example.com` (or `.example.com`) means example.com AND every subdomain are in scope. The `*.` is scope notation, NOT a literal argument: never pass `*.example.com` to a tool. For subdomain enumeration (subfinder -d, amass -d, dnsrecon -d) pass the bare registrable domain `example.com`. For a specific host use its full name, e.g. `www.example.com`.\n")
 	b.WriteString("\nPATHS & INVOCATION\n")
-	b.WriteString(pathsGuidance(a.eng.Cfg.ExecMode))
+	b.WriteString(pathsGuidance(a.eng.Cfg.ExecMode, a.eng.Cfg.Privileged))
 
 	b.WriteString("\nWEB TARGETS — SCHEME, HOST, PORT\n")
 	b.WriteString(webTargetGuidance())
@@ -333,7 +333,7 @@ func methodologyGuidance(current domain.Phase) string {
 	return b.String()
 }
 
-func pathsGuidance(execMode string) string {
+func pathsGuidance(execMode string, privileged bool) string {
 	var b strings.Builder
 	if execMode == "session" {
 		b.WriteString("- Commands run in a persistent shell: pipes, redirects and `&` work. Still pass real, existing paths.\n")
@@ -342,7 +342,11 @@ func pathsGuidance(execMode string) string {
 	}
 	b.WriteString("- Use absolute paths that actually EXIST on this host. Do not invent paths (e.g. there is no /opt/wordlists).\n")
 	b.WriteString("- The FIRST argv element is the program itself: [\"nmap\",\"-sT\",\"-Pn\",\"host\"], never [\"-sT\",\"host\"]. Include curl/nc/httpx/etc. explicitly.\n")
-	b.WriteString("- UNPRIVILEGED sandbox: tools run as a non-root user WITHOUT raw-socket/CAP_NET_RAW. So for nmap always use a TCP connect scan and skip ICMP host discovery: `nmap -sT -Pn -n -F host` (or -p <ports>). Do NOT use -sS, -sU, -O, -sA or `masscan` — they need root and fail with \"Couldn't open a raw socket: Operation not permitted\". For a quick single-port liveness check, `nc -zv host PORT` works. Default ping is also raw, hence -Pn.\n")
+	if privileged {
+		b.WriteString("- PRIVILEGED host: raw-socket scans are available (nmap has CAP_NET_RAW). You MAY use -sS (SYN), -sU (UDP), -O (OS detect), -sV and masscan. Still prefer -n and a bounded port set. Use -Pn when host discovery is blocked.\n")
+	} else {
+		b.WriteString("- UNPRIVILEGED sandbox: tools run as a non-root user WITHOUT raw-socket/CAP_NET_RAW. So for nmap always use a TCP connect scan and skip ICMP host discovery: `nmap -sT -Pn -n -F host` (or -p <ports>). Do NOT use -sS, -sU, -O, -sA or `masscan` — they need root and fail with \"Couldn't open a raw socket: Operation not permitted\". For a quick single-port liveness check, `nc -zv host PORT` works. Default ping is also raw, hence -Pn.\n")
+	}
 	b.WriteString("- Target the authorized hostname/CIDR from the scope. To scan by IP, first resolve the in-scope domain (e.g. run `host`/`dnsx`): HUITZ auto-adds the resolved IP to scope, after which you can target it. A raw IP that no in-scope domain has resolved to is refused (and internal/reserved IPs are never in scope).\n")
 	if dirs := existingWordlistPaths(); len(dirs) > 0 {
 		b.WriteString("- Wordlists available on this host:\n")

@@ -61,6 +61,12 @@ type Config struct {
 	//     for later commands). Every command is still guard/scope vetted first.
 	ExecMode string
 
+	// Privileged indicates the host is set up to run raw-socket tools with the
+	// needed capabilities (nmap SYN/UDP/OS scans, masscan) — see install-kali.sh
+	// --privileged. It only changes guidance given to the agent; the actual
+	// privilege comes from the host (file capabilities / systemd / sudoers).
+	Privileged bool
+
 	// Orchestrator selects how the engine drives a task: "single" (one agent
 	// loop, the default) or "planner-worker" (a planner picks the next surface
 	// from the coverage frontier and dispatches a bounded worker to explore it).
@@ -199,6 +205,7 @@ func Load() (Config, error) {
 		},
 		LLMPool:       parseLLMPool(os.Getenv("HUITZ_LLM_POOL")),
 		AllowToolExec: envBool("HUITZ_ALLOW_TOOL_EXEC", false),
+		Privileged:    envBool("HUITZ_PRIVILEGED", false),
 		RunUser:       strings.TrimSpace(os.Getenv("HUITZ_RUN_USER")),
 		SandboxWrap:   strings.ToLower(env("HUITZ_SANDBOX_WRAP", "none")),
 		AllowPrefixes: parsePrefixes(os.Getenv("HUITZ_ALLOW_PREFIXES")),

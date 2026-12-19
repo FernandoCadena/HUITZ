@@ -635,14 +635,14 @@ func TestWebSearchTool(t *testing.T) {
 // pathsGuidance warns against shell constructs in sandbox mode and against
 // inventing paths.
 func TestPathsGuidance(t *testing.T) {
-	sb := pathsGuidance("sandbox")
+	sb := pathsGuidance("sandbox", false)
 	if !strings.Contains(sb, "no shell") || !strings.Contains(sb, "process substitution") {
 		t.Fatalf("sandbox guidance missing no-shell rule: %q", sb)
 	}
 	if !strings.Contains(sb, "/opt/wordlists") {
 		t.Fatalf("guidance should warn against invented paths: %q", sb)
 	}
-	se := pathsGuidance("session")
+	se := pathsGuidance("session", false)
 	if !strings.Contains(se, "persistent shell") {
 		t.Fatalf("session guidance wrong: %q", se)
 	}

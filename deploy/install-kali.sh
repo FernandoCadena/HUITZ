@@ -7,6 +7,12 @@
 #
 #     sudo ./deploy/install-kali.sh
 #
+# Flags:
+#   --no-bbot      skip installing the bbot OSINT orchestrator
+#   --privileged   grant raw-socket tools (nmap -sS/-sU/-O, masscan) the needed
+#                  capabilities + passwordless sudo for the service user
+#                  (relaxes hardening; re-run without it to revert)
+#
 # It is idempotent: re-running updates the binary and skills, preserves the
 # existing /etc/huitz/huitz.env.
 set -euo pipefail
@@ -19,9 +25,15 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # bbot (external OSINT orchestrator) is installed by default; --no-bbot skips it.
 INSTALL_BBOT=1
+# --privileged grants the service the privileges raw-socket tools need (nmap SYN/
+# UDP/OS scans, masscan): file capabilities on those binaries, a systemd drop-in
+# that allows them, and passwordless sudo for the service user. Off by default
+# (the sandbox otherwise runs unprivileged).
+PRIVILEGED=0
 for arg in "$@"; do
   case "$arg" in
     --no-bbot) INSTALL_BBOT=0 ;;
+    --privileged) PRIVILEGED=1 ;;
   esac
 done
 
@@ -66,6 +78,58 @@ fi
 
 echo "==> Installing systemd unit"
 install -m 0644 "${REPO_ROOT}/deploy/huitz.service" /etc/systemd/system/huitz.service
+
+DROPIN_DIR=/etc/systemd/system/huitz.service.d
+SUDOERS=/etc/sudoers.d/huitz
+if [[ $PRIVILEGED -eq 1 ]]; then
+  echo "==> Privileged mode: granting raw-socket capabilities + sudo"
+  # 1) File capabilities on the raw-socket tools (least privilege: net only).
+  for t in nmap masscan nping hping3 arp-scan netdiscover; do
+    p="$(command -v "$t" 2>/dev/null || true)"
+    if [[ -n "$p" ]]; then
+      setcap cap_net_raw,cap_net_admin,cap_net_bind_service+eip "$p" 2>/dev/null \
+        && echo "    setcap $t ($p)" \
+        || echo "    WARNING: setcap failed for $t ($p)"
+    fi
+  done
+  # 2) systemd drop-in: file caps only apply when NoNewPrivileges is off; also
+  #    grant the caps ambiently so the dropped tool user keeps them.
+  mkdir -p "$DROPIN_DIR"
+  cat > "${DROPIN_DIR}/privileged.conf" <<'UNIT'
+[Service]
+# HUITZ --privileged: allow raw-socket pentest tools (nmap -sS/-sU/-O, masscan).
+NoNewPrivileges=false
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE
+UNIT
+  # 3) Passwordless sudo for the service user (you asked for sudo). Validated
+  #    before install so a bad file never breaks sudo.
+  echo "${USER_NAME} ALL=(ALL) NOPASSWD: ALL" > "${SUDOERS}.tmp"
+  chmod 0440 "${SUDOERS}.tmp"
+  if visudo -cf "${SUDOERS}.tmp" >/dev/null 2>&1; then
+    mv "${SUDOERS}.tmp" "${SUDOERS}"
+    echo "    sudoers: ${USER_NAME} NOPASSWD: ALL"
+  else
+    rm -f "${SUDOERS}.tmp"
+    echo "    WARNING: sudoers validation failed; skipped"
+  fi
+  # 4) Flag it in the env so the agent is told raw scans are available.
+  if ! grep -q '^HUITZ_PRIVILEGED=' "${ETC}/huitz.env" 2>/dev/null; then
+    echo "HUITZ_PRIVILEGED=1" >> "${ETC}/huitz.env"
+  else
+    sed -i 's/^HUITZ_PRIVILEGED=.*/HUITZ_PRIVILEGED=1/' "${ETC}/huitz.env"
+  fi
+  echo "    NOTE: privileged mode relaxes service hardening (NoNewPrivileges off)."
+else
+  # Re-running without --privileged reverts to the hardened defaults.
+  if [[ -f "${DROPIN_DIR}/privileged.conf" || -f "${SUDOERS}" ]]; then
+    echo "==> Removing privileged mode (run with --privileged to re-enable)"
+    rm -f "${DROPIN_DIR}/privileged.conf" "${SUDOERS}"
+    rmdir "${DROPIN_DIR}" 2>/dev/null || true
+    sed -i 's/^HUITZ_PRIVILEGED=.*/HUITZ_PRIVILEGED=0/' "${ETC}/huitz.env" 2>/dev/null || true
+  fi
+fi
+
 systemctl daemon-reload
 systemctl enable huitz.service >/dev/null 2>&1 || true
 
