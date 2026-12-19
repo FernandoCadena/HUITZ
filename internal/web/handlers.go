@@ -410,13 +410,28 @@ func (s *Server) postTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	selSkills := r.PostForm["skills"]
+	// Default to ALL available skills when the operator selects none, so the agent
+	// always has its methodology/playbooks instead of running "skills: none".
+	if len(selSkills) == 0 {
+		for _, sk := range s.Skills.List() {
+			selSkills = append(selSkills, sk.ID)
+		}
+	}
+	// Optional per-task budget overrides (blank = the configured default).
+	budget := s.Cfg.DefaultBudget
+	if v, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("budget_turns"))); err == nil && v > 0 {
+		budget.Turns = v
+	}
+	if v, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("budget_tool_calls"))); err == nil && v > 0 {
+		budget.ToolCalls = v
+	}
 	task, err := s.Store.CreateTask(ctx, domain.Task{
 		CompanyID:    companyID,
 		Goal:         goal,
 		LLMProfile:   strings.TrimSpace(r.PostFormValue("llm_profile")),
 		AgentProfile: strings.TrimSpace(r.PostFormValue("agent_profile")),
 		Skills:       selSkills,
-		Budget:       s.Cfg.DefaultBudget,
+		Budget:       budget,
 		// Start with auto-approve on when the operator ticked the box, so the run
 		// never pauses for sign-off.
 		AutoApprove: r.PostFormValue("auto_approve") == "1",

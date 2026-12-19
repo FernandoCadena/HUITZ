@@ -183,10 +183,12 @@ func Load() (Config, error) {
 		DataDir:  env("HUITZ_DATA_DIR", "huitz-data"),
 		APIToken: strings.TrimSpace(os.Getenv("HUITZ_API_TOKEN")),
 		DefaultBudget: domain.Budget{
-			Turns:     envInt("HUITZ_BUDGET_TURNS", 40),
-			Tokens:    envInt("HUITZ_BUDGET_TOKENS", 400000),
-			ToolCalls: envInt("HUITZ_BUDGET_TOOL_CALLS", 120),
-			WallClock: time.Duration(envInt("HUITZ_BUDGET_WALL_MINUTES", 30)) * time.Minute,
+			// A full phased engagement (recon → … → privesc) needs headroom,
+			// especially with weaker models that spend turns without a tool call.
+			Turns:     envInt("HUITZ_BUDGET_TURNS", 200),
+			Tokens:    envInt("HUITZ_BUDGET_TOKENS", 2000000),
+			ToolCalls: envInt("HUITZ_BUDGET_TOOL_CALLS", 500),
+			WallClock: time.Duration(envInt("HUITZ_BUDGET_WALL_MINUTES", 120)) * time.Minute,
 		},
 		LLM: LLMProfile{
 			Provider:  strings.ToLower(env("HUITZ_LLM_PROVIDER", "anthropic")),

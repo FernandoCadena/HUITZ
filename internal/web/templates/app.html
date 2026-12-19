@@ -198,6 +198,11 @@
         {{range sortSkills .Data.Skills}}<label class="chk"><input type="checkbox" name="skills" value="{{.ID}}"> <span>{{.ID}}{{if .Offensive}} <em class="off">offensive</em>{{end}}</span></label>{{end}}
         </div>
       </fieldset>
+      <p class="hint">Leave skills unchecked to enable ALL of them (full methodology).</p>
+      <div class="row">
+        <label>Turn budget <span class="muted">(blank = default)</span><input type="number" name="budget_turns" min="1" placeholder="200"></label>
+        <label>Tool-call budget <span class="muted">(blank = default)</span><input type="number" name="budget_tool_calls" min="1" placeholder="500"></label>
+      </div>
       <label class="chk"><input type="checkbox" name="auto_approve" value="1"> <span>Auto-approve intrusive steps <em class="muted">(run without pausing for sign-off; scope + hard denies still enforced)</em></span></label>
       <button type="submit" class="primary">Launch</button>
     </form>
