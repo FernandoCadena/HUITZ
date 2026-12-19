@@ -83,14 +83,23 @@ DROPIN_DIR=/etc/systemd/system/huitz.service.d
 SUDOERS=/etc/sudoers.d/huitz
 if [[ $PRIVILEGED -eq 1 ]]; then
   echo "==> Privileged mode: granting raw-socket capabilities + sudo"
-  # 1) File capabilities on the raw-socket tools (least privilege: net only).
-  for t in nmap masscan nping hping3 arp-scan netdiscover; do
+  # 1) File capability on the raw-socket scanners. ONLY cap_net_raw (open raw
+  #    sockets) — NOT cap_net_admin, which could let a tool reconfigure the VM's
+  #    interfaces/routes and knock out networking. And only nmap/masscan: the ARP
+  #    tools (arp-scan, netdiscover) are intentionally left unprivileged so they
+  #    cannot flood the local segment and disrupt a VMware host link.
+  for t in nmap masscan; do
     p="$(command -v "$t" 2>/dev/null || true)"
     if [[ -n "$p" ]]; then
-      setcap cap_net_raw,cap_net_admin,cap_net_bind_service+eip "$p" 2>/dev/null \
+      setcap cap_net_raw+eip "$p" 2>/dev/null \
         && echo "    setcap $t ($p)" \
         || echo "    WARNING: setcap failed for $t ($p)"
     fi
+  done
+  # Strip caps an earlier version may have granted to ARP/raw L2 tools.
+  for t in nping hping3 arp-scan netdiscover; do
+    p="$(command -v "$t" 2>/dev/null || true)"
+    [[ -n "$p" ]] && setcap -r "$p" 2>/dev/null || true
   done
   # 2) systemd drop-in: file caps only apply when NoNewPrivileges is off; also
   #    grant the caps ambiently so the dropped tool user keeps them.
@@ -137,6 +146,12 @@ else
     rmdir "${DROPIN_DIR}" 2>/dev/null || true
     sed -i 's/^HUITZ_PRIVILEGED=.*/HUITZ_PRIVILEGED=0/' "${ETC}/huitz.env" 2>/dev/null || true
   fi
+  # Strip any file capabilities a previous privileged install left on the tools,
+  # so reverting truly drops them.
+  for t in nmap masscan nping hping3 arp-scan netdiscover; do
+    p="$(command -v "$t" 2>/dev/null || true)"
+    [[ -n "$p" ]] && setcap -r "$p" 2>/dev/null || true
+  done
 fi
 
 systemctl daemon-reload
