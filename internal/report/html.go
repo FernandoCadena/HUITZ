@@ -173,6 +173,17 @@ footer{margin-top:40px;padding-top:18px;border-top:1px solid #222a33;color:var(-
 		}
 	}
 
+	// Validated conclusions ("truths").
+	if len(m.Conclusions) > 0 {
+		p("<h2>Conclusiones validadas</h2>")
+		p("<table><tr><th>Fase</th><th>Confianza</th><th>Conclusión</th><th>Base</th></tr>")
+		for _, c := range m.Conclusions {
+			p("<tr><td>%s</td><td>%s</td><td>%s</td><td class=\"muted\">%s</td></tr>",
+				esc(string(c.Phase)), esc(c.Confidence), esc(c.Statement), esc(c.Basis))
+		}
+		p("</table>")
+	}
+
 	// Assets.
 	p("<h2>Activos descubiertos</h2>")
 	if len(m.Assets) == 0 {

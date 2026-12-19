@@ -51,6 +51,10 @@ type Model struct {
 	// Coverage summarizes the exploration frontier across all tasks.
 	Coverage CoverageSummary `json:"coverage"`
 
+	// Conclusions are the validated "truths" the agent established across the
+	// engagement (ordered newest first).
+	Conclusions []domain.Conclusion `json:"conclusions,omitempty"`
+
 	// Integrity is the evidence-ledger verification over the whole engagement.
 	Integrity *evidence.Report `json:"integrity,omitempty"`
 }
@@ -217,6 +221,8 @@ func (b *Builder) Build(ctx context.Context, companyID, version string) (*Model,
 		}
 		m.Integrity = &agg
 	}
+
+	m.Conclusions, _ = b.st.ListConclusionsForCompany(ctx, companyID)
 
 	return m, nil
 }

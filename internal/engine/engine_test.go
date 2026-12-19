@@ -593,3 +593,84 @@ func TestRunPlaybookExecutesPhaseSteps(t *testing.T) {
 }
 
 func mustJSONRaw(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
+
+func TestToolResultFailedAndProgress(t *testing.T) {
+	fails := []string{"exit 1", "DENIED by guard: x", "'crt.sh' is not available", "host not in scope: 1.2.3.4"}
+	for _, s := range fails {
+		if !toolResultFailed(s) {
+			t.Errorf("should be failure: %q", s)
+		}
+	}
+	if toolResultFailed("80/tcp open http\nexit 0") {
+		t.Error("exit 0 output should not be a failure")
+	}
+	a := &agent{}
+	// record_finding is always productive.
+	if !a.trackProgress(call("record_finding", map[string]any{"title": "x"}), "ok") {
+		t.Error("record_finding should be productive")
+	}
+	// a failing run_tool is not productive and increments the fail counter.
+	tc := call("run_tool", map[string]any{"argv": []string{"nmap", "x"}})
+	if a.trackProgress(tc, "exit 1") {
+		t.Error("failing run_tool should not be productive")
+	}
+	if a.argvFails["nmap x"] != 1 {
+		t.Fatalf("fail counter = %d, want 1", a.argvFails["nmap x"])
+	}
+	// a succeeding run of the same argv clears it.
+	if !a.trackProgress(tc, "80/tcp open") {
+		t.Error("succeeding run_tool should be productive")
+	}
+	if a.argvFails["nmap x"] != 0 {
+		t.Errorf("fail counter should reset, got %d", a.argvFails["nmap x"])
+	}
+}
+
+func TestUnstickRepeatedFailure(t *testing.T) {
+	a := &agent{eng: &Engine{Store: mustStore(t)}, task: domain.Task{ID: "t1"}, argvFails: map[string]int{"nmap x": 3}}
+	msg := a.unstick(context.Background())
+	if !strings.Contains(msg, "STOP retrying") {
+		t.Fatalf("expected stop-retrying nudge, got %q", msg)
+	}
+}
+
+func mustStore(t *testing.T) *store.Store {
+	st, err := store.Open(filepath.Join(t.TempDir(), "u.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return st
+}
+
+// TestFindingProofGate: a high/critical finding without proof is rejected; with a
+// command_id it records.
+func TestFindingProofGate(t *testing.T) {
+	st := mustStore(t)
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	task, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "g"})
+	a := &agent{eng: &Engine{Store: st}, task: task}
+
+	// No proof → rejected, nothing stored.
+	msg, _ := a.doRecordFinding(ctx, mustJSONRaw(map[string]any{
+		"title": "RCE", "severity": "critical", "summary": "looks bad"}))
+	if !strings.Contains(msg, "needs proof") {
+		t.Fatalf("expected proof-gate rejection, got %q", msg)
+	}
+	if fs, _ := st.ListFindings(ctx, co.ID); len(fs) != 0 {
+		t.Fatalf("no finding should be stored, got %d", len(fs))
+	}
+	// With a command_id → recorded.
+	msg2, _ := a.doRecordFinding(ctx, mustJSONRaw(map[string]any{
+		"title": "RCE", "severity": "critical", "summary": "proven", "command_ids": []string{"cmd1"}}))
+	if !strings.Contains(msg2, "finding recorded") {
+		t.Fatalf("expected record with proof, got %q", msg2)
+	}
+	// Low severity needs no proof gate.
+	msg3, _ := a.doRecordFinding(ctx, mustJSONRaw(map[string]any{
+		"title": "info leak", "severity": "low", "summary": "x"}))
+	if !strings.Contains(msg3, "finding recorded") {
+		t.Fatalf("low severity should record without proof, got %q", msg3)
+	}
+}

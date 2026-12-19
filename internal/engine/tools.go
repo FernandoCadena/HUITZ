@@ -571,10 +571,21 @@ func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (str
 		return "invalid input: " + err.Error(), ctrlContinue
 	}
 	sev := normalizeSeverity(in.Severity)
+	// Anti-false-positive gate: a high/critical finding must rest on proof — a
+	// command that produced it, bound evidence, or a cited OOB/receipt in the
+	// summary. A weak model otherwise over-claims severe bugs from thin signals.
+	evIDs := a.recentEvidence(ctx, 10, domain.EvidenceTraffic, domain.EvidenceOOB)
+	if sev == domain.SevHigh || sev == domain.SevCritical {
+		hasProof := len(in.CommandIDs) > 0 || len(evIDs) > 0 ||
+			strings.Contains(strings.ToLower(in.Evidence+in.Summary), "oob") ||
+			len(strings.TrimSpace(in.Evidence)) >= 40
+		if !hasProof {
+			return "A " + string(sev) + " finding needs proof before it is recorded: pass the command_ids that produced it (run the tool that demonstrates it first), or cite concrete evidence (a specific request/response, an OOB callback). Re-run the proof, then record it — or lower the severity if you cannot demonstrate impact.", ctrlContinue
+		}
+	}
 	// Bind the finding to the evidence captured for this task so it keeps its
 	// "receipts": the exact, verifiable request/response flows from the egress
 	// proxy plus any out-of-band callbacks that proved a blind vulnerability.
-	evIDs := a.recentEvidence(ctx, 10, domain.EvidenceTraffic, domain.EvidenceOOB)
 	f, err := a.eng.Store.UpsertFinding(ctx, domain.Finding{
 		CompanyID: a.task.CompanyID, TaskID: a.task.ID, Title: in.Title, Severity: sev,
 		Summary: in.Summary, Evidence: in.Evidence, AssetIDs: in.AssetIDs, CommandIDs: in.CommandIDs,

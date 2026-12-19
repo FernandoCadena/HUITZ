@@ -364,6 +364,11 @@ type agent struct {
 	// profile, when set, specializes a worker (agent persona).
 	profileName  string
 	profileInstr string
+
+	// Progress tracking for stuck/loop detection.
+	argvFails  map[string]int // identical argv → consecutive failure count
+	noProgress int            // turns since the last productive action
+	escalated  bool           // whether we already swapped to a stronger model
 }
 
 func (a *agent) loop(ctx context.Context) error {
@@ -417,9 +422,13 @@ func (a *agent) loop(ctx context.Context) error {
 		}
 
 		var blocked bool
+		productive := false
 		for _, tc := range resp.ToolCalls {
 			result, ctrl := a.dispatch(ctx, tc)
 			a.messages = append(a.messages, llm.Message{Role: llm.RoleTool, ToolCallID: tc.ID, Content: result})
+			if a.trackProgress(tc, result) {
+				productive = true
+			}
 			switch ctrl {
 			case ctrlComplete:
 				return e.finish(ctx, a.task, domain.TaskDone, result)
@@ -432,7 +441,102 @@ func (a *agent) loop(ctx context.Context) error {
 			e.audit(ctx, a.task, "task.blocked", "paused for operator input", nil)
 			return nil
 		}
+		// Stuck/loop detection: when the agent stops making progress, steer it —
+		// and escalate to a stronger model once if the pool has one.
+		if productive {
+			a.noProgress = 0
+		} else {
+			a.noProgress++
+			if nudge := a.unstick(ctx); nudge != "" {
+				a.messages = append(a.messages, llm.Message{Role: llm.RoleUser, Content: nudge})
+			}
+		}
 	}
+}
+
+// trackProgress records the outcome of one tool call and reports whether it was
+// productive (made real headway) for the stuck detector. It also flags a command
+// that keeps failing identically so the agent is told to stop retrying it.
+func (a *agent) trackProgress(tc llm.ToolCall, result string) bool {
+	switch tc.Name {
+	case "record_finding", "record_conclusion", "record_asset", "advance_phase", "run_playbook", "add_coverage", "mark_coverage":
+		return true
+	case "run_tool":
+		if a.argvFails == nil {
+			a.argvFails = map[string]int{}
+		}
+		var in struct {
+			Argv []string `json:"argv"`
+		}
+		_ = json.Unmarshal(tc.Input, &in)
+		key := strings.Join(in.Argv, " ")
+		if toolResultFailed(result) {
+			a.argvFails[key]++
+			return false
+		}
+		delete(a.argvFails, key)
+		return true
+	default:
+		return false
+	}
+}
+
+// toolResultFailed reports whether a run_tool result reads as a failure (so a
+// repeat of the same command is a wasted loop).
+func toolResultFailed(s string) bool {
+	ls := strings.ToLower(s)
+	for _, sig := range []string{
+		"exit 1", "exit 2", "exit 127", "exit -1", "denied by guard", "not in scope",
+		"not an installed program", "is not available", "is a target, not a program",
+		"sandbox error", "tool execution is disabled",
+	} {
+		if strings.Contains(ls, sig) {
+			return true
+		}
+	}
+	return false
+}
+
+// unstick returns a corrective nudge when the agent is looping, and escalates to
+// a stronger model once. Returns "" when there is nothing to say.
+func (a *agent) unstick(ctx context.Context) string {
+	// A single command failing the same way repeatedly.
+	for key, n := range a.argvFails {
+		if n == 3 {
+			a.eng.audit(ctx, a.task, "agent.loop", "repeated failure: "+key, map[string]string{"count": "3"})
+			return "You have run `" + key + "` 3 times with the same failure. STOP retrying it — it will not start working. Fix the command form, pick a different tool, or move to another surface."
+		}
+	}
+	// No productive action for several turns → escalate the model once, then nudge.
+	if a.noProgress == 4 {
+		if a.escalateModel(ctx) {
+			return "You have made no progress for several turns. I have switched you to a stronger model. Re-read the goal and the asset graph, then take a concrete next action with a tool."
+		}
+		return "You have made no progress for several turns. Step back: review what you already know (assets/findings), then either run_playbook for the current phase, take one concrete new action, or call complete if nothing safe remains."
+	}
+	return ""
+}
+
+// escalateModel swaps the agent to a different, healthy pool provider (preferring
+// the planner role) when one exists and we have not already escalated. Returns
+// true if the provider changed.
+func (a *agent) escalateModel(ctx context.Context) bool {
+	if a.escalated {
+		return false
+	}
+	prov, name, _, err := a.eng.providerFor(ctx, "planner", a.task.LLMProfile)
+	if err != nil || prov == nil {
+		return false
+	}
+	if prov.Model() == a.provider.Model() {
+		return false // same model; nothing stronger to escalate to
+	}
+	a.eng.audit(ctx, a.task, "llm.escalate",
+		"stuck: escalating from "+a.provider.Model()+" to "+prov.Model(), map[string]string{"to": name})
+	a.provider = prov
+	a.providerName = name
+	a.escalated = true
+	return true
 }
 
 // control signals from a tool dispatch.

@@ -126,6 +126,16 @@ func (m *Model) Markdown() string {
 		}
 	}
 
+	// Validated conclusions ("truths").
+	if len(m.Conclusions) > 0 {
+		p("## Conclusiones validadas\n\n")
+		p("| Fase | Confianza | Conclusión | Base |\n|---|---|---|---|\n")
+		for _, c := range m.Conclusions {
+			p("| %s | %s | %s | %s |\n", mdCell(string(c.Phase)), mdCell(c.Confidence), mdCell(c.Statement), mdCell(c.Basis))
+		}
+		p("\n")
+	}
+
 	// Assets.
 	p("## Activos descubiertos\n\n")
 	if len(m.Assets) == 0 {
