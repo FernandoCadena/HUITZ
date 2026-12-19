@@ -771,3 +771,39 @@ func TestSkillsIndexAndLoad(t *testing.T) {
 		t.Fatalf("non-enabled skill should be refused, got %q", out2)
 	}
 }
+
+// TestMaybeAutoAdvance: after too many turns in a phase without advancing, the
+// engine moves to the next phase and records the transition.
+func TestMaybeAutoAdvance(t *testing.T) {
+	st := mustStore(t)
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	task, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "g", Phase: domain.PhaseRecon})
+	a := &agent{eng: &Engine{Store: st}, task: task, turnsInPhase: autoAdvanceTurns}
+
+	msg := a.maybeAutoAdvance(ctx)
+	if msg == "" || a.task.Phase != domain.PhaseVuln {
+		t.Fatalf("expected auto-advance to vuln-analysis, phase=%s msg=%q", a.task.Phase, msg)
+	}
+	if a.turnsInPhase != autoAdvanceTurns { // reset happens at loop top, not here
+		// nothing
+	}
+	got, _ := st.GetTask(ctx, task.ID)
+	if got.Phase != domain.PhaseVuln {
+		t.Fatalf("task phase not persisted: %s", got.Phase)
+	}
+	tr, _ := st.ListPhaseTransitions(ctx, task.ID)
+	if len(tr) != 1 || tr[0].To != domain.PhaseVuln {
+		t.Fatalf("expected a recorded transition to vuln, got %+v", tr)
+	}
+	// Below the threshold → no advance.
+	b := &agent{eng: &Engine{Store: st}, task: domain.Task{ID: task.ID, CompanyID: co.ID, Phase: domain.PhaseVuln}, turnsInPhase: 3}
+	if b.maybeAutoAdvance(ctx) != "" {
+		t.Fatal("should not advance below the turn threshold")
+	}
+	// Workers never auto-advance.
+	w := &agent{eng: &Engine{Store: st}, task: domain.Task{ID: task.ID, Phase: domain.PhaseRecon}, turnsInPhase: 99, worker: true}
+	if w.maybeAutoAdvance(ctx) != "" {
+		t.Fatal("workers must not auto-advance phases")
+	}
+}

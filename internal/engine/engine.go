@@ -366,9 +366,10 @@ type agent struct {
 	profileInstr string
 
 	// Progress tracking for stuck/loop detection.
-	argvFails  map[string]int // identical argv → consecutive failure count
-	noProgress int            // turns since the last productive action
-	escalated  bool           // whether we already swapped to a stronger model
+	argvFails    map[string]int // identical argv → consecutive failure count
+	noProgress   int            // turns since the last productive action
+	turnsInPhase int            // turns spent in the current methodology phase
+	escalated    bool           // whether we already swapped to a stronger model
 
 	// loadedSkills tracks skill bodies already pulled via load_skill this run, so
 	// the agent is reminded rather than re-dumping them.
@@ -378,6 +379,7 @@ type agent struct {
 func (a *agent) loop(ctx context.Context) error {
 	e := a.eng
 	system := a.systemPrompt(ctx)
+	lastPhase := a.effPhase()
 	a.messages = []llm.Message{{Role: llm.RoleUser, Content: a.kickoff(ctx)}}
 
 	for {
@@ -386,6 +388,15 @@ func (a *agent) loop(ctx context.Context) error {
 		if st := guard.CheckBudget(a.task.Budget, spent, time.Since(a.started)); !st.OK {
 			e.audit(ctx, a.task, "task.budget", st.Reason, nil)
 			return e.finish(ctx, a.task, domain.TaskDone, "stopped: "+st.Reason)
+		}
+
+		// When the phase changed (model- or auto-advanced), rebuild the system
+		// prompt so the methodology section and the ★ skill relevance track the
+		// new phase, and reset the per-phase turn counter.
+		if a.effPhase() != lastPhase {
+			system = a.systemPrompt(ctx)
+			lastPhase = a.effPhase()
+			a.turnsInPhase = 0
 		}
 
 		// Pick up any operator steering messages posted since the last turn and
@@ -406,6 +417,7 @@ func (a *agent) loop(ctx context.Context) error {
 		}
 		// Account for the turn.
 		a.task.Spent.Turns++
+		a.turnsInPhase++
 		a.task.Spent.Tokens += resp.Usage.Total()
 		_ = e.Store.UpdateTaskSpent(ctx, a.task.ID, a.task.Spent)
 
@@ -452,7 +464,68 @@ func (a *agent) loop(ctx context.Context) error {
 				a.messages = append(a.messages, llm.Message{Role: llm.RoleUser, Content: nudge})
 			}
 		}
+		// Auto-advance a stalled phase so the engagement does not die in recon
+		// when a weak model never calls advance_phase itself.
+		if msg := a.maybeAutoAdvance(ctx); msg != "" {
+			a.messages = append(a.messages, llm.Message{Role: llm.RoleUser, Content: msg})
+		}
 	}
+}
+
+// effPhase is the task's phase, defaulting to recon.
+func (a *agent) effPhase() domain.Phase {
+	if a.task.Phase == "" {
+		return domain.PhaseRecon
+	}
+	return a.task.Phase
+}
+
+// autoAdvanceTurns is how many turns a phase may run without the model advancing
+// before the engine advances it automatically.
+const autoAdvanceTurns = 15
+
+// maybeAutoAdvance moves the methodology forward when the agent has spent too long
+// in a phase without calling advance_phase. Workers do not own phases.
+func (a *agent) maybeAutoAdvance(ctx context.Context) string {
+	if a.worker || a.turnsInPhase < autoAdvanceTurns {
+		return ""
+	}
+	cur := a.effPhase()
+	next := domain.NextPhase(cur)
+	if next == "" {
+		return "" // already at the last phase
+	}
+	plan := autoAdvancePlan(next)
+	_, _ = a.eng.Store.AddPhaseTransition(ctx, domain.PhaseTransition{
+		TaskID: a.task.ID, From: cur, To: next,
+		Rationale: fmt.Sprintf("auto-advanced: %d turns in %s without an explicit advance_phase", a.turnsInPhase, cur),
+		Plan:      plan,
+	})
+	_ = a.eng.Store.SetTaskPhase(ctx, a.task.ID, next)
+	a.task.Phase = next
+	a.eng.audit(ctx, a.task, "phase.auto_advance", string(cur)+" → "+string(next),
+		map[string]string{"turns_in_phase": fmt.Sprint(a.turnsInPhase)})
+	a.publishStream(stream.Event{Type: "audit", Message: "phase (auto): " + domain.PhaseLabel(next)})
+	return "You spent " + fmt.Sprint(a.turnsInPhase) + " turns in the " + string(cur) +
+		" phase without advancing. Moving to " + domain.PhaseLabel(next) + ". " + plan +
+		" Build on the conclusions and assets already recorded; call record_conclusion for new truths and advance_phase when this phase is done."
+}
+
+// autoAdvancePlan is the default plan message injected when auto-advancing.
+func autoAdvancePlan(next domain.Phase) string {
+	switch next {
+	case domain.PhaseVuln:
+		return "In vulnerability analysis: run_playbook now; then for each service, version and banner you found in recon, web_search known CVEs/exploits and confirm with nuclei. Record what is exploitable as conclusions."
+	case domain.PhaseExploit:
+		return "In exploitation: for each likely vulnerability, safely prove impact with the matching tool/skill (load_skill), binding the command that demonstrates it to a finding."
+	case domain.PhaseLateral:
+		return "In lateral movement: from footholds, identify reachable adjacent in-scope hosts/services and pivot only within scope."
+	case domain.PhasePrivesc:
+		return "In privilege escalation: enumerate and attempt safe local privilege escalation on hosts you control."
+	case domain.PhaseReporting:
+		return "In reporting: consolidate findings and conclusions; then call complete."
+	}
+	return ""
 }
 
 // trackProgress records the outcome of one tool call and reports whether it was

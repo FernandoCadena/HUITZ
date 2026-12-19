@@ -267,6 +267,17 @@ func (a *agent) kickoff(ctx context.Context) string {
 		}
 		b.WriteByte('\n')
 	}
+	// The knowledge base: validated truths carry across phases. Vulnerability
+	// analysis should build on these (web_search CVEs for the services/versions
+	// here, confirm with nuclei).
+	concl, _ := a.eng.Store.ListConclusions(ctx, a.task.ID)
+	if len(concl) > 0 {
+		b.WriteString("ESTABLISHED TRUTHS (knowledge base — build on these):\n")
+		for _, c := range concl[:min(len(concl), 40)] {
+			fmt.Fprintf(&b, "  - [%s/%s] %s\n", c.Phase, c.Confidence, c.Statement)
+		}
+		b.WriteByte('\n')
+	}
 	// Exploration frontier: what's left to probe vs what's covered, so the next
 	// move is deliberate instead of a guess.
 	cov, _ := a.eng.Store.ListCoverage(ctx, a.task.ID)
