@@ -106,6 +106,9 @@ METHOD
 	b.WriteString("\nPATHS & INVOCATION\n")
 	b.WriteString(pathsGuidance(a.eng.Cfg.ExecMode))
 
+	b.WriteString("\nWEB TARGETS — SCHEME, HOST, PORT\n")
+	b.WriteString(webTargetGuidance())
+
 	b.WriteString("\nTOOL CATALOG (Kali suite; ✓ = installed on this host, prefer these)\n")
 	b.WriteString(toolCatalogText())
 
@@ -295,6 +298,21 @@ func min(a, b int) int {
 // pathsGuidance tells the agent how to invoke tools and where real files live on
 // THIS host, so it stops inventing paths like /opt/wordlists and stops using
 // shell constructs that the one-shot sandbox cannot interpret.
+// webTargetGuidance teaches the agent how to turn a bare domain, IP or host:port
+// into the argument each tool actually expects — because many web tools need a
+// full URL with a scheme (and the right port), while recon tools want a bare
+// host. A weak model otherwise pipes a bare domain into a URL tool and gets
+// "Request URL is missing an 'http://' or 'https://' protocol".
+func webTargetGuidance() string {
+	return "" +
+		"- Two kinds of target argument. (a) HOST-ONLY tools take a bare host or IP, NO scheme: nmap, masscan, dig, host, dnsrecon, dnsx, subfinder, amass, fierce, theharvester, whois. (b) URL tools need a full URL scheme://host[:port][/path]: nuclei -u, nikto (-h with scheme), ffuf -u, sqlmap -u, wafw00f, gobuster dir -u, feroxbuster -u, dirb, curl, and httpx. Never pass a bare domain/IP to a URL tool.\n" +
+		"- Build the URL from the target. Default web ports map to a scheme: 80/8080/8000/8888 → http, 443/8443/9443 → https. For a bare domain or IP with no port, TRY https FIRST, then http. Examples: https://example.com · http://example.com · https://203.0.113.10 · http://203.0.113.10:8080 · https://203.0.113.10:8443.\n" +
+		"- Resolve the scheme before heavy tools: run `curl -skI --max-time 10 https://HOST` (add :PORT for non-standard ports); if it fails to connect, try `curl -skI --max-time 10 http://HOST`. Use whichever answers as the base URL for nuclei/nikto/ffuf/sqlmap. A 301/302 to https means use https.\n" +
+		"- Ports from a scan: after nmap/masscan reports open ports, probe each web-looking port with its scheme (e.g. 8080 → http://HOST:8080, 8443 → https://HOST:8443) and feed the live ones to the URL tools. Do not assume only 80/443.\n" +
+		"- IPs: to target an IP, first resolve the in-scope domain so HUITZ auto-adds the IP to scope (see below); URL tools against that IP still need a scheme (and :PORT when not 80/443).\n" +
+		"- httpx caveat on Kali: the installed `httpx` may be the PYTHON HTTP client, not ProjectDiscovery's prober. If httpx errors with \"No such option\" (e.g. -title/-status-code/-server) or \"missing an 'http://' or 'https://' protocol\", it is the Python client: pass ONE full URL (`httpx https://HOST`), or better use `curl -skI https://HOST` for status/headers and `whatweb https://HOST` for title/tech/server. Do not keep retrying ProjectDiscovery-style flags.\n"
+}
+
 func pathsGuidance(execMode string) string {
 	var b strings.Builder
 	if execMode == "session" {

@@ -66,7 +66,7 @@ var catalog = []Tool{
 	{Name: "wpscan", Phase: PhaseScan, Summary: "WordPress scanner"},
 
 	// ---- web ----
-	{Name: "httpx", Phase: PhaseWeb, Summary: "HTTP probe/fingerprint", SafePrefixes: [][]string{{"httpx"}}},
+	{Name: "httpx", Phase: PhaseWeb, Summary: "HTTP probe (needs a full URL scheme://host; on Kali may be the python httpx client)", SafePrefixes: [][]string{{"httpx"}}},
 	{Name: "whatweb", Phase: PhaseWeb, Summary: "web technology fingerprint", SafePrefixes: [][]string{{"whatweb"}}},
 	{Name: "wafw00f", Phase: PhaseWeb, Summary: "WAF detection", SafePrefixes: [][]string{{"wafw00f"}}},
 	{Name: "sqlmap", Phase: PhaseWeb, Summary: "SQL injection exploitation", Offensive: true},
