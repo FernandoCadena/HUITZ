@@ -22,19 +22,19 @@ func (s *Store) CreateTask(ctx context.Context, t domain.Task) (domain.Task, err
 	}
 	t.CreatedAt, t.UpdatedAt = now, now
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO tasks(id,company_id,goal,state,llm_profile,skills,budget,spent,auto_approve,agent_profile,error,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		INSERT INTO tasks(id,company_id,goal,state,llm_profile,skills,budget,spent,auto_approve,agent_profile,phase,error,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		t.ID, t.CompanyID, t.Goal, t.State, t.LLMProfile, mustJSON(t.Skills),
-		mustJSON(t.Budget), mustJSON(t.Spent), boolToInt(t.AutoApprove), t.AgentProfile, t.Error, t.CreatedAt, t.UpdatedAt)
+		mustJSON(t.Budget), mustJSON(t.Spent), boolToInt(t.AutoApprove), t.AgentProfile, string(t.Phase), t.Error, t.CreatedAt, t.UpdatedAt)
 	return t, err
 }
 
 func scanTask(sc interface{ Scan(...any) error }) (domain.Task, error) {
 	var t domain.Task
-	var skills, budget, spent string
+	var skills, budget, spent, phase string
 	var autoApprove int
 	err := sc.Scan(&t.ID, &t.CompanyID, &t.Goal, &t.State, &t.LLMProfile, &skills,
-		&budget, &spent, &autoApprove, &t.AgentProfile, &t.Error, &t.CreatedAt, &t.UpdatedAt)
+		&budget, &spent, &autoApprove, &t.AgentProfile, &phase, &t.Error, &t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
 		return t, err
 	}
@@ -42,10 +42,19 @@ func scanTask(sc interface{ Scan(...any) error }) (domain.Task, error) {
 	fromJSON(budget, &t.Budget)
 	fromJSON(spent, &t.Spent)
 	t.AutoApprove = autoApprove != 0
+	t.Phase = domain.Phase(phase)
 	return t, nil
 }
 
-const taskCols = `id,company_id,goal,state,llm_profile,skills,budget,spent,auto_approve,agent_profile,error,created_at,updated_at`
+const taskCols = `id,company_id,goal,state,llm_profile,skills,budget,spent,auto_approve,agent_profile,phase,error,created_at,updated_at`
+
+// SetTaskPhase updates a task's methodology phase.
+func (s *Store) SetTaskPhase(ctx context.Context, id string, phase domain.Phase) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE tasks SET phase=?, updated_at=? WHERE id=?`,
+		string(phase), time.Now().UTC(), id)
+	return err
+}
 
 // SetTaskAutoApprove toggles a task's auto-approve flag.
 func (s *Store) SetTaskAutoApprove(ctx context.Context, id string, on bool) error {

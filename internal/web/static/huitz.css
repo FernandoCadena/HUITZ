@@ -39,6 +39,49 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size
 .mainnav a{color:var(--ink)}
 
 .wrap{max-width:980px; margin:0 auto; padding:26px 22px 60px}
+
+/* Left sidebar navigation */
+.sidebar{position:fixed; top:0; left:0; bottom:0; width:216px; background:var(--panel);
+  border-right:1px solid var(--line); display:flex; flex-direction:column; padding:18px 14px; z-index:20}
+.sidebar .brand{flex-direction:column; align-items:flex-start; gap:2px; margin-bottom:22px}
+.sidenav{display:flex; flex-direction:column; gap:4px}
+.sidenav a{display:flex; align-items:center; gap:10px; color:var(--ink); padding:9px 11px;
+  border-radius:8px; font-size:.92em}
+.sidenav a:hover{background:var(--panel2); text-decoration:none}
+.sidenav .ico{color:var(--jade); width:16px; text-align:center}
+.sidefoot{margin-top:auto; padding-top:14px; border-top:1px solid var(--line);
+  display:flex; flex-direction:column; gap:6px; font-size:.85em}
+.sidefoot .who{color:var(--smoke)}
+body.centered .sidebar{display:none}
+/* Shift page content clear of the fixed sidebar (wide screens). */
+@media(min-width:760px){
+  .wrap{margin-left:216px; max-width:calc(100% - 216px)}
+  .wrap>*{max-width:980px; margin-left:auto; margin-right:auto}
+}
+@media(max-width:759px){
+  .sidebar{position:static; width:auto; flex-direction:row; align-items:center; flex-wrap:wrap; bottom:auto}
+  .sidebar .brand{margin-bottom:0; margin-right:auto}
+  .sidenav{flex-direction:row}
+  .sidefoot{margin-top:0; border-top:none; padding-top:0; flex-direction:row; align-items:center}
+}
+
+/* Plan / methodology graph */
+.svgwrap{overflow-x:auto; padding:6px 0}
+.transition{border-left:3px solid var(--jade); padding:6px 12px; margin:10px 0; background:var(--panel2); border-radius:6px}
+.transition .thead{margin-bottom:4px}
+.tree{list-style:none; padding:0; margin:8px 0}
+.tree li{padding:5px 0; border-bottom:1px solid var(--line)}
+.tree .dot{display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:8px; background:var(--smoke)}
+.tree .dot.done,.tree .dot.covered{background:var(--jade)}
+.tree .dot.active,.tree .dot.running{background:var(--gold)}
+.tree .dot.failed{background:var(--danger)}
+table.list{width:100%; border-collapse:collapse; margin:8px 0}
+table.list th,table.list td{text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); font-size:.9em; vertical-align:top}
+table.list th{color:var(--smoke); font-weight:600; font-size:.8em; text-transform:uppercase; letter-spacing:.05em}
+.row.space{justify-content:space-between}
+.conf-confirmed{background:rgba(0,214,163,.18); color:var(--jade)}
+.conf-likely{background:rgba(245,197,66,.18); color:var(--gold)}
+.conf-tentative{background:rgba(138,147,161,.18); color:var(--smoke)}
 h1{font-weight:650; letter-spacing:.02em}
 h2{font-size:1.02rem; color:var(--jade); margin:0 0 12px; letter-spacing:.03em}
 

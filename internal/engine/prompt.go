@@ -49,6 +49,8 @@ METHOD
 
 `)
 
+	b.WriteString(methodologyGuidance(a.task.Phase))
+
 	if a.eng.Search != nil {
 		b.WriteString(`WEB RESEARCH
    You can web_search the open internet for knowledge that helps: how a CVE works,
@@ -312,6 +314,23 @@ func webTargetGuidance() string {
 		"- Ports from a scan: after nmap/masscan reports open ports, probe each web-looking port with its scheme (e.g. 8080 → http://HOST:8080, 8443 → https://HOST:8443) and feed the live ones to the URL tools. Do not assume only 80/443.\n" +
 		"- IPs: to target an IP, first resolve the in-scope domain so HUITZ auto-adds the IP to scope (see below); URL tools against that IP still need a scheme (and :PORT when not 80/443).\n" +
 		"- httpx caveat on Kali: the installed `httpx` may be the PYTHON HTTP client, not ProjectDiscovery's prober. If httpx errors with \"No such option\" (e.g. -title/-status-code/-server) or \"missing an 'http://' or 'https://' protocol\", it is the Python client: pass ONE full URL (`httpx https://HOST`), or better use `curl -skI https://HOST` for status/headers and `whatweb https://HOST` for title/tech/server. Do not keep retrying ProjectDiscovery-style flags.\n"
+}
+
+// methodologyGuidance tells the agent to follow the phased methodology, to reason
+// and plan at each phase boundary (advance_phase), and to save validated truths
+// (record_conclusion) as it goes. It also states the current phase.
+func methodologyGuidance(current domain.Phase) string {
+	if current == "" {
+		current = domain.PhaseRecon
+	}
+	var b strings.Builder
+	b.WriteString("METHODOLOGY (phased)\n")
+	b.WriteString("Work the engagement in ordered phases: recon → vuln-analysis → exploitation → lateral-movement → privesc → reporting.\n")
+	b.WriteString("- Current phase: " + domain.PhaseLabel(current) + " (" + string(current) + ").\n")
+	b.WriteString("- Stay in the current phase until its work is done. At each boundary call advance_phase with your RATIONALE (what you concluded from this phase) and your PLAN (what the next phase needs and how you will approach it). That reasoning is the decision point between phases — never skip straight to a later phase.\n")
+	b.WriteString("- As you establish a fact you are confident enough to build on (an open port, a confirmed tech/version, a valid credential, a reachable internal host, a confirmed vuln), call record_conclusion with the statement, confidence (confirmed|likely|tentative) and basis. These \"truths\" carry across phases and into the report; base later phases on them.\n")
+	b.WriteString("- Phase intent: recon = enumerate the surface; vuln-analysis = identify and prioritize weaknesses; exploitation = prove impact safely; lateral-movement = reach adjacent in-scope hosts; privesc = raise privilege; reporting = consolidate. Skip a phase only via advance_phase with a rationale saying why it does not apply.\n\n")
+	return b.String()
 }
 
 func pathsGuidance(execMode string) string {

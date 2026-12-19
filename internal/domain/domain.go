@@ -110,10 +110,13 @@ type Task struct {
 	// AutoApprove, when true, approves future guard "needs approval" actions for
 	// this task automatically instead of pausing for the operator. Hard denies
 	// (destruction/DoS/mass-targeting) and scope are still enforced.
-	AutoApprove bool      `json:"auto_approve"`
-	Error       string    `json:"error,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	AutoApprove bool `json:"auto_approve"`
+	// Phase is the current methodology phase (recon → vuln → exploit → lateral →
+	// privesc → reporting). Empty means recon (the start).
+	Phase     Phase     `json:"phase,omitempty"`
+	Error     string    `json:"error,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Budget bounds a task's autonomous activity.
@@ -561,5 +564,97 @@ type Directive struct {
 	Text      string    `json:"text"`
 	By        string    `json:"by,omitempty"`
 	Consumed  bool      `json:"consumed"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ---------------------------------------------------------------------------
+// Methodology: phases, transitions and conclusions ("truths")
+// ---------------------------------------------------------------------------
+
+// Phase is a stage of the engagement methodology. The engine walks them in
+// order; between stages the agent must reason about what it learned and plan
+// what the next stage needs.
+type Phase string
+
+const (
+	PhaseRecon     Phase = "recon"            // reconnaissance / enumeration
+	PhaseVuln      Phase = "vuln-analysis"    // vulnerability analysis
+	PhaseExploit   Phase = "exploitation"     // exploitation
+	PhaseLateral   Phase = "lateral-movement" // lateral movement
+	PhasePrivesc   Phase = "privesc"          // privilege escalation
+	PhaseReporting Phase = "reporting"        // wrap-up / reporting
+)
+
+// MethodologyPhases is the ordered pipeline the engine follows.
+var MethodologyPhases = []Phase{PhaseRecon, PhaseVuln, PhaseExploit, PhaseLateral, PhasePrivesc, PhaseReporting}
+
+// PhaseLabel is a human label for a phase.
+func PhaseLabel(p Phase) string {
+	switch p {
+	case PhaseRecon:
+		return "Reconnaissance"
+	case PhaseVuln:
+		return "Vulnerability analysis"
+	case PhaseExploit:
+		return "Exploitation"
+	case PhaseLateral:
+		return "Lateral movement"
+	case PhasePrivesc:
+		return "Privilege escalation"
+	case PhaseReporting:
+		return "Reporting"
+	default:
+		return string(p)
+	}
+}
+
+// NextPhase returns the phase after p in the methodology, or "" at the end.
+func NextPhase(p Phase) Phase {
+	for i, ph := range MethodologyPhases {
+		if ph == p && i+1 < len(MethodologyPhases) {
+			return MethodologyPhases[i+1]
+		}
+	}
+	return ""
+}
+
+// ValidPhase reports whether p is a known methodology phase.
+func ValidPhase(p Phase) bool {
+	for _, ph := range MethodologyPhases {
+		if ph == p {
+			return true
+		}
+	}
+	return false
+}
+
+// PhaseTransition records the agent moving from one methodology phase to the
+// next: the reasoning for advancing and the plan for what the new phase needs.
+// These are the edges of the decision graph between phases.
+type PhaseTransition struct {
+	ID        string    `json:"id"`
+	TaskID    string    `json:"task_id"`
+	From      Phase     `json:"from"`
+	To        Phase     `json:"to"`
+	Rationale string    `json:"rationale"` // why advance now (what we learned)
+	Plan      string    `json:"plan"`      // what the next phase needs / will do
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Conclusion is a validated "truth" the agent derived from gathered information:
+// a fact it is confident enough to build on (an open port, a confirmed tech, a
+// valid credential, a reachable internal host). Conclusions are the durable
+// knowledge that carries across phases and into the report.
+type Conclusion struct {
+	ID        string `json:"id"`
+	TaskID    string `json:"task_id"`
+	CompanyID string `json:"company_id"`
+	Phase     Phase  `json:"phase"`
+	// Statement is the conclusion itself, phrased as a fact.
+	Statement string `json:"statement"`
+	// Confidence is the agent's confidence: "confirmed", "likely", "tentative".
+	Confidence string `json:"confidence"`
+	// Basis is the evidence/reasoning the conclusion rests on.
+	Basis     string    `json:"basis,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }

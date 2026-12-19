@@ -457,6 +457,8 @@ type taskData struct {
 	Questions           []domain.Question
 	OOB                 []domain.OOBInteraction
 	Directives          []domain.Directive
+	Conclusions         []domain.Conclusion
+	Transitions         []domain.PhaseTransition
 	HasPendingApprovals bool
 }
 
@@ -519,6 +521,12 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	questions, _ := s.Store.ListQuestions(ctx, id, false)
 	oobs, _ := s.Store.ListOOBInteractions(ctx, id)
 	directives, _ := s.Store.ListDirectives(ctx, id, false)
+	conclusions, _ := s.Store.ListConclusions(ctx, id)
+	transitions, _ := s.Store.ListPhaseTransitions(ctx, id)
+	// Newest truths first for the panel.
+	for i, j := 0, len(conclusions)-1; i < j; i, j = i+1, j-1 {
+		conclusions[i], conclusions[j] = conclusions[j], conclusions[i]
+	}
 	// Show newest commands first so the latest activity is on top while running.
 	for i, j := 0, len(commands)-1; i < j; i, j = i+1, j-1 {
 		commands[i], commands[j] = commands[j], commands[i]
@@ -536,8 +544,111 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		Task: t, Company: company, Intents: intents, Commands: commands,
 		Findings: tf, Approvals: approvals, Audit: audit,
 		Evidence: ev, EvTotal: evTotal, EvOK: evOK, EvProblem: evProblem, Retests: retests,
-		Coverage: coverage, Questions: questions, OOB: oobs, Directives: directives, HasPendingApprovals: hasPending,
+		Coverage: coverage, Questions: questions, OOB: oobs, Directives: directives,
+		Conclusions: conclusions, Transitions: transitions, HasPendingApprovals: hasPending,
 	}})
+}
+
+// phaseNode is one methodology phase prepared for the graph view.
+type phaseNode struct {
+	Key         string
+	Label       string
+	Current     bool
+	Done        bool
+	Conclusions []domain.Conclusion
+	X           int // SVG x of the node's left edge
+}
+
+// intentNode is an intent flattened with its depth for tree rendering.
+type intentNode struct {
+	Intent domain.Intent
+	Depth  int
+}
+
+type graphData struct {
+	Task        domain.Task
+	Company     domain.Company
+	Phases      []phaseNode
+	Transitions []domain.PhaseTransition
+	Tree        []intentNode
+	Conclusions []domain.Conclusion
+	SVGWidth    int
+}
+
+// getTaskGraph renders the plan/methodology/decision graph for a task: the phase
+// pipeline (current highlighted), the between-phase reasoning, the decision tree
+// of intents, and the recorded conclusions ("truths") grouped by phase.
+func (s *Server) getTaskGraph(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id := r.PathValue("id")
+	t, err := s.Store.GetTask(ctx, id)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "Task not found.")
+		return
+	}
+	company, _ := s.Store.GetCompany(ctx, t.CompanyID)
+	intents, _ := s.Store.ListIntents(ctx, id)
+	transitions, _ := s.Store.ListPhaseTransitions(ctx, id)
+	conclusions, _ := s.Store.ListConclusions(ctx, id)
+
+	cur := t.Phase
+	if cur == "" {
+		cur = domain.PhaseRecon
+	}
+	// Index of the current phase, to mark earlier ones done.
+	curIdx := 0
+	for i, p := range domain.MethodologyPhases {
+		if p == cur {
+			curIdx = i
+		}
+	}
+	byPhase := map[domain.Phase][]domain.Conclusion{}
+	for _, c := range conclusions {
+		byPhase[c.Phase] = append(byPhase[c.Phase], c)
+	}
+	const nodeW, gap = 150, 40
+	var phases []phaseNode
+	for i, p := range domain.MethodologyPhases {
+		phases = append(phases, phaseNode{
+			Key: string(p), Label: domain.PhaseLabel(p),
+			Current: i == curIdx, Done: i < curIdx,
+			Conclusions: byPhase[p], X: i * (nodeW + gap),
+		})
+	}
+	s.render(w, r, "taskgraph", view{Title: "Plan graph", Data: graphData{
+		Task: t, Company: company, Phases: phases, Transitions: transitions,
+		Tree: buildIntentTree(intents), Conclusions: conclusions,
+		SVGWidth: len(domain.MethodologyPhases)*(nodeW+gap) + 10,
+	}})
+}
+
+// buildIntentTree flattens intents into a depth-ordered list following ParentID,
+// so the template can render the decision tree with indentation.
+func buildIntentTree(intents []domain.Intent) []intentNode {
+	children := map[string][]domain.Intent{}
+	known := map[string]bool{}
+	for _, it := range intents {
+		known[it.ID] = true
+	}
+	for _, it := range intents {
+		parent := it.ParentID
+		if parent != "" && !known[parent] {
+			parent = "" // orphan → treat as root
+		}
+		children[parent] = append(children[parent], it)
+	}
+	var out []intentNode
+	var walk func(parent string, depth int)
+	walk = func(parent string, depth int) {
+		for _, it := range children[parent] {
+			out = append(out, intentNode{Intent: it, Depth: depth})
+			if depth < 12 {
+				walk(it.ID, depth+1)
+			}
+		}
+	}
+	walk("", 0)
+	return out
 }
 
 // getFlow serves the exact captured bytes of one evidence record as plain text

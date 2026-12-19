@@ -251,7 +251,11 @@
 {{template "nav" .}}
 <main class="wrap">
   {{template "flash" .}}
-  <h1>Task <span class="badge {{.Data.Task.State}}">{{.Data.Task.State}}</span></h1>
+  <div class="row space">
+    <h1>Task <span class="badge {{.Data.Task.State}}">{{.Data.Task.State}}</span>
+      <span class="badge">phase: {{if .Data.Task.Phase}}{{.Data.Task.Phase}}{{else}}recon{{end}}</span></h1>
+    <a class="btn" href="/tasks/{{.Data.Task.ID}}/graph">Plan graph →</a>
+  </div>
   <p><a href="/companies/{{.Data.Company.ID}}">{{.Data.Company.Name}}</a></p>
   <blockquote>{{.Data.Task.Goal}}</blockquote>
   {{if .Data.Task.Error}}<div class="flash err">{{.Data.Task.Error}}</div>{{end}}
@@ -623,6 +627,90 @@
         <button type="submit" class="primary">Set up 2FA</button>
       </form>
     {{end}}
+  </section>
+</main>
+{{template "foot" .}}
+</body></html>{{end}}
+
+{{define "taskgraph"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body>
+{{template "nav" .}}
+<main class="wrap">
+  {{template "flash" .}}
+  <section class="panel">
+    <div class="row space">
+      <h1>Plan &amp; methodology graph</h1>
+      <a class="btn" href="/tasks/{{.Data.Task.ID}}">← Back to task</a>
+    </div>
+    <p class="muted">{{.Data.Company.Name}} · goal: {{.Data.Task.Goal}}</p>
+
+    <h2>Methodology pipeline</h2>
+    <p class="hint">The engagement advances through ordered phases. The highlighted box is the current phase; each box lists the validated conclusions ("truths") recorded in it.</p>
+    <div class="svgwrap">
+    <svg viewBox="0 0 {{.Data.SVGWidth}} 170" width="{{.Data.SVGWidth}}" height="170" role="img" aria-label="Methodology pipeline">
+      <!-- connector line behind the nodes -->
+      <line x1="10" y1="40" x2="{{add .Data.SVGWidth -40}}" y2="40" stroke="#3a4454" stroke-width="2"/>
+      {{range .Data.Phases}}
+        <g transform="translate({{add .X 10}},10)">
+          <rect width="150" height="60" rx="8"
+            fill="{{if .Current}}#1f6feb{{else if .Done}}#20304a{{else}}#161b22{{end}}"
+            stroke="{{if .Current}}#58a6ff{{else}}#30363d{{end}}" stroke-width="{{if .Current}}2{{else}}1{{end}}"/>
+          <text x="75" y="26" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="600">{{.Label}}</text>
+          <text x="75" y="46" text-anchor="middle" fill="#9aa7b4" font-size="11">{{len .Conclusions}} truth(s){{if .Current}} · now{{else if .Done}} · done{{end}}</text>
+        </g>
+      {{end}}
+    </svg>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Between-phase decisions <span class="muted">({{len .Data.Transitions}})</span></h2>
+    <p class="hint">At each boundary the agent reasons why to advance and plans what the next phase needs.</p>
+    {{if .Data.Transitions}}
+      {{range .Data.Transitions}}
+      <div class="transition">
+        <div class="thead"><strong>{{.From}}</strong> → <strong>{{.To}}</strong> <span class="muted">{{fmtTime .CreatedAt}}</span></div>
+        <div><em>Why:</em> {{.Rationale}}</div>
+        <div><em>Plan:</em> {{.Plan}}</div>
+      </div>
+      {{end}}
+    {{else}}<p class="muted">No phase transitions recorded yet.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <h2>Decision tree <span class="muted">({{len .Data.Tree}} intents)</span></h2>
+    <p class="hint">Every intent the agent planned, nested by what it branched from.</p>
+    {{if .Data.Tree}}
+      <ul class="tree">
+      {{range .Data.Tree}}
+        <li style="margin-left:{{mul .Depth 22}}px">
+          <span class="dot {{.Intent.State}}"></span>
+          <strong>{{.Intent.Summary}}</strong>
+          {{if .Intent.Rationale}}<span class="muted">— {{.Intent.Rationale}}</span>{{end}}
+          <span class="badge">{{.Intent.State}}</span>
+        </li>
+      {{end}}
+      </ul>
+    {{else}}<p class="muted">No intents recorded yet.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <h2>Validated truths <span class="muted">({{len .Data.Conclusions}})</span></h2>
+    <p class="hint">Conclusions the agent is confident enough to build on. They carry across phases and into the report.</p>
+    {{if .Data.Conclusions}}
+      <table class="list">
+        <thead><tr><th>Phase</th><th>Confidence</th><th>Statement</th><th>Basis</th></tr></thead>
+        <tbody>
+        {{range .Data.Conclusions}}
+          <tr>
+            <td>{{.Phase}}</td>
+            <td><span class="badge conf-{{.Confidence}}">{{.Confidence}}</span></td>
+            <td><strong>{{.Statement}}</strong></td>
+            <td class="muted">{{.Basis}}</td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+    {{else}}<p class="muted">No conclusions recorded yet.</p>{{end}}
   </section>
 </main>
 {{template "foot" .}}

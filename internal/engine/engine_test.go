@@ -519,3 +519,35 @@ func TestPreflightProgramGatedByExec(t *testing.T) {
 		t.Fatalf("exec disabled should skip preflight, got %q", msg)
 	}
 }
+
+// TestAdvancePhaseAndConclusion: the agent tools record a phase transition (with
+// reasoning + plan) and a validated conclusion, and move the task's phase.
+func TestAdvancePhaseAndConclusion(t *testing.T) {
+	st, _ := store.Open(filepath.Join(t.TempDir(), "mp.db"))
+	defer st.Close()
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	task, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "g",
+		Budget: domain.Budget{Turns: 9, ToolCalls: 9, WallClock: time.Minute}})
+	eng := &Engine{Store: st, Cfg: config.Config{}, Skills: skills.NewRegistry()}
+	a := &agent{eng: eng, task: task, policy: &scope.Policy{}, started: time.Now()}
+
+	// Missing plan → rejected (reasoning is mandatory at the boundary).
+	if msg, _ := a.dispatch(ctx, call("advance_phase", map[string]string{"to": "vuln-analysis", "rationale": "mapped"})); !strings.Contains(msg, "needs both") {
+		t.Fatalf("advance_phase without plan should be rejected, got %q", msg)
+	}
+	// Valid transition.
+	a.dispatch(ctx, call("advance_phase", map[string]string{"to": "vuln-analysis", "rationale": "surface mapped", "plan": "run nuclei"}))
+	if got, _ := st.GetTask(ctx, task.ID); got.Phase != domain.PhaseVuln {
+		t.Fatalf("phase = %q, want vuln-analysis", got.Phase)
+	}
+	if ts, _ := st.ListPhaseTransitions(ctx, task.ID); len(ts) != 1 {
+		t.Fatalf("transitions = %d, want 1", len(ts))
+	}
+	// Conclusion saved under the current phase.
+	a.dispatch(ctx, call("record_conclusion", map[string]string{"statement": "admin panel at /wp-admin", "confidence": "confirmed", "basis": "200 OK"}))
+	cs, _ := st.ListConclusions(ctx, task.ID)
+	if len(cs) != 1 || cs[0].Phase != domain.PhaseVuln || cs[0].Confidence != "confirmed" {
+		t.Fatalf("conclusion not saved correctly: %+v", cs)
+	}
+}

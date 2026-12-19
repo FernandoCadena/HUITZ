@@ -103,6 +103,24 @@ func buildToolSpecs() []llm.ToolSpec {
 			}, "title", "severity", "summary"),
 		},
 		{
+			Name:        "advance_phase",
+			Description: "Advance the methodology to the next phase (recon → vuln-analysis → exploitation → lateral-movement → privesc → reporting). Call this at a phase boundary with your REASONING for advancing (what you concluded from this phase) and your PLAN for the next phase (what it needs and how you will approach it). This is the decision point between phases — do not skip it.",
+			Schema: obj(map[string]any{
+				"to":        str,
+				"rationale": str,
+				"plan":      str,
+			}, "to", "rationale", "plan"),
+		},
+		{
+			Name:        "record_conclusion",
+			Description: "Save a validated \"truth\": a fact you are confident enough to build on (an open port, a confirmed technology/version, a valid credential, a reachable internal host, a confirmed vulnerability). State it as a fact, set confidence (confirmed|likely|tentative) and the basis (the evidence/reasoning). These conclusions carry across phases and into the report — record them as you establish them.",
+			Schema: obj(map[string]any{
+				"statement":  str,
+				"confidence": str,
+				"basis":      str,
+			}, "statement"),
+		},
+		{
 			Name:        "record_lesson",
 			Description: "Save a short, reusable lesson for future runs when you learn something that generalizes: a technique that worked, a dead end to avoid, or a tip. Set scope to a lowercase tag it applies to (a tech or target kind like \"wordpress\", or \"generic\"). Keep it one or two sentences. Do not record target-specific secrets.",
 			Schema: obj(map[string]any{
@@ -163,6 +181,10 @@ func (a *agent) dispatch(ctx context.Context, tc llm.ToolCall) (string, control)
 		return a.doAskOperator(ctx, tc.Input)
 	case "record_lesson":
 		return a.doRecordLesson(ctx, tc.Input)
+	case "advance_phase":
+		return a.doAdvancePhase(ctx, tc.Input)
+	case "record_conclusion":
+		return a.doRecordConclusion(ctx, tc.Input)
 	case "complete":
 		var in struct {
 			Summary string `json:"summary"`
@@ -783,4 +805,72 @@ func isTargetNotProgram(s string) bool {
 		return true // a bare IP address
 	}
 	return false
+}
+
+// doAdvancePhase records the between-phase decision (reasoning + plan) and moves
+// the task to the next methodology phase.
+func (a *agent) doAdvancePhase(ctx context.Context, input json.RawMessage) (string, control) {
+	var in struct {
+		To        string `json:"to"`
+		Rationale string `json:"rationale"`
+		Plan      string `json:"plan"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return "invalid input: " + err.Error(), ctrlContinue
+	}
+	to := domain.Phase(strings.ToLower(strings.TrimSpace(in.To)))
+	if !domain.ValidPhase(to) {
+		return "unknown phase " + in.To + "; valid: recon, vuln-analysis, exploitation, lateral-movement, privesc, reporting", ctrlContinue
+	}
+	from := a.task.Phase
+	if from == "" {
+		from = domain.PhaseRecon
+	}
+	if strings.TrimSpace(in.Rationale) == "" || strings.TrimSpace(in.Plan) == "" {
+		return "advance_phase needs both a rationale (what you concluded) and a plan (what the next phase needs). This is the decision point — fill both.", ctrlContinue
+	}
+	_, _ = a.eng.Store.AddPhaseTransition(ctx, domain.PhaseTransition{
+		TaskID: a.task.ID, From: from, To: to, Rationale: in.Rationale, Plan: in.Plan,
+	})
+	_ = a.eng.Store.SetTaskPhase(ctx, a.task.ID, to)
+	a.task.Phase = to
+	a.eng.audit(ctx, a.task, "phase.advance", string(from)+" → "+string(to)+": "+in.Rationale,
+		map[string]string{"from": string(from), "to": string(to), "plan": in.Plan})
+	a.publishStream(stream.Event{Type: "audit", Message: "phase: " + domain.PhaseLabel(to)})
+	return "Phase advanced to " + domain.PhaseLabel(to) + ". Plan recorded. Proceed with the next phase.", ctrlContinue
+}
+
+// doRecordConclusion saves a validated "truth" derived from gathered information.
+func (a *agent) doRecordConclusion(ctx context.Context, input json.RawMessage) (string, control) {
+	var in struct {
+		Statement  string `json:"statement"`
+		Confidence string `json:"confidence"`
+		Basis      string `json:"basis"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return "invalid input: " + err.Error(), ctrlContinue
+	}
+	if strings.TrimSpace(in.Statement) == "" {
+		return "record_conclusion needs a statement (the fact, phrased plainly)", ctrlContinue
+	}
+	conf := strings.ToLower(strings.TrimSpace(in.Confidence))
+	switch conf {
+	case "confirmed", "likely", "tentative":
+	default:
+		conf = "likely"
+	}
+	phase := a.task.Phase
+	if phase == "" {
+		phase = domain.PhaseRecon
+	}
+	c, err := a.eng.Store.AddConclusion(ctx, domain.Conclusion{
+		TaskID: a.task.ID, CompanyID: a.task.CompanyID, Phase: phase,
+		Statement: in.Statement, Confidence: conf, Basis: in.Basis,
+	})
+	if err != nil {
+		return "could not save conclusion: " + err.Error(), ctrlContinue
+	}
+	a.eng.audit(ctx, a.task, "conclusion.recorded", in.Statement,
+		map[string]string{"confidence": conf, "phase": string(phase), "id": c.ID})
+	return "Conclusion saved (" + conf + "). It will carry across phases and into the report.", ctrlContinue
 }

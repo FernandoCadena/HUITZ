@@ -22,6 +22,8 @@ func (s *Store) DeleteTask(ctx context.Context, taskID string) error {
 		`DELETE FROM finding_retests WHERE task_id=?`,
 		`DELETE FROM oob_interactions WHERE task_id=?`,
 		`DELETE FROM oob_tokens WHERE task_id=?`,
+		`DELETE FROM phase_transitions WHERE task_id=?`,
+		`DELETE FROM conclusions WHERE task_id=?`,
 		`DELETE FROM audit_events WHERE task_id=?`,
 		`DELETE FROM findings WHERE task_id=?`,
 		`DELETE FROM tasks WHERE id=?`,
@@ -55,6 +57,8 @@ func (s *Store) DeleteCompany(ctx context.Context, companyID string) error {
 		`DELETE FROM questions WHERE task_id IN ` + sub,
 		`DELETE FROM finding_retests WHERE task_id IN ` + sub,
 		`DELETE FROM oob_interactions WHERE task_id IN ` + sub,
+		`DELETE FROM phase_transitions WHERE task_id IN ` + sub,
+		`DELETE FROM conclusions WHERE task_id IN ` + sub,
 	}
 	for _, q := range taskScoped {
 		if _, err := tx.ExecContext(ctx, q, companyID); err != nil {

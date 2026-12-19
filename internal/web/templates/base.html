@@ -7,21 +7,24 @@
 <link rel="stylesheet" href="/static/huitz.css">
 </head>{{end}}
 
-{{define "nav"}}<header class="topbar">
+{{define "nav"}}<aside class="sidebar">
   <a class="brand" href="/">
     <span class="mark">⟡</span>
     <span class="brandname">{{.BrandName}}</span>
     <span class="brandsub">{{.Tagline}}</span>
   </a>
-  <nav class="mainnav">
-    <a href="/">Dashboard</a>
-    <a href="/settings">Settings</a>
+  <nav class="sidenav">
+    <a href="/"><span class="ico">▣</span> Dashboard</a>
+    <a href="/settings"><span class="ico">⚙</span> Settings</a>
+  </nav>
+  <div class="sidefoot">
+    {{if .User}}<span class="who">{{.User.Username}}</span>{{end}}
     <form method="post" action="/logout" class="inline">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" class="linkbtn">Sign out{{if .User}} ({{.User.Username}}){{end}}</button>
+      <button type="submit" class="linkbtn">Sign out</button>
     </form>
-  </nav>
-</header>{{end}}
+  </div>
+</aside>{{end}}
 
 {{define "foot"}}<footer class="foot">
   <span>{{.BrandName}} — autonomous offensive security. Authorized engagements only.</span>

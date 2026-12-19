@@ -108,6 +108,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /scope/{id}/delete", s.protected(s.postDeleteScope))
 	mux.HandleFunc("POST /tasks", s.protected(s.postTask))
 	mux.HandleFunc("GET /tasks/{id}", s.protected(s.getTask))
+	mux.HandleFunc("GET /tasks/{id}/graph", s.protected(s.getTaskGraph))
 	mux.HandleFunc("GET /tasks/{id}/stream", s.protected(s.getTaskStream))
 	mux.HandleFunc("POST /tasks/{id}/cancel", s.protected(s.postCancelTask))
 	mux.HandleFunc("POST /tasks/{id}/delete", s.protected(s.postDeleteTask))
@@ -297,6 +298,8 @@ func funcs() template.FuncMap {
 		"join":       strings.Join,
 		"sortSkills": sortedSkills,
 		"humanNum":   humanNum,
+		"add":        func(a, b int) int { return a + b },
+		"mul":        func(a, b int) int { return a * b },
 		"hasString": func(xs []string, v string) bool {
 			for _, x := range xs {
 				if x == v {

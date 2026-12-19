@@ -49,7 +49,7 @@ func Compile(rules []domain.ScopeRule, extraNever []string) (*Policy, error) {
 		case "domain":
 			p.domains = append(p.domains, parseDomainRule(r.Value))
 		case "cidr":
-			pfx, err := netip.ParsePrefix(strings.TrimSpace(r.Value))
+			pfx, err := parseCIDRorIP(strings.TrimSpace(r.Value))
 			if err != nil {
 				return nil, fmt.Errorf("scope rule %s: invalid cidr %q: %w", r.ID, r.Value, err)
 			}
@@ -66,6 +66,22 @@ func Compile(rules []domain.ScopeRule, extraNever []string) (*Policy, error) {
 		p.never = append(p.never, pfx.Masked())
 	}
 	return p, nil
+}
+
+// parseCIDRorIP accepts either a CIDR ("10.0.0.0/24") or a bare IP
+// ("10.0.0.1"), treating a bare IP as a single-host prefix (/32 or /128). This
+// makes a scope rule tolerant of a resolved IP stored without a mask — e.g. from
+// auto-scope or an operator who typed just the address — instead of failing the
+// whole task with "no '/'".
+func parseCIDRorIP(v string) (netip.Prefix, error) {
+	if pfx, err := netip.ParsePrefix(v); err == nil {
+		return pfx, nil
+	}
+	ip, err := netip.ParseAddr(v)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	return netip.PrefixFrom(ip, ip.BitLen()), nil
 }
 
 func parseDomainRule(v string) domainRule {

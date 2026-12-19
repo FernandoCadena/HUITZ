@@ -314,3 +314,31 @@ CREATE TABLE IF NOT EXISTS directives (
     created_at TIMESTAMP NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_directives_task ON directives(task_id);
+
+-- Phase transitions: the agent's reasoning for advancing the methodology and the
+-- plan for the next phase. Edges of the decision graph between phases.
+CREATE TABLE IF NOT EXISTS phase_transitions (
+    id         TEXT PRIMARY KEY,
+    task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    from_phase TEXT NOT NULL DEFAULT '',
+    to_phase   TEXT NOT NULL,
+    rationale  TEXT NOT NULL DEFAULT '',
+    plan       TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_phase_transitions_task ON phase_transitions(task_id);
+
+-- Conclusions ("truths"): validated facts the agent derived from gathered
+-- information, carried across phases and into the report.
+CREATE TABLE IF NOT EXISTS conclusions (
+    id         TEXT PRIMARY KEY,
+    task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    company_id TEXT NOT NULL DEFAULT '',
+    phase      TEXT NOT NULL DEFAULT '',
+    statement  TEXT NOT NULL,
+    confidence TEXT NOT NULL DEFAULT '',
+    basis      TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_conclusions_task ON conclusions(task_id);
+CREATE INDEX IF NOT EXISTS idx_conclusions_company ON conclusions(company_id);
