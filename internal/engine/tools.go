@@ -260,6 +260,12 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 	if len(in.Argv) == 0 {
 		return "run_tool requires a non-empty argv", ctrlContinue
 	}
+	// The first element must be the program, not a flag. Models sometimes drop
+	// the binary (e.g. ["-vz","host","443"] instead of ["nc","-vz","host","443"]),
+	// which would just fail with "command not found".
+	if strings.HasPrefix(in.Argv[0], "-") {
+		return "argv[0] must be the program name (e.g. \"nmap\", \"curl\", \"nc\"), not a flag like " + in.Argv[0] + ". Include the tool as the first element.", ctrlContinue
+	}
 
 	// Tool-call budget.
 	if a.task.Budget.ToolCalls > 0 && a.task.Spent.ToolCalls >= a.task.Budget.ToolCalls {

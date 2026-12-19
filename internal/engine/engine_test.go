@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"net/netip"
 	"path/filepath"
 	"testing"
 	"time"
@@ -229,5 +230,40 @@ func TestEngineRefusesEmptyScope(t *testing.T) {
 	got, _ := st.GetTask(ctx, task.ID)
 	if got.State != domain.TaskFailed {
 		t.Fatalf("task should be failed, got %s", got.State)
+	}
+}
+
+// An IP discovered for an in-scope domain is auto-added to the scope so later
+// tools can target it; never-list IPs are not.
+func TestAutoScopeResolvedIP(t *testing.T) {
+	st, _ := store.Open(filepath.Join(t.TempDir(), "as.db"))
+	defer st.Close()
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	_, _ = st.AddScopeRule(ctx, co.ID, "domain", "testfire.net", "")
+	task, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "g",
+		Budget: domain.Budget{Turns: 5, ToolCalls: 5, WallClock: time.Minute}})
+	rules, _ := st.ListScopeRules(ctx, co.ID)
+	policy, _ := scope.Compile(rules, nil)
+
+	eng := &Engine{Store: st}
+	nmapXML := `<nmaprun><host><address addr="65.61.137.117" addrtype="ipv4"/>` +
+		`<hostnames><hostname name="testfire.net"/></hostnames></host></nmaprun>`
+	eng.ingestCommand(ctx, co.ID, task.ID, policy, "nmap", domain.Command{
+		TaskID: task.ID, ExitCode: 0, Stdout: nmapXML, StartedAt: time.Now()})
+
+	// The resolved IP is now a scope rule and the live policy allows it.
+	rules2, _ := st.ListScopeRules(ctx, co.ID)
+	found := false
+	for _, r := range rules2 {
+		if r.Kind == "cidr" && r.Value == "65.61.137.117/32" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("resolved IP not auto-added to scope: %+v", rules2)
+	}
+	if a, _ := netip.ParseAddr("65.61.137.117"); !policy.AllowIP(a).Allowed {
+		t.Fatal("live policy should allow the auto-scoped IP")
 	}
 }

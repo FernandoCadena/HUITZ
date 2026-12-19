@@ -295,6 +295,8 @@ func pathsGuidance(execMode string) string {
 		b.WriteString("- Each run_tool runs ONE program directly (no shell): do NOT use pipes `|`, redirects `>`, `&&`, globs `*` or process substitution `<(...)`. Pass arguments as a plain argv.\n")
 	}
 	b.WriteString("- Use absolute paths that actually EXIST on this host. Do not invent paths (e.g. there is no /opt/wordlists).\n")
+	b.WriteString("- The FIRST argv element is the program itself: [\"nmap\",\"-sV\",\"host\"], never [\"-sV\",\"host\"]. Include curl/nc/httpx/etc. explicitly.\n")
+	b.WriteString("- Target the authorized hostname/CIDR from the scope. To scan by IP, first resolve the in-scope domain (e.g. run `host`/`dnsx`): HUITZ auto-adds the resolved IP to scope, after which you can target it. A raw IP that no in-scope domain has resolved to is refused (and internal/reserved IPs are never in scope).\n")
 	if dirs := existingWordlistPaths(); len(dirs) > 0 {
 		b.WriteString("- Wordlists available on this host:\n")
 		for _, d := range dirs {

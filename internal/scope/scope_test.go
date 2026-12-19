@@ -83,3 +83,43 @@ func TestEmptyPolicy(t *testing.T) {
 		t.Error("policy with a rule should not be Empty")
 	}
 }
+
+func TestAllowDiscoveredIP(t *testing.T) {
+	p, err := Compile([]domain.ScopeRule{{Kind: "domain", Value: "testfire.net"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A public IP resolved from the in-scope domain is added and then allowed.
+	if p.AllowIP(mustAddr(t, "65.61.137.117")).Allowed {
+		t.Fatal("IP should not be in scope before discovery")
+	}
+	added, cidr := p.AllowDiscoveredIP("65.61.137.117")
+	if !added || cidr != "65.61.137.117/32" {
+		t.Fatalf("expected add, got added=%v cidr=%q", added, cidr)
+	}
+	if !p.AllowIP(mustAddr(t, "65.61.137.117")).Allowed {
+		t.Fatal("IP should be allowed after discovery")
+	}
+	// Second time: already in scope, not re-added.
+	if again, _ := p.AllowDiscoveredIP("65.61.137.117"); again {
+		t.Fatal("should not re-add an IP already in scope")
+	}
+	// Never-list IPs are NEVER auto-scoped, even if a domain resolves there.
+	for _, bad := range []string{"127.0.0.1", "10.1.2.3", "192.168.0.5", "169.254.169.254", "172.16.0.9"} {
+		if added, _ := p.AllowDiscoveredIP(bad); added {
+			t.Fatalf("never-list IP %s must not be auto-scoped", bad)
+		}
+		if p.AllowIP(mustAddr(t, bad)).Allowed {
+			t.Fatalf("never-list IP %s must stay blocked", bad)
+		}
+	}
+}
+
+func mustAddr(t *testing.T, s string) netip.Addr {
+	t.Helper()
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}

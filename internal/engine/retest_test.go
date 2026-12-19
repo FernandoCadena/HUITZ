@@ -697,3 +697,17 @@ func TestEvidenceCaptureFilter(t *testing.T) {
 		t.Fatal("all should be nil (log everything)")
 	}
 }
+
+// run_tool rejects argv whose first element is a flag (model dropped the binary).
+func TestRunToolRejectsMissingProgram(t *testing.T) {
+	ctx := context.Background()
+	eng, st, _, task := retestEngine(t, &fakeProvider{})
+	a := &agent{eng: eng, task: task}
+	out, c := a.doRunTool(ctx, mustInput(map[string]any{"argv": []string{"-vz", "testfire.net", "443"}, "rationale": "x"}))
+	if c != ctrlContinue || !strings.Contains(out, "argv[0] must be the program") {
+		t.Fatalf("expected program-name error, got %q", out)
+	}
+	if cmds, _ := st.ListCommands(ctx, task.ID); len(cmds) != 0 {
+		t.Fatalf("a malformed command should not run (got %d)", len(cmds))
+	}
+}

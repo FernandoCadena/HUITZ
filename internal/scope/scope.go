@@ -10,12 +10,14 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+	"sync"
 
 	"github.com/fernandocadena/huitz/internal/domain"
 )
 
 // Policy is a compiled, immutable scope decision function for one company.
 type Policy struct {
+	mu      sync.RWMutex // guards cidrs (grows when IPs are auto-scoped)
 	domains []domainRule
 	cidrs   []netip.Prefix
 	never   []netip.Prefix
@@ -113,12 +115,46 @@ func (p *Policy) AllowIP(ip netip.Addr) Decision {
 			return Decision{Reason: "address in never-list (reserved/internal): " + ip.String()}
 		}
 	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
 	for _, c := range p.cidrs {
 		if prefixContains(c, ip) {
 			return Decision{Allowed: true}
 		}
 	}
 	return Decision{Reason: "address not in scope: " + ip.String()}
+}
+
+// AllowDiscoveredIP adds an IP that an in-scope domain resolved to into the live
+// scope, so follow-up tools can target it. It NEVER widens scope into the
+// never-list (loopback, link-local/cloud-metadata, RFC1918/ULA): such an IP is
+// refused even when an in-scope domain points at it. Returns (added, cidr):
+// added is false when the IP is never-listed or already in scope.
+func (p *Policy) AllowDiscoveredIP(ipStr string) (bool, string) {
+	ip, err := netip.ParseAddr(strings.TrimSpace(ipStr))
+	if err != nil {
+		return false, ""
+	}
+	ip = ip.Unmap()
+	for _, n := range p.never {
+		if prefixContains(n, ip) {
+			return false, "" // never auto-scope reserved/internal ranges
+		}
+	}
+	bits := 32
+	if ip.Is6() {
+		bits = 128
+	}
+	pfx := netip.PrefixFrom(ip, bits)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, c := range p.cidrs {
+		if prefixContains(c, ip) {
+			return false, "" // already in scope
+		}
+	}
+	p.cidrs = append(p.cidrs, pfx.Masked())
+	return true, pfx.String()
 }
 
 // AllowAddr decides a "host:port" or bare host string.

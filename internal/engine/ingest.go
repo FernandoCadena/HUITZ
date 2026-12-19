@@ -31,6 +31,18 @@ func (e *Engine) ingestCommand(ctx context.Context, companyID, taskID string, po
 	ids := map[string]string{} // candidate value -> stored asset id
 	counts := map[domain.AssetKind]int{}
 	for _, cand := range res.Assets {
+		// An IP discovered for the engagement (a resolved host) is part of the
+		// authorized target: add it to the live scope so follow-up tools can
+		// reach it. The never-list still blocks reserved/internal IPs, so a
+		// domain pointing at loopback/metadata/RFC1918 is never auto-scoped.
+		if cand.Kind == domain.AssetHost && policy != nil {
+			if added, cidr := policy.AllowDiscoveredIP(cand.Value); added {
+				if _, err := e.Store.AddScopeRule(ctx, companyID, "cidr", cidr, "auto: resolved from in-scope domain"); err == nil {
+					_ = e.Store.Audit(ctx, domain.AuditEvent{CompanyID: companyID, TaskID: taskID,
+						Kind: "scope.autoadded", Message: cidr, Fields: map[string]string{"ip": cand.Value}})
+				}
+			}
+		}
 		if host := scopeHostOf(cand); host != "" && policy != nil {
 			if d := policy.AllowHost(host); !d.Allowed {
 				continue // out of scope: drop silently
