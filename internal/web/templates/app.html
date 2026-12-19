@@ -252,6 +252,21 @@
   </section>
   <script src="/static/stream.js" defer></script>
 
+  <section class="panel">
+    <h2>Steering <span class="muted">(chat)</span></h2>
+    <p class="hint">Send the agent guidance to redirect the run — a hint, a change of focus, a credential. It is injected into its context on the next turn (applies while the task is running or on resume).</p>
+    {{with .Data.Directives}}
+    <div class="live-body" style="max-height:220px">
+      {{range .}}<div class="live-cmd">▸ {{.Text}} <span class="muted">— {{.By}} {{.CreatedAt.Format "15:04:05"}}{{if not .Consumed}} · pending{{end}}</span></div>{{end}}
+    </div>
+    {{end}}
+    <form method="post" action="/tasks/{{.Data.Task.ID}}/say" class="row">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="text" name="text" placeholder="e.g. focus on the login form; creds are admin:admin; skip port scanning" required>
+      <button type="submit" class="primary">Send</button>
+    </form>
+  </section>
+
   {{with .Data.Approvals}}
   <section class="panel approvals">
     <h2>Approvals</h2>

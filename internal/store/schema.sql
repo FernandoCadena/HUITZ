@@ -302,3 +302,15 @@ CREATE TABLE IF NOT EXISTS settings (
     value      TEXT NOT NULL,
     updated_at TIMESTAMP NOT NULL
 );
+
+-- Operator directives: free-form steering messages sent to a running task and
+-- injected into the agent's context on its next turn (a chat to redirect it).
+CREATE TABLE IF NOT EXISTS directives (
+    id         TEXT PRIMARY KEY,
+    task_id    TEXT NOT NULL,
+    text       TEXT NOT NULL,
+    by         TEXT NOT NULL DEFAULT '',
+    consumed   INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_directives_task ON directives(task_id);

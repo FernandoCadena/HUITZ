@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/fernandocadena/huitz/internal/domain"
@@ -245,4 +246,40 @@ func (s *Server) listTaskOOB(w http.ResponseWriter, r *http.Request) {
 		ins = []domain.OOBInteraction{}
 	}
 	writeJSON(w, 200, map[string]any{"interactions": ins, "count": len(ins)})
+}
+
+// listDirectives returns a task's operator steering messages.
+func (s *Server) listDirectives(w http.ResponseWriter, r *http.Request) {
+	ds, err := s.Store.ListDirectives(r.Context(), r.PathValue("id"), false)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if ds == nil {
+		ds = []domain.Directive{}
+	}
+	writeJSON(w, 200, ds)
+}
+
+// postDirectiveAPI posts an operator steering message to a task; it is injected
+// into the agent's context on its next turn.
+func (s *Server) postDirectiveAPI(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Text string `json:"text"`
+		By   string `json:"by"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, 400, "invalid body")
+		return
+	}
+	if strings.TrimSpace(in.Text) == "" {
+		writeErr(w, 400, "text is required")
+		return
+	}
+	d, err := s.Store.AddDirective(r.Context(), domain.Directive{TaskID: r.PathValue("id"), Text: in.Text, By: in.By})
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 201, d)
 }

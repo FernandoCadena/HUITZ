@@ -285,6 +285,10 @@ func (a *agent) loop(ctx context.Context) error {
 			return e.finish(ctx, a.task, domain.TaskDone, "stopped: "+st.Reason)
 		}
 
+		// Pick up any operator steering messages posted since the last turn and
+		// inject them into the context so the run can be redirected live.
+		a.drainDirectives(ctx)
+
 		resp, err := a.provider.Chat(ctx, llm.Request{
 			System:    system,
 			Messages:  a.messages,
@@ -439,4 +443,22 @@ func (e *Engine) TestLLM(ctx context.Context) (LLMTestResult, error) {
 		res.Note = "connected, but the model did NOT emit a tool_call. HUITZ's agent needs tool-calling; this model/runtime may not support it (common with Gemma). Try a tool-calling model (Qwen2.5-Instruct, Llama-3.1/3.3-Instruct, Hermes, Mistral)."
 	}
 	return res, nil
+}
+
+// drainDirectives injects any pending operator steering messages into the
+// agent's context as a user turn and marks them consumed, so the operator can
+// redirect a running task mid-flight (add a hint, change focus, hand a cred).
+func (a *agent) drainDirectives(ctx context.Context) {
+	ds, err := a.eng.Store.ListDirectives(ctx, a.task.ID, true)
+	if err != nil || len(ds) == 0 {
+		return
+	}
+	var b strings.Builder
+	b.WriteString("OPERATOR DIRECTIVE (follow this guidance from the human operator; it refines your task):\n")
+	for _, d := range ds {
+		b.WriteString("- " + d.Text + "\n")
+		_ = a.eng.Store.MarkDirectiveConsumed(ctx, d.ID)
+	}
+	a.messages = append(a.messages, llm.Message{Role: llm.RoleUser, Content: b.String()})
+	a.eng.audit(ctx, a.task, "operator.directive", strings.TrimSpace(b.String()), nil)
 }

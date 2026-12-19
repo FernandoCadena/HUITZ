@@ -71,6 +71,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/questions/{id}/answer", s.auth(s.answerQuestion))
 	mux.HandleFunc("GET /api/tasks/{id}/evidence", s.auth(s.listTaskEvidence))
 	mux.HandleFunc("GET /api/tasks/{id}/oob", s.auth(s.listTaskOOB))
+	mux.HandleFunc("GET /api/tasks/{id}/directives", s.auth(s.listDirectives))
+	mux.HandleFunc("POST /api/tasks/{id}/directives", s.auth(s.postDirectiveAPI))
 	mux.HandleFunc("GET /api/evidence/{id}/content", s.auth(s.getEvidenceContent))
 
 	// Approvals.

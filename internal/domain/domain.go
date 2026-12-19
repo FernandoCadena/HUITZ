@@ -523,3 +523,16 @@ type LLMSettings struct {
 	// UpdatedAt records when the override was last saved.
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
 }
+
+// Directive is a free-form steering message the operator sends to a running task
+// (a "chat" to command the context: add a hint, redirect focus, hand over a
+// credential). It is injected into the agent's context on its next turn; it does
+// not block. Unlike a Question it needs no answer and is operator-initiated.
+type Directive struct {
+	ID        string    `json:"id"`
+	TaskID    string    `json:"task_id"`
+	Text      string    `json:"text"`
+	By        string    `json:"by,omitempty"`
+	Consumed  bool      `json:"consumed"`
+	CreatedAt time.Time `json:"created_at"`
+}

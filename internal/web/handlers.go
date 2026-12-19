@@ -430,6 +430,7 @@ type taskData struct {
 	Coverage            []domain.CoverageItem
 	Questions           []domain.Question
 	OOB                 []domain.OOBInteraction
+	Directives          []domain.Directive
 	HasPendingApprovals bool
 }
 
@@ -491,6 +492,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	coverage, _ := s.Store.ListCoverage(ctx, id)
 	questions, _ := s.Store.ListQuestions(ctx, id, false)
 	oobs, _ := s.Store.ListOOBInteractions(ctx, id)
+	directives, _ := s.Store.ListDirectives(ctx, id, false)
 	// Show newest commands first so the latest activity is on top while running.
 	for i, j := 0, len(commands)-1; i < j; i, j = i+1, j-1 {
 		commands[i], commands[j] = commands[j], commands[i]
@@ -508,7 +510,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		Task: t, Company: company, Intents: intents, Commands: commands,
 		Findings: tf, Approvals: approvals, Audit: audit,
 		Evidence: ev, EvTotal: evTotal, EvOK: evOK, EvProblem: evProblem, Retests: retests,
-		Coverage: coverage, Questions: questions, OOB: oobs, HasPendingApprovals: hasPending,
+		Coverage: coverage, Questions: questions, OOB: oobs, Directives: directives, HasPendingApprovals: hasPending,
 	}})
 }
 
@@ -623,6 +625,26 @@ func (s *Server) postApproveAllTask(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("web: approve-all (task) ended with error", "task", id, "approved", n, "err", err.Error())
 		}
 	}(task.Skills)
+	redirect(w, r, "/tasks/"+id)
+}
+
+// postDirective posts an operator steering message ("chat") to a task. It is
+// injected into the agent's context on its next turn to redirect the run.
+func (s *Server) postDirective(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	text := strings.TrimSpace(r.PostFormValue("text"))
+	if text == "" {
+		redirect(w, r, "/tasks/"+id)
+		return
+	}
+	if len(text) > 4000 {
+		text = text[:4000]
+	}
+	_, err := s.Store.AddDirective(r.Context(), domain.Directive{TaskID: id, Text: text, By: approverName(r)})
+	if err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not post message: "+err.Error())
+		return
+	}
 	redirect(w, r, "/tasks/"+id)
 }
 

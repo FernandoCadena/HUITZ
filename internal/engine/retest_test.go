@@ -711,3 +711,30 @@ func TestRunToolRejectsMissingProgram(t *testing.T) {
 		t.Fatalf("a malformed command should not run (got %d)", len(cmds))
 	}
 }
+
+// drainDirectives injects pending operator messages into the agent context and
+// marks them consumed (so the operator can redirect a running task).
+func TestDirectivesInjected(t *testing.T) {
+	ctx := context.Background()
+	eng, st, _, task := retestEngine(t, &fakeProvider{})
+	a := &agent{eng: eng, task: task}
+	st.AddDirective(ctx, domain.Directive{TaskID: task.ID, Text: "focus on the login form", By: "op"})
+	st.AddDirective(ctx, domain.Directive{TaskID: task.ID, Text: "creds are admin:admin", By: "op"})
+
+	a.drainDirectives(ctx)
+	if len(a.messages) != 1 {
+		t.Fatalf("expected 1 injected message, got %d", len(a.messages))
+	}
+	m := a.messages[0].Content
+	if !strings.Contains(m, "OPERATOR DIRECTIVE") || !strings.Contains(m, "login form") || !strings.Contains(m, "admin:admin") {
+		t.Fatalf("directive content wrong: %q", m)
+	}
+	if pend, _ := st.ListDirectives(ctx, task.ID, true); len(pend) != 0 {
+		t.Fatalf("directives not marked consumed: %d pending", len(pend))
+	}
+	// A second drain with nothing pending adds no message.
+	a.drainDirectives(ctx)
+	if len(a.messages) != 1 {
+		t.Fatalf("second drain added a message with nothing pending")
+	}
+}
