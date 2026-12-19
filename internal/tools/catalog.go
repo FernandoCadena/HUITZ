@@ -58,7 +58,7 @@ var catalog = []Tool{
 	{Name: "fierce", Phase: PhaseRecon, Summary: "DNS reconnaissance"},
 
 	// ---- scan ----
-	{Name: "nmap", Phase: PhaseScan, Summary: "port/service/version scanner", SafePrefixes: [][]string{{"nmap", "-sT"}, {"nmap", "-sV"}, {"nmap", "-Pn"}}},
+	{Name: "nmap", Phase: PhaseScan, Summary: "port/service scanner — unprivileged: use -sT -Pn -n (no -sS/-sU/-O; those need root)", SafePrefixes: [][]string{{"nmap", "-sT"}, {"nmap", "-sV"}, {"nmap", "-Pn"}}},
 	{Name: "masscan", Phase: PhaseScan, Summary: "fast port scanner"},
 	{Name: "naabu", Phase: PhaseScan, Summary: "fast port scanner (projectdiscovery)", SafePrefixes: [][]string{{"naabu"}}},
 	{Name: "nuclei", Phase: PhaseScan, Summary: "template-based vulnerability scanner", SafePrefixes: [][]string{{"nuclei"}}},
