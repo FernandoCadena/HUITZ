@@ -236,6 +236,16 @@ type dashboardData struct {
 	Agents           []domain.AgentProfile
 	Lessons          []domain.Lesson
 	PendingApprovals int
+	Stats            statsData
+}
+
+// statsData aggregates engagement activity for the dashboard.
+type statsData struct {
+	Tasks      int
+	Tokens     int
+	ToolCalls  int
+	Turns      int
+	TaskStates map[string]int
 }
 
 func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
@@ -247,6 +257,16 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
 	for _, f := range findings {
 		sev[string(f.Severity)]++
 	}
+	// Aggregate spend + task states across ALL tasks (before truncating the list
+	// shown on the page).
+	stats := statsData{TaskStates: map[string]int{}}
+	stats.Tasks = len(tasks)
+	for _, t := range tasks {
+		stats.Tokens += t.Spent.Tokens
+		stats.ToolCalls += t.Spent.ToolCalls
+		stats.Turns += t.Spent.Turns
+		stats.TaskStates[string(t.State)]++
+	}
 	if len(tasks) > 10 {
 		tasks = tasks[:10]
 	}
@@ -256,7 +276,7 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "dashboard", view{Title: "Dashboard", Data: dashboardData{
 		Companies: companies, Tasks: tasks, Findings: findings, SevCount: sev,
 		Skills: s.Skills.List(), Agents: agents, Lessons: lessons,
-		PendingApprovals: len(pending),
+		PendingApprovals: len(pending), Stats: stats,
 	}})
 }
 

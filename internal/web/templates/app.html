@@ -18,9 +18,27 @@
 
   <section class="grid">
     <div class="tile"><span class="num">{{len .Data.Companies}}</span><span class="lbl">Engagements</span></div>
-    <div class="tile"><span class="num">{{len .Data.Tasks}}</span><span class="lbl">Recent tasks</span></div>
+    <div class="tile"><span class="num">{{.Data.Stats.Tasks}}</span><span class="lbl">Tasks</span></div>
     <div class="tile"><span class="num">{{len .Data.Findings}}</span><span class="lbl">Findings</span></div>
     <div class="tile"><span class="num">{{len .Data.Skills}}</span><span class="lbl">Skills loaded</span></div>
+  </section>
+
+  <section class="panel">
+    <h2>Statistics</h2>
+    <div class="grid">
+      <div class="tile"><span class="num">{{humanNum .Data.Stats.Tokens}}</span><span class="lbl">LLM tokens spent</span></div>
+      <div class="tile"><span class="num">{{humanNum .Data.Stats.ToolCalls}}</span><span class="lbl">Tool calls</span></div>
+      <div class="tile"><span class="num">{{humanNum .Data.Stats.Turns}}</span><span class="lbl">Agent turns</span></div>
+      <div class="tile"><span class="num">{{.Data.PendingApprovals}}</span><span class="lbl">Pending approvals</span></div>
+    </div>
+    <p class="muted">
+      Findings by severity:
+      {{with .Data.SevCount}}{{range $k, $v := .}}<span class="badge sev-{{$k}}">{{$k}} {{$v}}</span> {{end}}{{else}}none{{end}}
+    </p>
+    <p class="muted">
+      Tasks by state:
+      {{range $k, $v := .Data.Stats.TaskStates}}<span class="badge {{$k}}">{{$k}} {{$v}}</span> {{end}}
+    </p>
   </section>
 
   <section class="panel">

@@ -11,6 +11,7 @@ package web
 import (
 	"context"
 	"embed"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -289,6 +290,7 @@ func funcs() template.FuncMap {
 		},
 		"join":       strings.Join,
 		"sortSkills": sortedSkills,
+		"humanNum":   humanNum,
 		"hasString": func(xs []string, v string) bool {
 			for _, x := range xs {
 				if x == v {
@@ -303,5 +305,17 @@ func funcs() template.FuncMap {
 			}
 			return t.UTC().Format("2006-01-02 15:04 MST")
 		},
+	}
+}
+
+// humanNum formats a count compactly: 950, 12.3k, 4.1M.
+func humanNum(n int) string {
+	switch {
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
+	case n >= 1_000:
+		return fmt.Sprintf("%.1fk", float64(n)/1_000)
+	default:
+		return fmt.Sprintf("%d", n)
 	}
 }
