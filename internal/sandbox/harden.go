@@ -40,8 +40,18 @@ func (r *LocalRunner) workdir(taskID string) string {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return os.TempDir()
 	}
+	ensureToolHome(dir)
 	r.chownForDrop(dir) // platform-specific; no-op unless dropping privileges
 	return dir
+}
+
+// ensureToolHome pre-creates the dot-dirs tools expect under HOME (which the
+// sandbox points at the workdir), so a tool's first-run config/cache write does
+// not fail just because the parent directory is missing.
+func ensureToolHome(dir string) {
+	for _, sub := range []string{".config", ".cache", ".local/share"} {
+		_ = os.MkdirAll(filepath.Join(dir, sub), 0o750)
+	}
 }
 
 // scrubbedEnv returns a minimal environment, dropping all inherited variables

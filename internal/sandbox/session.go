@@ -163,6 +163,7 @@ func sessionWorkdir(dataDir, taskID string) string {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return os.TempDir()
 	}
+	ensureToolHome(dir)
 	return dir
 }
 
