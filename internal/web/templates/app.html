@@ -198,6 +198,7 @@
         {{range sortSkills .Data.Skills}}<label class="chk"><input type="checkbox" name="skills" value="{{.ID}}"> <span>{{.ID}}{{if .Offensive}} <em class="off">offensive</em>{{end}}</span></label>{{end}}
         </div>
       </fieldset>
+      <label class="chk"><input type="checkbox" name="auto_approve" value="1"> <span>Auto-approve intrusive steps <em class="muted">(run without pausing for sign-off; scope + hard denies still enforced)</em></span></label>
       <button type="submit" class="primary">Launch</button>
     </form>
   </section>

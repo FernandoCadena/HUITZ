@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/netip"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -434,5 +435,87 @@ func TestWebPoolRouting(t *testing.T) {
 	e.Provider = func(string) (llm.Provider, error) { return &fakeProvider{}, nil }
 	if _, ok := e.loadWebPool(ctx); ok {
 		t.Fatal("expected no web pool after clearing profiles")
+	}
+}
+
+// TestAutoApproveLiveToggle: the approval decision re-reads auto-approve live, so
+// flipping it ON while the agent already holds a stale OFF copy makes the very
+// next gated tool run instead of blocking.
+func TestAutoApproveLiveToggle(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "auto.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+
+	co, _ := st.CreateCompany(ctx, "acme")
+	_, _ = st.AddScopeRule(ctx, co.ID, "domain", "example.com", "ok")
+	task, _ := st.CreateTask(ctx, domain.Task{
+		CompanyID: co.ID, Goal: "scan",
+		Budget: domain.Budget{Turns: 10, ToolCalls: 10, WallClock: time.Minute},
+	})
+	eng := &Engine{
+		Store: st, Cfg: config.Config{}, Skills: skills.NewRegistry(),
+		Guard:    guard.Rules{DenyExecutables: guard.DefaultDenyExecutables}, // no safe prefixes → needs approval
+		Provider: func(string) (llm.Provider, error) { return &fakeProvider{}, nil },
+		Runner:   func(*scope.Policy, []string) sandbox.Runner { return &fakeRunner{} },
+	}
+
+	// Agent holds a STALE copy with auto-approve OFF (as a long-running loop would).
+	a := &agent{eng: eng, task: task, policy: &scope.Policy{}, provider: &fakeProvider{}, runner: &fakeRunner{}, started: time.Now()}
+
+	// Operator flips auto-approve ON in the store after the agent started.
+	if err := st.SetTaskAutoApprove(ctx, task.ID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	// Dispatching a gated tool now auto-runs (continue), not blocks.
+	tc := call("run_tool", map[string]any{"argv": []string{"nmap", "-sV", "example.com"}, "rationale": "scan"})
+	_, ctrl := a.dispatch(ctx, tc)
+	if ctrl == ctrlBlock {
+		t.Fatal("gated tool blocked despite auto-approve flipped ON in the store")
+	}
+	cmds, _ := st.ListCommands(ctx, task.ID)
+	if len(cmds) == 0 {
+		t.Fatal("expected the gated command to run under live auto-approve")
+	}
+	if !a.task.AutoApprove {
+		t.Fatal("expected the agent's cached flag to be refreshed to true")
+	}
+}
+
+func TestPreflightRejectsTargetAsProgram(t *testing.T) {
+	st, _ := store.Open(filepath.Join(t.TempDir(), "pf.db"))
+	defer st.Close()
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	_, _ = st.AddScopeRule(ctx, co.ID, "domain", "example.com", "ok")
+	task, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "x",
+		Budget: domain.Budget{Turns: 5, ToolCalls: 5, WallClock: time.Minute}})
+	eng := &Engine{Store: st, Cfg: config.Config{}, Skills: skills.NewRegistry(),
+		Guard:  guard.Rules{DenyExecutables: guard.DefaultDenyExecutables},
+		Runner: func(*scope.Policy, []string) sandbox.Runner { return &fakeRunner{} }}
+	a := &agent{eng: eng, task: task, policy: &scope.Policy{}, runner: &fakeRunner{}, started: time.Now()}
+
+	// URL and bare IP are caught by the always-on format check (exec-independent).
+	for _, bad := range []string{"https://telcelel.com/", "http://x/y", "10.0.0.1"} {
+		tc := call("run_tool", map[string]any{"argv": []string{bad}, "rationale": "x"})
+		msg, ctrl := a.dispatch(ctx, tc)
+		if ctrl == ctrlBlock || !strings.Contains(msg, "not a program") {
+			t.Errorf("argv[0]=%q should be rejected as a target, got: %q", bad, msg)
+		}
+	}
+	// No command should have been recorded (nothing executed).
+	if cmds, _ := st.ListCommands(ctx, task.ID); len(cmds) != 0 {
+		t.Fatalf("expected no commands executed, got %d", len(cmds))
+	}
+}
+
+func TestPreflightProgramGatedByExec(t *testing.T) {
+	// With tool-exec disabled, preflight never pre-judges (returns ok).
+	e := &Engine{Cfg: config.Config{}}
+	if msg, ok := e.preflightProgram("definitely-not-a-real-binary-xyz"); !ok {
+		t.Fatalf("exec disabled should skip preflight, got %q", msg)
 	}
 }

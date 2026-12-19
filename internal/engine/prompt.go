@@ -103,6 +103,7 @@ METHOD
 	for _, s := range a.scopeRulesText(ctx) {
 		b.WriteString("  - " + s + "\n")
 	}
+	b.WriteString("  A rule like `*.example.com` (or `.example.com`) means example.com AND every subdomain are in scope. The `*.` is scope notation, NOT a literal argument: never pass `*.example.com` to a tool. For subdomain enumeration (subfinder -d, amass -d, dnsrecon -d) pass the bare registrable domain `example.com`. For a specific host use its full name, e.g. `www.example.com`.\n")
 	b.WriteString("\nPATHS & INVOCATION\n")
 	b.WriteString(pathsGuidance(a.eng.Cfg.ExecMode))
 

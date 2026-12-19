@@ -55,6 +55,15 @@ func (s *Store) SetTaskAutoApprove(ctx context.Context, id string, on bool) erro
 	return err
 }
 
+// GetTaskAutoApprove reads just the auto-approve flag. A running agent calls this
+// at decision time so toggling auto-approve mid-run takes effect on the very next
+// tool call, without waiting for a resume to reload the whole task.
+func (s *Store) GetTaskAutoApprove(ctx context.Context, id string) (bool, error) {
+	var v int
+	err := s.db.QueryRowContext(ctx, `SELECT auto_approve FROM tasks WHERE id=?`, id).Scan(&v)
+	return v != 0, err
+}
+
 func (s *Store) GetTask(ctx context.Context, id string) (domain.Task, error) {
 	return scanTask(s.db.QueryRowContext(ctx,
 		`SELECT `+taskCols+` FROM tasks WHERE id=?`, id))

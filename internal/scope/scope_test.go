@@ -31,7 +31,7 @@ func TestDomainScope(t *testing.T) {
 		{"deep.api.corp.example.com", true},
 		{"example.org", false},
 		{"notexample.com", false},
-		{"corp.example.com", false}, // wildcard needs a subdomain
+		{"corp.example.com", true}, // wildcard covers the apex too
 	}
 	for _, c := range cases {
 		if got := p.AllowHost(c.host).Allowed; got != c.want {
@@ -122,4 +122,28 @@ func mustAddr(t *testing.T, s string) netip.Addr {
 		t.Fatal(err)
 	}
 	return a
+}
+
+func TestWildcardScopeCoversApexAndSubdomains(t *testing.T) {
+	p, err := Compile([]domain.ScopeRule{{ID: "1", Kind: "domain", Value: "*.example.com"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allow := []string{"example.com", "www.example.com", "a.b.example.com"}
+	for _, h := range allow {
+		if d := p.AllowHost(h); !d.Allowed {
+			t.Errorf("wildcard should allow %q: %s", h, d.Reason)
+		}
+	}
+	deny := []string{"notexample.com", "example.com.evil.com", "evil.com"}
+	for _, h := range deny {
+		if d := p.AllowHost(h); d.Allowed {
+			t.Errorf("wildcard should NOT allow %q", h)
+		}
+	}
+	// ".example.com" form behaves the same.
+	p2, _ := Compile([]domain.ScopeRule{{ID: "2", Kind: "domain", Value: ".example.com"}}, nil)
+	if !p2.AllowHost("example.com").Allowed || !p2.AllowHost("api.example.com").Allowed {
+		t.Error(".example.com should cover apex and subdomains")
+	}
 }

@@ -70,8 +70,13 @@ func Compile(rules []domain.ScopeRule, extraNever []string) (*Policy, error) {
 
 func parseDomainRule(v string) domainRule {
 	v = strings.ToLower(strings.TrimSpace(v))
+	// "*.example.com" and ".example.com" both mean "example.com and every
+	// subdomain of it" — the usual bug-bounty/pentest reading of a wildcard.
 	if strings.HasPrefix(v, "*.") {
 		return domainRule{suffix: v[2:], wildcard: true}
+	}
+	if strings.HasPrefix(v, ".") {
+		return domainRule{suffix: v[1:], wildcard: true}
 	}
 	return domainRule{suffix: v}
 }
@@ -97,9 +102,10 @@ func (p *Policy) AllowHost(host string) Decision {
 	}
 	// Domain name.
 	for _, d := range p.domains {
-		if !d.wildcard && host == d.suffix {
+		if host == d.suffix {
 			return Decision{Allowed: true}
 		}
+		// A wildcard rule (*.example.com) covers the apex AND every subdomain.
 		if d.wildcard && strings.HasSuffix(host, "."+d.suffix) {
 			return Decision{Allowed: true}
 		}

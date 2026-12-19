@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/netip"
+	"os/exec"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/llm"
 	"github.com/fernandocadena/huitz/internal/sandbox"
 	"github.com/fernandocadena/huitz/internal/stream"
+	"github.com/fernandocadena/huitz/internal/tools"
 )
 
 // agentTools declares the tools the LLM agent may call. These are HUITZ
@@ -266,6 +269,20 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 	if strings.HasPrefix(in.Argv[0], "-") {
 		return "argv[0] must be the program name (e.g. \"nmap\", \"curl\", \"nc\"), not a flag like " + in.Argv[0] + ". Include the tool as the first element.", ctrlContinue
 	}
+	// Preflight: reason about the command's FORMAT before spending an exec on it.
+	// A URL, path or bare IP is never the program — catches ["https://site/"] and
+	// ["10.0.0.1"], which otherwise fail opaquely as "No such file or directory".
+	if prog := in.Argv[0]; isTargetNotProgram(prog) {
+		return "argv[0] is '" + prog + "', which is a target, not a program. Put the TOOL first and the target as an argument, e.g. [\"httpx\",\"" + prog + "\"] or [\"curl\",\"-I\",\"" + prog + "\"].", ctrlContinue
+	}
+	// Preflight: the program must actually be installed on this host. This turns
+	// the weak-model habit of inventing tools (crt.sh, dnsx when absent, …) into
+	// a precise, corrective message instead of an opaque exit 127, and names an
+	// installed alternative when one exists.
+	if msg, ok := a.eng.preflightProgram(in.Argv[0]); !ok {
+		a.eng.audit(ctx, a.task, "tool.not_installed", msg, map[string]string{"argv": strings.Join(in.Argv, " ")})
+		return msg, ctrlContinue
+	}
 
 	// Tool-call budget.
 	if a.task.Budget.ToolCalls > 0 && a.task.Spent.ToolCalls >= a.task.Budget.ToolCalls {
@@ -286,9 +303,18 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 	case guard.NeedApproval:
 		// Auto-approve mode: the operator has pre-authorized this task's intrusive
 		// actions, so run it now instead of pausing. Hard denies and scope were
-		// already enforced above / in the sandbox.
-		if a.task.AutoApprove {
-			a.eng.audit(ctx, a.task, "approval.auto", dec.Reason, map[string]string{"argv": strings.Join(in.Argv, " ")})
+		// already enforced above / in the sandbox. Re-read the flag live from the
+		// store so turning auto-approve ON while the task is already running takes
+		// effect on the very next tool call (the in-memory task copy is stale).
+		autoApprove := a.task.AutoApprove
+		if !autoApprove {
+			if live, err := a.eng.Store.GetTaskAutoApprove(ctx, a.task.ID); err == nil && live {
+				autoApprove = true
+				a.task.AutoApprove = true
+			}
+		}
+		if autoApprove {
+			a.eng.audit(ctx, a.task, "approval.auto", "auto-approved (operator pre-authorized): "+dec.Reason, map[string]string{"argv": strings.Join(in.Argv, " ")})
 			return a.runAllowed(ctx, in, fields)
 		}
 		appr, _ := a.eng.Store.CreateApproval(ctx, domain.Approval{
@@ -710,4 +736,51 @@ func (a *agent) doWebSearch(ctx context.Context, input json.RawMessage) (string,
 		}
 	}
 	return b.String(), ctrlContinue
+}
+
+// toolAlternatives maps commonly-hallucinated or not-usually-installed tool names
+// to a corrective hint naming an installed equivalent, so a weak model recovers
+// instead of looping on exit 127.
+var toolAlternatives = map[string]string{
+	"crt.sh":      "crt.sh is a website, not a command. Query it with curl: curl -s 'https://crt.sh/?q=%25.DOMAIN&output=json'.",
+	"dnsx":        "Not installed here. Use 'dnsrecon -d DOMAIN', or 'host'/'dig' for resolution.",
+	"naabu":       "Not installed here. Use 'nmap' (e.g. nmap -sT -p- HOST) or 'masscan' for port scanning.",
+	"gau":         "Not installed here. Use 'curl' against the site, or 'gobuster'/'ffuf' for content discovery.",
+	"katana":      "Often not installed here. Use 'gobuster dir -u URL -w WORDLIST' or 'ffuf -u URL/FUZZ -w WORDLIST' to crawl/enumerate.",
+	"waybackurls": "Not installed here. Query the Wayback API with curl: curl -s 'http://web.archive.org/cdx/search/cdx?url=*.DOMAIN/*&output=text&fl=original&collapse=urlkey'.",
+	"subjack":     "Not installed here. Check takeovers manually with dig CNAME + curl.",
+}
+
+// preflightProgram reasons about a command's program BEFORE execution: it must be
+// an installed binary on this host. Returns a corrective message and ok=false
+// when it is not. Skipped unless real tool execution is enabled (so tests and
+// dry-run deployments are not pre-judged).
+func (e *Engine) preflightProgram(prog string) (string, bool) {
+	if !e.Cfg.AllowToolExec {
+		return "", true
+	}
+	if _, err := exec.LookPath(prog); err == nil {
+		return "", true
+	}
+	if alt, ok := toolAlternatives[prog]; ok {
+		return "'" + prog + "' is not available. " + alt, false
+	}
+	if _, known := tools.Lookup(prog); known {
+		return "'" + prog + "' is a known tool but is NOT installed on this host. Install it on Kali, or use another tool in the catalog for this step. Do not retry it.", false
+	}
+	return "'" + prog + "' is not an installed program on this host (it would exit 127). Check the tool name, or pick an installed tool from the catalog. Do not retry it.", false
+}
+
+// isTargetNotProgram reports whether argv[0] is unambiguously a target (URL,
+// path or bare IP) rather than a program name. It is deliberately conservative —
+// bare dotted names (telcelel.com, crt.sh) are left to preflightProgram's
+// installed-binary check so they get a tool-specific hint instead of this one.
+func isTargetNotProgram(s string) bool {
+	if strings.Contains(s, "://") || strings.Contains(s, "/") {
+		return true
+	}
+	if _, err := netip.ParseAddr(s); err == nil {
+		return true // a bare IP address
+	}
+	return false
 }

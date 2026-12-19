@@ -37,12 +37,36 @@ func (r *LocalRunner) workdir(taskID string) string {
 		}
 		dir = d
 	}
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return os.TempDir()
+	// Fall back to a writable temp dir when the data-dir path can't be created or
+	// isn't writable. Many Kali tools (subfinder, katana, httpx, nuclei, bbot)
+	// write their own ~/.config / output into the workdir and HARD-FAIL on a
+	// read-only filesystem — which is exactly what a misconfigured systemd
+	// sandbox (ProtectSystem=strict, or a data dir outside ReadWritePaths) gives
+	// them. PrivateTmp guarantees /tmp is writable, so this self-heals EROFS
+	// without the operator having to fix the unit first.
+	if err := os.MkdirAll(dir, 0o750); err != nil || !dirWritable(dir) {
+		if d, terr := os.MkdirTemp("", "huitz-run-"); terr == nil {
+			dir = d
+		} else {
+			return os.TempDir()
+		}
 	}
 	ensureToolHome(dir)
 	r.chownForDrop(dir) // platform-specific; no-op unless dropping privileges
 	return dir
+}
+
+// dirWritable reports whether a probe file can be created in dir (i.e. it is not
+// on a read-only mount).
+func dirWritable(dir string) bool {
+	probe := filepath.Join(dir, ".huitz-write-probe")
+	f, err := os.OpenFile(probe, os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	_ = os.Remove(probe)
+	return true
 }
 
 // ensureToolHome pre-creates the dot-dirs tools expect under HOME (which the
