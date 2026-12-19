@@ -80,6 +80,7 @@ func ensureToolHome(dir string) {
 		// HOME-isolated workdir does not die on first launch — e.g. subfinder's
 		// "open ~/.config/subfinder/config.yaml: no such file or directory".
 		".config/subfinder", ".config/nuclei", ".config/httpx",
+		".config/katana", ".config/naabu", ".config/dnsx",
 	} {
 		_ = os.MkdirAll(filepath.Join(dir, sub), 0o750)
 	}
@@ -105,6 +106,12 @@ func scrubbedEnv(workdir string) []string {
 		"PATH=" + toolPATH(),
 		"HOME=" + workdir,
 		"TMPDIR=" + workdir,
+		// Point XDG dirs at the (writable) workdir too, so tools that honor the
+		// XDG base-dir spec rather than ~/.config (and some that fall back to a
+		// real home) still write into the workdir and never hit a read-only FS.
+		"XDG_CONFIG_HOME=" + filepath.Join(workdir, ".config"),
+		"XDG_CACHE_HOME=" + filepath.Join(workdir, ".cache"),
+		"XDG_DATA_HOME=" + filepath.Join(workdir, ".local", "share"),
 		"LANG=C.UTF-8",
 		"LC_ALL=C.UTF-8",
 		"HUITZ_SANDBOX=1",
