@@ -807,3 +807,50 @@ func TestMaybeAutoAdvance(t *testing.T) {
 		t.Fatal("workers must not auto-advance phases")
 	}
 }
+
+// TestDispatchWorkersParallel: the planner runs two workers on distinct surfaces
+// concurrently, de-dups a repeated surface, and aggregates their spend once.
+func TestDispatchWorkersParallel(t *testing.T) {
+	st := mustStore(t)
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	_, _ = st.AddScopeRule(ctx, co.ID, "domain", "example.com", "ok")
+	task, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "g",
+		Budget: domain.Budget{Turns: 100, ToolCalls: 100, WallClock: time.Minute}})
+
+	// Each worker immediately completes with a summary.
+	newFake := func() llm.Provider {
+		return &fakeProvider{responses: []llm.Response{
+			{ToolCalls: []llm.ToolCall{call("complete", map[string]string{"summary": "done surface"})}},
+		}}
+	}
+	policy, _ := scope.Compile([]domain.ScopeRule{{ID: "1", Kind: "domain", Value: "example.com"}}, nil)
+	eng := &Engine{
+		Store: st, Cfg: config.Config{MaxParallelWorkers: 2}, Skills: skills.NewRegistry(),
+		Guard:    guard.Rules{DenyExecutables: guard.DefaultDenyExecutables},
+		Provider: func(string) (llm.Provider, error) { return newFake(), nil },
+		Runner:   func(*scope.Policy, []string) sandbox.Runner { return &fakeRunner{} },
+	}
+	p := &planner{eng: eng, task: task, policy: policy, provider: newFake(), providerName: "", started: time.Now()}
+
+	tcs := []llm.ToolCall{
+		call("assign_worker", map[string]any{"objective": "probe web", "surface_label": "web"}),
+		call("assign_worker", map[string]any{"objective": "probe dns", "surface_label": "dns"}),
+		call("assign_worker", map[string]any{"objective": "probe web", "surface_label": "web"}), // dup
+	}
+	// give the calls stable ids
+	tcs[0].ID, tcs[1].ID, tcs[2].ID = "a", "b", "c"
+
+	reports := eng.dispatchWorkersParallel(ctx, p, tcs)
+	if !strings.Contains(reports["a"], "done surface") || !strings.Contains(reports["b"], "done surface") {
+		t.Fatalf("both distinct workers should report: %+v", reports)
+	}
+	if !strings.Contains(reports["c"], "skipped") {
+		t.Fatalf("duplicate surface should be skipped: %q", reports["c"])
+	}
+	// Spend aggregated (each worker spent >=1 turn) and persisted.
+	got, _ := st.GetTask(ctx, task.ID)
+	if got.Spent.Turns < 2 {
+		t.Fatalf("aggregated spend should count both workers' turns, got %d", got.Spent.Turns)
+	}
+}

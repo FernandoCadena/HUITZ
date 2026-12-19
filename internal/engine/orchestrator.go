@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fernandocadena/huitz/internal/domain"
@@ -58,6 +59,9 @@ func (e *Engine) runPlannerWorker(ctx context.Context, p *planner) error {
 			continue
 		}
 
+		// Collect this turn's worker assignments so several can run concurrently;
+		// handle finish/unknown inline.
+		var workerTCs []llm.ToolCall
 		for _, tc := range resp.ToolCalls {
 			switch tc.Name {
 			case "finish":
@@ -68,19 +72,132 @@ func (e *Engine) runPlannerWorker(ctx context.Context, p *planner) error {
 				e.audit(ctx, p.task, "task.complete", in.Summary, nil)
 				return e.finish(ctx, p.task, domain.TaskDone, in.Summary)
 			case "assign_worker":
-				report := e.dispatchWorker(ctx, p, tc.Input)
-				p.messages = append(p.messages, llm.Message{Role: llm.RoleTool, ToolCallID: tc.ID, Content: report})
+				workerTCs = append(workerTCs, tc)
 			default:
 				p.messages = append(p.messages, llm.Message{Role: llm.RoleTool, ToolCallID: tc.ID,
 					Content: "unknown planner tool: " + tc.Name})
 			}
 		}
+		switch len(workerTCs) {
+		case 0:
+			// nothing to dispatch this turn
+		case 1:
+			report := e.dispatchWorker(ctx, p, workerTCs[0].Input)
+			p.messages = append(p.messages, llm.Message{Role: llm.RoleTool, ToolCallID: workerTCs[0].ID, Content: report})
+		default:
+			reports := e.dispatchWorkersParallel(ctx, p, workerTCs)
+			for _, tc := range workerTCs {
+				p.messages = append(p.messages, llm.Message{Role: llm.RoleTool, ToolCallID: tc.ID, Content: reports[tc.ID]})
+			}
+		}
 	}
 }
 
-// dispatchWorker builds a bounded worker for one assignment, runs it to its
-// report, and returns a short result the planner can act on.
+// dispatchWorkersParallel runs several worker assignments from one planner turn
+// concurrently, bounded by MaxParallelWorkers (default 2). It de-duplicates
+// assignments that target the same surface/objective (so two workers never repeat
+// the same work), aggregates each worker's budget spend into the shared task once
+// at the end, and returns a report per tool-call id.
+func (e *Engine) dispatchWorkersParallel(ctx context.Context, p *planner, tcs []llm.ToolCall) map[string]string {
+	reports := make(map[string]string, len(tcs))
+	maxPar := e.maxParallelWorkers()
+	base := p.task.Spent
+	seen := map[string]bool{}
+
+	type result struct {
+		id    string
+		text  string
+		spent domain.Budget
+	}
+	var (
+		mu  sync.Mutex
+		wg  sync.WaitGroup
+		out []result
+	)
+	sem := make(chan struct{}, maxPar)
+
+	for _, tc := range tcs {
+		// De-dup within the batch: skip a second worker on the same surface/objective.
+		key := dedupKey(tc.Input)
+		if key != "" && seen[key] {
+			reports[tc.ID] = "skipped: another worker this turn already covers that surface — pick a different surface to avoid duplicate work."
+			continue
+		}
+		seen[key] = true
+
+		w, errMsg := e.prepareWorker(ctx, p, tc.Input, base)
+		if w == nil {
+			reports[tc.ID] = errMsg
+			continue
+		}
+		w.parallel = true
+		wg.Add(1)
+		go func(id string, w *agent) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			summary, err := w.workerLoop(ctx)
+			if err != nil {
+				summary = "worker error: " + err.Error()
+			} else if summary == "" {
+				summary = "(worker returned no summary)"
+			}
+			mu.Lock()
+			out = append(out, result{id: id, text: summary, spent: w.task.Spent})
+			mu.Unlock()
+		}(tc.ID, w)
+	}
+	wg.Wait()
+
+	// Aggregate each worker's spend delta over the shared baseline, then persist once.
+	agg := base
+	for _, r := range out {
+		agg.Turns += r.spent.Turns - base.Turns
+		agg.ToolCalls += r.spent.ToolCalls - base.ToolCalls
+		agg.Tokens += r.spent.Tokens - base.Tokens
+		reports[r.id] = "WORKER REPORT: " + r.text
+		e.audit(ctx, p.task, "worker.report", r.text, nil)
+	}
+	p.task.Spent = agg
+	_ = e.Store.UpdateTaskSpent(ctx, p.task.ID, agg)
+	return reports
+}
+
+// dedupKey is a lowercase surface|objective key for de-duplicating worker
+// assignments in a batch.
+func dedupKey(input json.RawMessage) string {
+	var in struct {
+		Objective string `json:"objective"`
+		Surface   string `json:"surface_label"`
+	}
+	_ = json.Unmarshal(input, &in)
+	return strings.ToLower(strings.TrimSpace(in.Surface + "|" + in.Objective))
+}
+
+// dispatchWorker builds and runs a single worker synchronously (one assignment
+// per turn), writing its spend back to the shared task.
 func (e *Engine) dispatchWorker(ctx context.Context, p *planner, input json.RawMessage) string {
+	w, errMsg := e.prepareWorker(ctx, p, input, p.task.Spent)
+	if w == nil {
+		return errMsg
+	}
+	summary, err := w.workerLoop(ctx)
+	p.task = w.task // carry spend back
+	_ = e.Store.UpdateTaskSpent(ctx, p.task.ID, p.task.Spent)
+	if err != nil {
+		return "worker error: " + err.Error()
+	}
+	if summary == "" {
+		summary = "(worker returned no summary)"
+	}
+	e.audit(ctx, p.task, "worker.report", summary, map[string]string{"surface": w.objective})
+	return "WORKER REPORT: " + summary
+}
+
+// prepareWorker parses an assign_worker request and builds a bounded worker agent
+// from a baseline spend snapshot, applying any named agent profile and routing to
+// a worker-role provider. It returns (nil, message) when the request is invalid.
+func (e *Engine) prepareWorker(ctx context.Context, p *planner, input json.RawMessage, base domain.Budget) (*agent, string) {
 	var in struct {
 		Objective string   `json:"objective"`
 		Surface   string   `json:"surface_label"`
@@ -88,17 +205,15 @@ func (e *Engine) dispatchWorker(ctx context.Context, p *planner, input json.RawM
 		Skills    []string `json:"skills"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
-		return "invalid assign_worker input: " + err.Error()
+		return nil, "invalid assign_worker input: " + err.Error()
 	}
 	if strings.TrimSpace(in.Objective) == "" {
-		return "assign_worker requires an objective"
+		return nil, "assign_worker requires an objective"
 	}
 	enabled := p.enabled
 	if len(in.Skills) > 0 {
 		enabled = in.Skills
 	}
-	// Apply an agent profile, if one was named: its instructions shape the
-	// worker's system prompt and its skills apply when none were given explicitly.
 	var profileInstr, profileName string
 	if strings.TrimSpace(in.Agent) != "" {
 		if prof, err := e.Store.GetAgentByName(ctx, in.Agent); err == nil && prof.Enabled {
@@ -109,14 +224,11 @@ func (e *Engine) dispatchWorker(ctx context.Context, p *planner, input json.RawM
 			}
 		}
 	}
-	// Mark the surface active while the worker is on it.
 	if in.Surface != "" {
 		if it, err := e.Store.AddCoverage(ctx, domain.CoverageItem{TaskID: p.task.ID, Label: in.Surface}); err == nil {
 			_ = e.Store.SetCoverageStatus(ctx, it.ID, domain.CoverageActive, "")
 		}
 	}
-	// Route the worker to a worker-role provider from the pool (falls back to the
-	// planner's provider when there is no pool).
 	wprov, wname, fb := p.provider, p.providerName, false
 	if prov, name, isFb, err := e.providerFor(ctx, "worker", ""); err == nil && prov != nil {
 		wprov, wname, fb = prov, name, isFb
@@ -127,9 +239,11 @@ func (e *Engine) dispatchWorker(ctx context.Context, p *planner, input json.RawM
 	e.audit(ctx, p.task, "worker.dispatched", in.Objective,
 		map[string]string{"surface": in.Surface, "agent": profileName, "model": wprov.Model()})
 
-	w := &agent{
+	task := p.task // value copy; its Spent starts from the shared baseline
+	task.Spent = base
+	return &agent{
 		eng:          e,
-		task:         p.task,
+		task:         task,
 		policy:       p.policy,
 		provider:     wprov,
 		providerName: wname,
@@ -141,18 +255,7 @@ func (e *Engine) dispatchWorker(ctx context.Context, p *planner, input json.RawM
 		toolCap:      e.workerCap(),
 		profileName:  profileName,
 		profileInstr: profileInstr,
-	}
-	summary, err := w.workerLoop(ctx)
-	// Carry the worker's tool spend back to the shared task budget view.
-	p.task = w.task
-	if err != nil {
-		return "worker error: " + err.Error()
-	}
-	if summary == "" {
-		summary = "(worker returned no summary)"
-	}
-	e.audit(ctx, p.task, "worker.report", summary, map[string]string{"surface": in.Surface})
-	return "WORKER REPORT (" + in.Surface + "): " + summary
+	}, ""
 }
 
 func (e *Engine) workerCap() int {
@@ -160,6 +263,14 @@ func (e *Engine) workerCap() int {
 		return e.Cfg.WorkerToolCalls
 	}
 	return 6
+}
+
+// maxParallelWorkers is how many workers may run concurrently (default 2).
+func (e *Engine) maxParallelWorkers() int {
+	if e.Cfg.MaxParallelWorkers > 0 {
+		return e.Cfg.MaxParallelWorkers
+	}
+	return 2
 }
 
 // workerLoop runs the agent as a bounded worker: it executes its assignment and
@@ -185,7 +296,11 @@ func (a *agent) workerLoop(ctx context.Context) (string, error) {
 		e.reportLLM(a.providerName, true)
 		a.task.Spent.Turns++
 		a.task.Spent.Tokens += resp.Usage.Total()
-		_ = e.Store.UpdateTaskSpent(ctx, a.task.ID, a.task.Spent)
+		// A parallel worker must not write the shared task's spend concurrently;
+		// the planner aggregates each worker's delta after the batch.
+		if !a.parallel {
+			_ = e.Store.UpdateTaskSpent(ctx, a.task.ID, a.task.Spent)
+		}
 
 		a.messages = append(a.messages, llm.Message{Role: llm.RoleAssistant, Content: resp.Text, ToolCalls: resp.ToolCalls})
 

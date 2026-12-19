@@ -75,6 +75,10 @@ type Config struct {
 	// to the planner (planner-worker mode only; 0 = a sensible default).
 	WorkerToolCalls int
 
+	// MaxParallelWorkers bounds how many workers the planner runs concurrently
+	// when it dispatches several in one turn (planner-worker mode). Default 2.
+	MaxParallelWorkers int
+
 	// MCPEnabled exposes a read-only Model Context Protocol endpoint at /mcp
 	// (JSON-RPC 2.0, bearer-auth) so MCP clients can query engagements, assets,
 	// findings and verify evidence. Tool execution is never exposed over MCP; it
@@ -212,9 +216,10 @@ func Load() (Config, error) {
 		EgressProxy:   envBool("HUITZ_EGRESS_PROXY", true),
 		ExecMode:      strings.ToLower(env("HUITZ_EXEC_MODE", "sandbox")),
 
-		Orchestrator:    strings.ToLower(env("HUITZ_ORCHESTRATOR", "single")),
-		WorkerToolCalls: envInt("HUITZ_WORKER_TOOL_CALLS", 6),
-		MCPEnabled:      envBool("HUITZ_MCP_ENABLED", false),
+		Orchestrator:       strings.ToLower(env("HUITZ_ORCHESTRATOR", "single")),
+		WorkerToolCalls:    envInt("HUITZ_WORKER_TOOL_CALLS", 6),
+		MaxParallelWorkers: envInt("HUITZ_MAX_PARALLEL_WORKERS", 2),
+		MCPEnabled:         envBool("HUITZ_MCP_ENABLED", false),
 
 		OOBEnabled:   envBool("HUITZ_OOB_ENABLED", false),
 		OOBAddr:      env("HUITZ_OOB_ADDR", "0.0.0.0:8800"),

@@ -361,6 +361,9 @@ type agent struct {
 	objective string
 	toolCap   int // per-worker tool-call cap (0 = unlimited)
 	toolSpent int
+	// parallel marks a worker running concurrently with siblings: it must not
+	// write the shared task's spend (the planner aggregates deltas afterward).
+	parallel bool
 	// profile, when set, specializes a worker (agent persona).
 	profileName  string
 	profileInstr string

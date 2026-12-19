@@ -113,7 +113,7 @@ RULES OF ENGAGEMENT
 			}
 		}
 	}
-	b.WriteString("\nDispatch the next worker, or finish.")
+	fmt.Fprintf(&b, "\nYou may dispatch SEVERAL workers in one turn (assign_worker multiple times) to work DIFFERENT surfaces at once — up to %d run in parallel. Give each a distinct surface_label so they never duplicate work. Dispatch the next worker(s), or finish.", p.eng.maxParallelWorkers())
 	return b.String()
 }
 
