@@ -497,8 +497,9 @@
   <h1>Settings</h1>
 
   <section class="panel">
-    <h2>LLM configuration</h2>
-    <p class="hint">The model that drives autonomous runs. Saved here, it overrides the <code>HUITZ_LLM_*</code> environment variables and applies to the next task — no restart. Source in effect: <strong>{{if eq .Data.LLMSource "web"}}web override{{else}}environment{{end}}</strong>.</p>
+    <h2>LLM configuration (simple — one model)</h2>
+    <p class="hint">The model that drives autonomous runs. Saved here, it overrides the <code>HUITZ_LLM_*</code> environment variables and applies to the next task — no restart. Source in effect: <strong>{{if eq .Data.LLMSource "web-pool"}}web pool (multiple profiles below){{else if eq .Data.LLMSource "web"}}web override{{else}}environment{{end}}</strong>.</p>
+    {{if eq .Data.LLMSource "web-pool"}}<p class="hint warn">A multi-model pool is active (below), so this single-model form is ignored. Remove all pool profiles to use it.</p>{{end}}
     <form method="post" action="/settings/llm" autocomplete="off">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <label>Provider
@@ -518,7 +519,71 @@
       <form method="post" action="/settings/llm/test" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Test connection</button></form>
       {{if eq .Data.LLMSource "web"}}<form method="post" action="/settings/llm/clear" class="inline"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="danger">Clear override (use env)</button></form>{{end}}
     </div>
-    <p class="muted">The key is stored on this host only and never shown back. For multi-model routing (planner/worker/judge), use <code>HUITZ_LLM_POOL</code>; a web override here takes precedence over it.</p>
+    <p class="muted">The key is stored on this host only and never shown back.</p>
+  </section>
+
+  <section class="panel">
+    <h2>LLM pool (two or more models)</h2>
+    <p class="hint">Route each role to a different model with health-tracking and failover — e.g. a strong <strong>planner</strong> in the cloud and a fast local <strong>worker</strong> in LM Studio / Ollama. When the pool has any profile it becomes the active config and takes precedence over the single-model form above. For the planner and worker to run on different models, set the orchestrator to <code>planner-worker</code> below.</p>
+
+    {{if .Data.LLMPool}}
+    <table class="list">
+      <thead><tr><th>Name</th><th>Provider</th><th>Model</th><th>Roles</th><th>Base URL</th><th>Prio</th><th>Key</th><th></th></tr></thead>
+      <tbody>
+      {{range .Data.LLMPool}}
+        <tr>
+          <td><strong>{{.Name}}</strong></td>
+          <td>{{.Provider}}</td>
+          <td>{{.Model}}</td>
+          <td>{{.Roles}}</td>
+          <td class="muted">{{if .BaseURL}}{{.BaseURL}}{{else}}—{{end}}</td>
+          <td>{{.Priority}}</td>
+          <td>{{if .KeySet}}✓{{else}}—{{end}}</td>
+          <td><form method="post" action="/settings/llm/profiles/{{.Name}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="danger">Remove</button></form></td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <p class="muted">No pool profiles yet. Add two below (one for <code>planner</code>, one for <code>worker</code>) to run the engine on two models.</p>
+    {{end}}
+
+    <h3>Add / update a profile</h3>
+    <form method="post" action="/settings/llm/profiles" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Name <span class="muted">(re-using a name updates it)</span><input type="text" name="name" placeholder="planner · worker · judge" required></label>
+      <label>Provider
+        <select name="provider">
+          <option value="anthropic">anthropic</option>
+          <option value="openai">openai (OpenAI-compatible: LM Studio · NVIDIA NIM · gateways)</option>
+          <option value="ollama">ollama</option>
+        </select>
+      </label>
+      <label>Model<input type="text" name="model" placeholder="e.g. claude-sonnet-4-5 · google/gemma-4-12b-qat" required></label>
+      <label>Base URL <span class="muted">(blank = provider default; LM Studio host with or without /v1)</span><input type="text" name="base_url" placeholder="http://127.0.0.1:1234"></label>
+      <label>API key <span class="muted">(blank keeps the stored one when updating)</span><input type="password" name="api_key" autocomplete="off" placeholder="paste key"></label>
+      <fieldset class="roles">
+        <legend>Roles</legend>
+        <label class="inline"><input type="checkbox" name="roles" value="planner"> planner</label>
+        <label class="inline"><input type="checkbox" name="roles" value="worker"> worker</label>
+        <label class="inline"><input type="checkbox" name="roles" value="judge"> judge</label>
+        <label class="inline"><input type="checkbox" name="roles" value="any"> any</label>
+      </fieldset>
+      <label>Priority <span class="muted">(lower preferred)</span><input type="number" name="priority" min="0" value="0"></label>
+      <label>Max tokens <span class="muted">(optional)</span><input type="number" name="max_tokens" min="0" placeholder="4096"></label>
+      <button type="submit" class="primary">Save profile</button>
+    </form>
+
+    <h3>Orchestrator</h3>
+    <p class="hint">Current: <strong>{{.Data.Orchestrator}}</strong>. <em>single</em> = one agent does everything (uses a <code>worker</code>/<code>any</code> profile). <em>planner-worker</em> = a planner dispatches workers, so a <code>planner</code> model and a <code>worker</code> model are both used.</p>
+    <form method="post" action="/settings/llm/orchestrator" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <select name="orchestrator">
+        <option value="single" {{if eq .Data.Orchestrator "single"}}selected{{end}}>single</option>
+        <option value="planner-worker" {{if eq .Data.Orchestrator "planner-worker"}}selected{{end}}>planner-worker</option>
+      </select>
+      <button type="submit">Save orchestrator</button>
+    </form>
   </section>
 
   <section class="panel">

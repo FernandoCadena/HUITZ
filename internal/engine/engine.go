@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fernandocadena/huitz/internal/config"
@@ -79,6 +80,13 @@ type Engine struct {
 	// Search, when set, gives the agent an open-internet knowledge lookup via the
 	// web_search tool (research, not scope-limited).
 	Search websearch.Searcher
+
+	// webPool caches the Pool built from the web-configured profiles, keyed by a
+	// signature of that list, so it is rebuilt only when the operator edits it —
+	// preserving per-member health/failover state between runs.
+	webPoolMu  sync.Mutex
+	webPoolSig string
+	webPoolVal *llm.Pool
 }
 
 // New builds an Engine with default wiring from config.
@@ -110,18 +118,75 @@ func New(st *store.Store, cfg config.Config, reg *skills.Registry) *Engine {
 // returns the chosen profile name (for health reporting) and whether the choice
 // was a fallback; without a pool it uses the single Provider factory.
 func (e *Engine) providerFor(ctx context.Context, role, profile string) (llm.Provider, string, bool, error) {
-	// A web-configured LLM override wins over the startup env config and the
-	// pool: the operator set it deliberately from the UI. It serves every role.
+	// 1. A web-configured pool (two or more named profiles with roles) wins: the
+	//    operator built it deliberately from the panel. Routes by role.
+	if pool, ok := e.loadWebPool(ctx); ok {
+		prov, name, fb := pool.Provider(role)
+		return prov, name, fb, nil
+	}
+	// 2. A single web override (simple mode) serves every role.
 	if ov, ok := e.loadLLMOverride(ctx); ok {
 		prov, err := llm.New(ov)
 		return prov, "", false, err
 	}
+	// 3. The startup env pool.
 	if e.Pool != nil {
 		prov, name, fb := e.Pool.Provider(role)
 		return prov, name, fb, nil
 	}
+	// 4. The startup single provider.
 	prov, err := e.Provider(profile)
 	return prov, "", false, err
+}
+
+// loadWebPool builds (and caches) an llm.Pool from the operator's web-configured
+// profiles. The cache is keyed by a signature of the list so health/failover
+// state survives between runs and is dropped only when the operator edits it.
+func (e *Engine) loadWebPool(ctx context.Context) (*llm.Pool, bool) {
+	profs, err := e.Store.GetLLMProfiles(ctx)
+	if err != nil || len(profs) == 0 {
+		return nil, false
+	}
+	sig := poolSignature(profs)
+	e.webPoolMu.Lock()
+	defer e.webPoolMu.Unlock()
+	if e.webPoolVal != nil && e.webPoolSig == sig {
+		return e.webPoolVal, true
+	}
+	cfgs := make([]config.LLMProfile, 0, len(profs))
+	for _, p := range profs {
+		cfgs = append(cfgs, config.LLMProfile{
+			Name: p.Name, Provider: p.Provider, BaseURL: p.BaseURL, Model: p.Model,
+			APIKey: p.APIKey, MaxTokens: p.MaxTokens, Roles: p.Roles, Priority: p.Priority,
+		})
+	}
+	pool, perr := llm.NewPool(cfgs)
+	if perr != nil {
+		return nil, false
+	}
+	e.webPoolVal = pool
+	e.webPoolSig = sig
+	return pool, true
+}
+
+// poolSignature is a stable fingerprint of the pool list (secrets reduced to a
+// present/absent bit) used to decide whether the cached pool is still current.
+func poolSignature(profs []domain.LLMProfile) string {
+	var b strings.Builder
+	for _, p := range profs {
+		fmt.Fprintf(&b, "%s|%s|%s|%s|%v|%d|%d|%t\n",
+			p.Name, p.Provider, p.BaseURL, p.Model, p.Roles, p.Priority, p.MaxTokens, p.APIKey != "")
+	}
+	return b.String()
+}
+
+// effectiveOrchestrator returns the orchestrator mode the operator chose in the
+// panel, falling back to the startup HUITZ_ORCHESTRATOR config.
+func (e *Engine) effectiveOrchestrator(ctx context.Context) string {
+	if m, ok, _ := e.Store.GetOrchestrator(ctx); ok && m != "" {
+		return m
+	}
+	return e.Cfg.Orchestrator
 }
 
 // loadLLMOverride returns the web-configured LLM profile when one is saved and
@@ -147,6 +212,14 @@ func (e *Engine) loadLLMOverride(ctx context.Context) (config.LLMProfile, bool) 
 // the UI. The key is never returned; keySet says whether one is configured.
 // source is "web" when a web override is active, otherwise "env".
 func (e *Engine) EffectiveLLM(ctx context.Context) (provider, baseURL, model string, keySet bool, source string) {
+	if profs, _ := e.Store.GetLLMProfiles(ctx); len(profs) > 0 {
+		p := profs[0]
+		src := "web-pool"
+		if len(profs) == 1 {
+			src = "web"
+		}
+		return p.Provider, p.BaseURL, p.Model, p.APIKey != "", src
+	}
 	if ov, ok := e.loadLLMOverride(ctx); ok {
 		return ov.Provider, ov.BaseURL, ov.Model, ov.APIKey != "", "web"
 	}
@@ -206,8 +279,9 @@ func (e *Engine) Run(ctx context.Context, taskID string, enabledSkills []string)
 
 	// Select the lead provider by role: the planner in planner-worker mode, else
 	// the single agent (which does everything → worker role).
+	orchestrator := e.effectiveOrchestrator(ctx)
 	leadRole := "worker"
-	if e.Cfg.Orchestrator == "planner-worker" {
+	if orchestrator == "planner-worker" {
 		leadRole = "planner"
 	}
 	provider, provName, fb, err := e.providerFor(ctx, leadRole, task.LLMProfile)
@@ -235,7 +309,7 @@ func (e *Engine) Run(ctx context.Context, taskID string, enabledSkills []string)
 
 	// Planner-worker orchestrator (opt-in): a planner works the coverage
 	// frontier and dispatches bounded workers. Otherwise the single-agent loop.
-	if e.Cfg.Orchestrator == "planner-worker" {
+	if orchestrator == "planner-worker" {
 		return e.runPlannerWorker(ctx, &planner{
 			eng: e, task: task, policy: policy, provider: provider, providerName: provName,
 			runner: runner, started: time.Now(), enabled: enabledSkills,

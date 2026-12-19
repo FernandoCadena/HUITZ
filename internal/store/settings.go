@@ -11,6 +11,8 @@ import (
 )
 
 const settingLLMKey = "llm"
+const settingLLMProfilesKey = "llm_profiles"
+const settingOrchestratorKey = "orchestrator"
 
 // getSetting returns a raw setting value, or ("", false) when absent.
 func (s *Store) getSetting(ctx context.Context, key string) (string, bool, error) {
@@ -62,4 +64,48 @@ func (s *Store) SetLLMSettings(ctx context.Context, cfg domain.LLMSettings) erro
 func (s *Store) ClearLLMSettings(ctx context.Context) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM settings WHERE key=?`, settingLLMKey)
 	return err
+}
+
+// GetLLMProfiles returns the web-configured LLM pool (named profiles with
+// roles), or an empty slice when none are saved.
+func (s *Store) GetLLMProfiles(ctx context.Context) ([]domain.LLMProfile, error) {
+	raw, ok, err := s.getSetting(ctx, settingLLMProfilesKey)
+	if err != nil || !ok {
+		return nil, err
+	}
+	var out []domain.LLMProfile
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// SetLLMProfiles persists the full LLM pool (replacing any previous list). An
+// empty list clears it so the engine falls back to the single override / env.
+func (s *Store) SetLLMProfiles(ctx context.Context, profiles []domain.LLMProfile) error {
+	if len(profiles) == 0 {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM settings WHERE key=?`, settingLLMProfilesKey)
+		return err
+	}
+	b, err := json.Marshal(profiles)
+	if err != nil {
+		return err
+	}
+	return s.setSetting(ctx, settingLLMProfilesKey, string(b))
+}
+
+// GetOrchestrator returns the web-configured orchestrator mode ("single" or
+// "planner-worker"), or ok=false when the operator has not chosen one (then the
+// engine uses its startup HUITZ_ORCHESTRATOR config).
+func (s *Store) GetOrchestrator(ctx context.Context) (string, bool, error) {
+	return s.getSetting(ctx, settingOrchestratorKey)
+}
+
+// SetOrchestrator saves the orchestrator mode. An empty value clears it.
+func (s *Store) SetOrchestrator(ctx context.Context, mode string) error {
+	if mode == "" {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM settings WHERE key=?`, settingOrchestratorKey)
+		return err
+	}
+	return s.setSetting(ctx, settingOrchestratorKey, mode)
 }

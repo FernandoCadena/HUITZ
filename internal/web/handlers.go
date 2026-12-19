@@ -777,8 +777,25 @@ type settingsData struct {
 	LLMBaseURL  string
 	LLMModel    string
 	LLMKeySet   bool
-	LLMSource   string // "web" (override active) or "env"
+	LLMSource   string // "web", "web-pool", or "env"
 	LLMMaxTok   int
+
+	// LLMPool is the list of named profiles the operator configured (keys
+	// redacted). When it has entries it is the active LLM config.
+	LLMPool      []llmProfileView
+	Orchestrator string // "single" or "planner-worker"
+}
+
+// llmProfileView is one pool entry for display; the API key is reduced to a
+// present/absent flag so a secret is never rendered.
+type llmProfileView struct {
+	Name     string
+	Provider string
+	BaseURL  string
+	Model    string
+	Roles    string // comma-joined for display
+	Priority int
+	KeySet   bool
 }
 
 // llmSettingsData reads the currently effective LLM config for display.
@@ -790,6 +807,21 @@ func (s *Server) llmSettingsData(r *http.Request) settingsData {
 	}
 	if ov, ok, _ := s.Store.GetLLMSettings(r.Context()); ok {
 		d.LLMMaxTok = ov.MaxTokens
+	}
+	// The named-profile pool (keys redacted to a present/absent flag).
+	if profs, err := s.Store.GetLLMProfiles(r.Context()); err == nil {
+		for _, p := range profs {
+			d.LLMPool = append(d.LLMPool, llmProfileView{
+				Name: p.Name, Provider: p.Provider, BaseURL: p.BaseURL, Model: p.Model,
+				Roles: strings.Join(p.Roles, ", "), Priority: p.Priority, KeySet: p.APIKey != "",
+			})
+		}
+	}
+	d.Orchestrator = "single"
+	if m, ok, _ := s.Store.GetOrchestrator(r.Context()); ok && m != "" {
+		d.Orchestrator = m
+	} else if s.Cfg.Orchestrator != "" {
+		d.Orchestrator = s.Cfg.Orchestrator
 	}
 	return d
 }
@@ -887,6 +919,109 @@ func (s *Server) postSettingsLLMTest(w http.ResponseWriter, r *http.Request) {
 	// Connected but tool-calling missing is a real problem for the agent, so
 	// surface it as a warning, not a success.
 	s.render(w, r, "settings", view{Title: "Settings", Err: "⚠ " + head + " — " + res.Note, Data: d})
+}
+
+var validLLMRoles = map[string]bool{"planner": true, "worker": true, "judge": true, "any": true}
+
+// postSettingsLLMProfile adds or updates one named profile in the LLM pool. A
+// profile with an existing name is replaced (a blank key keeps the stored one);
+// this is how the operator configures two or more models with distinct roles.
+func (s *Server) postSettingsLLMProfile(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	provider := strings.ToLower(strings.TrimSpace(r.PostFormValue("provider")))
+	model := strings.TrimSpace(r.PostFormValue("model"))
+	baseURL := strings.TrimSpace(r.PostFormValue("base_url"))
+	key := strings.TrimSpace(r.PostFormValue("api_key"))
+	maxTok, _ := strconv.Atoi(strings.TrimSpace(r.PostFormValue("max_tokens")))
+	priority, _ := strconv.Atoi(strings.TrimSpace(r.PostFormValue("priority")))
+
+	fail := func(msg string) {
+		s.render(w, r, "settings", view{Title: "Settings", Err: msg, Data: s.llmSettingsData(r)})
+	}
+	if name == "" {
+		fail("Profile name is required.")
+		return
+	}
+	switch provider {
+	case "anthropic", "openai", "ollama":
+	default:
+		fail("Choose a valid provider.")
+		return
+	}
+	if model == "" {
+		fail("Model is required.")
+		return
+	}
+	var roles []string
+	for _, role := range r.PostForm["roles"] {
+		role = strings.ToLower(strings.TrimSpace(role))
+		if validLLMRoles[role] {
+			roles = append(roles, role)
+		}
+	}
+	if len(roles) == 0 {
+		roles = []string{"any"}
+	}
+
+	profs, _ := s.Store.GetLLMProfiles(r.Context())
+	np := domain.LLMProfile{
+		Name: name, Provider: provider, BaseURL: baseURL, Model: model,
+		APIKey: key, MaxTokens: maxTok, Roles: roles, Priority: priority,
+	}
+	replaced := false
+	for i := range profs {
+		if strings.EqualFold(profs[i].Name, name) {
+			if key == "" { // keep the stored secret when the field is blank
+				np.APIKey = profs[i].APIKey
+			}
+			profs[i] = np
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		profs = append(profs, np)
+	}
+	if err := s.Store.SetLLMProfiles(r.Context(), profs); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not save the LLM profile.")
+		return
+	}
+	s.render(w, r, "settings", view{Title: "Settings",
+		OK:   "Saved profile " + name + ". The pool now has " + strconv.Itoa(len(profs)) + " profile(s); it applies to the next task run.",
+		Data: s.llmSettingsData(r)})
+}
+
+// postSettingsLLMProfileDelete removes one profile from the pool by name.
+func (s *Server) postSettingsLLMProfileDelete(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	profs, _ := s.Store.GetLLMProfiles(r.Context())
+	out := profs[:0]
+	for _, p := range profs {
+		if !strings.EqualFold(p.Name, name) {
+			out = append(out, p)
+		}
+	}
+	if err := s.Store.SetLLMProfiles(r.Context(), out); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not delete the LLM profile.")
+		return
+	}
+	s.render(w, r, "settings", view{Title: "Settings", OK: "Removed profile " + name + ".", Data: s.llmSettingsData(r)})
+}
+
+// postSettingsOrchestrator sets how the engine drives a task: one agent that does
+// everything ("single"), or a planner that dispatches workers ("planner-worker"),
+// which is what makes a planner-role and a worker-role model work together.
+func (s *Server) postSettingsOrchestrator(w http.ResponseWriter, r *http.Request) {
+	mode := strings.ToLower(strings.TrimSpace(r.PostFormValue("orchestrator")))
+	if mode != "single" && mode != "planner-worker" {
+		s.render(w, r, "settings", view{Title: "Settings", Err: "Choose single or planner-worker.", Data: s.llmSettingsData(r)})
+		return
+	}
+	if err := s.Store.SetOrchestrator(r.Context(), mode); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not save the orchestrator mode.")
+		return
+	}
+	s.render(w, r, "settings", view{Title: "Settings", OK: "Orchestrator set to " + mode + ".", Data: s.llmSettingsData(r)})
 }
 
 func (s *Server) postMFAEnroll(w http.ResponseWriter, r *http.Request) {

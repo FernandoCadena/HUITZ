@@ -527,6 +527,30 @@ type LLMSettings struct {
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
 }
 
+// LLMProfile is one named entry in the web-configured LLM pool. Two or more
+// profiles with different roles (e.g. a strong "planner" and a fast local
+// "worker") let the engine route each role to a different model, with health
+// tracking and failover. A single-profile pool behaves like a plain override.
+type LLMProfile struct {
+	// Name identifies the profile in the panel and audit log.
+	Name string `json:"name"`
+	// Provider is "anthropic", "openai" (OpenAI-compatible) or "ollama".
+	Provider string `json:"provider"`
+	// BaseURL overrides the provider default (gateways / Ollama / NVIDIA NIM).
+	BaseURL string `json:"base_url,omitempty"`
+	// Model is the model identifier.
+	Model string `json:"model"`
+	// APIKey authenticates to the provider. Secret; never rendered back.
+	APIKey string `json:"api_key,omitempty"`
+	// MaxTokens caps a single completion (0 = provider/default).
+	MaxTokens int `json:"max_tokens,omitempty"`
+	// Roles this profile may serve: any of "planner", "worker", "judge", "any".
+	// Empty means "any".
+	Roles []string `json:"roles,omitempty"`
+	// Priority orders candidates for a role; lower is preferred.
+	Priority int `json:"priority,omitempty"`
+}
+
 // Directive is a free-form steering message the operator sends to a running task
 // (a "chat" to command the context: add a hint, redirect focus, hand over a
 // credential). It is injected into the agent's context on its next turn; it does

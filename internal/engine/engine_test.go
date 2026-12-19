@@ -391,3 +391,48 @@ func TestTransientLLMError(t *testing.T) {
 }
 
 func errorsNew(s string) error { return errors.New(s) }
+
+// TestWebPoolRouting: two web-configured profiles with distinct roles route each
+// role to its own model, and the orchestrator override is read from the store.
+func TestWebPoolRouting(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "pool.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+
+	if err := st.SetLLMProfiles(ctx, []domain.LLMProfile{
+		{Name: "brain", Provider: "openai", BaseURL: "http://127.0.0.1:1", Model: "planner-model", Roles: []string{"planner"}},
+		{Name: "hands", Provider: "openai", BaseURL: "http://127.0.0.1:2", Model: "worker-model", Roles: []string{"worker"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e := &Engine{Store: st, Cfg: config.Config{}}
+
+	p, _, _, err := e.providerFor(ctx, "planner", "")
+	if err != nil || p.Model() != "planner-model" {
+		t.Fatalf("planner role routed to %v (err %v), want planner-model", p.Model(), err)
+	}
+	w, _, _, err := e.providerFor(ctx, "worker", "")
+	if err != nil || w.Model() != "worker-model" {
+		t.Fatalf("worker role routed to %v (err %v), want worker-model", w.Model(), err)
+	}
+
+	// Orchestrator override is read from the store, else falls back to config
+	// (empty here → the engine treats anything but "planner-worker" as single).
+	if got := e.effectiveOrchestrator(ctx); got == "planner-worker" {
+		t.Fatalf("default orchestrator = %q, want the empty cfg value", got)
+	}
+	_ = st.SetOrchestrator(ctx, "planner-worker")
+	if got := e.effectiveOrchestrator(ctx); got != "planner-worker" {
+		t.Fatalf("orchestrator after override = %q, want planner-worker", got)
+	}
+
+	// Removing all profiles drops the pool (falls back to the single provider).
+	_ = st.SetLLMProfiles(ctx, nil)
+	e.Provider = func(string) (llm.Provider, error) { return &fakeProvider{}, nil }
+	if _, ok := e.loadWebPool(ctx); ok {
+		t.Fatal("expected no web pool after clearing profiles")
+	}
+}
