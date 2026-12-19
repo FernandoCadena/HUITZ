@@ -40,6 +40,10 @@ METHOD
    skipped as you resolve each — this keeps exploration deliberate and the gaps
    visible. Prefer the pending frontier over re-treading settled surfaces.
 2. Execute with run_tool. Read the output carefully.
+   HUITZ auto-parses recognized tool output into the graph: nmap (text or -oX)
+   → hosts/ports/services, subfinder/dnsx/httpx → assets, and nuclei -jsonl →
+   findings. So prefer these tools' machine-readable output (nuclei -jsonl,
+   httpx -json, nmap -oX -) and you need not transcribe results by hand.
 3. Write findings back: record_asset for things that exist, record_finding for
    demonstrated issues (always bind the command_id that proves it). HTTP traffic
    from your tools is captured automatically into a tamper-evident ledger and

@@ -25,7 +25,7 @@ func (e *Engine) ingestCommand(ctx context.Context, companyID, taskID string, po
 		return ""
 	}
 	res := ingest.Parse(toolName, cmd.Stdout)
-	if len(res.Assets) == 0 {
+	if len(res.Assets) == 0 && len(res.Findings) == 0 {
 		return ""
 	}
 	ids := map[string]string{} // candidate value -> stored asset id
@@ -67,12 +67,44 @@ func (e *Engine) ingestCommand(ctx context.Context, companyID, taskID string, po
 			_ = e.Store.LinkAssets(ctx, companyID, from, to, ed.Relation)
 		}
 	}
-	if len(ids) == 0 {
+	// Structured findings (e.g. nuclei): record each, scope-filtered, bound to the
+	// command that produced it — so a parser-detected vuln becomes a real finding
+	// without the LLM transcribing it.
+	nf := 0
+	for _, f := range res.Findings {
+		if f.Host != "" && policy != nil {
+			if d := policy.AllowHost(f.Host); !d.Allowed {
+				continue
+			}
+		}
+		_, err := e.Store.UpsertFinding(ctx, domain.Finding{
+			CompanyID: companyID, TaskID: taskID, Title: f.Title,
+			Severity: domain.Severity(f.Severity), Summary: f.Summary,
+			Evidence: f.Evidence, CommandIDs: []string{cmd.ID}, State: domain.FindingProposed,
+			Fingerprint: "auto:" + toolName + ":" + f.Title + ":" + f.Host,
+		})
+		if err == nil {
+			nf++
+		}
+	}
+	if nf > 0 {
+		_ = e.Store.Audit(ctx, domain.AuditEvent{CompanyID: companyID, TaskID: taskID,
+			Kind: "findings.ingested", Message: toolName, Fields: map[string]string{"count": fmt.Sprint(nf)}})
+	}
+
+	if len(ids) == 0 && nf == 0 {
 		return ""
 	}
-	_ = e.Store.Audit(ctx, domain.AuditEvent{CompanyID: companyID, TaskID: taskID,
-		Kind: "assets.ingested", Message: toolName, Fields: map[string]string{"count": fmt.Sprint(len(ids))}})
-	return "\n[huitz] auto-ingested into the asset graph: " + summarizeCounts(counts)
+	out := ""
+	if len(ids) > 0 {
+		_ = e.Store.Audit(ctx, domain.AuditEvent{CompanyID: companyID, TaskID: taskID,
+			Kind: "assets.ingested", Message: toolName, Fields: map[string]string{"count": fmt.Sprint(len(ids))}})
+		out += "\n[huitz] auto-ingested into the asset graph: " + summarizeCounts(counts)
+	}
+	if nf > 0 {
+		out += fmt.Sprintf("\n[huitz] auto-recorded %d finding(s) from %s output", nf, toolName)
+	}
+	return out
 }
 
 // scopeHostOf returns the host to scope-check for a candidate asset, or "" when

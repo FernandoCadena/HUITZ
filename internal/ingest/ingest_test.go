@@ -122,3 +122,49 @@ func TestParseBbot(t *testing.T) {
 		}
 	}
 }
+
+func TestParseNmapText(t *testing.T) {
+	out := `Starting Nmap 7.94
+Nmap scan report for portal.telcelel.com (186.241.79.147)
+Host is up (0.012s latency).
+PORT    STATE SERVICE
+80/tcp  open  http
+443/tcp open  https nginx 1.18.0
+8080/tcp closed http-proxy
+`
+	res := Parse("nmap", out)
+	var host, svc80, svc443 bool
+	for _, a := range res.Assets {
+		switch {
+		case a.Kind == "host" && a.Value == "186.241.79.147":
+			host = true
+		case a.Kind == "service" && a.Value == "186.241.79.147:80":
+			svc80 = true
+		case a.Kind == "service" && a.Value == "186.241.79.147:443" && a.Attrs["product"] == "nginx 1.18.0":
+			svc443 = true
+		}
+	}
+	if !host || !svc80 || !svc443 {
+		t.Fatalf("nmap text parse incomplete: host=%v 80=%v 443=%v assets=%+v", host, svc80, svc443, res.Assets)
+	}
+	// closed port must not be ingested.
+	for _, a := range res.Assets {
+		if a.Value == "186.241.79.147:8080" {
+			t.Fatal("closed port should not be ingested")
+		}
+	}
+}
+
+func TestParseNuclei(t *testing.T) {
+	out := `{"template-id":"CVE-2021-1234","host":"https://x.telcelel.com","matched-at":"https://x.telcelel.com/admin","type":"http","info":{"name":"Admin panel exposure","severity":"high"}}
+not json
+{"template-id":"tech-detect","matched-at":"https://x.telcelel.com","info":{"name":"nginx","severity":"info"}}`
+	res := Parse("nuclei", out)
+	if len(res.Findings) != 2 {
+		t.Fatalf("expected 2 findings, got %d: %+v", len(res.Findings), res.Findings)
+	}
+	f := res.Findings[0]
+	if f.Severity != "high" || f.Host != "x.telcelel.com" || f.Title != "Admin panel exposure" {
+		t.Fatalf("nuclei finding wrong: %+v", f)
+	}
+}

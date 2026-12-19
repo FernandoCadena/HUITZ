@@ -10,11 +10,16 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/fernandocadena/huitz/internal/domain"
 )
+
+// nmapPortRe matches a text port line: "80/tcp open http [product version]".
+// Groups: 1=port 2=proto 3=state 4=service 5=product(+version, optional).
+var nmapPortRe = regexp.MustCompile(`^(\d{1,5})/(tcp|udp)\s+(open)\s+(\S+)(?:\s+(.*))?$`)
 
 // Asset is a candidate node (company/first-task filled by the caller).
 type Asset struct {
@@ -30,10 +35,21 @@ type Edge struct {
 	Relation  string
 }
 
+// Finding is a candidate vulnerability a parser extracted (e.g. from nuclei).
+// The engine scope-checks Host and records it bound to the command that proves it.
+type Finding struct {
+	Title    string
+	Severity string // info|low|medium|high|critical
+	Summary  string
+	Host     string // host/URL the finding is on (for the scope check)
+	Evidence string
+}
+
 // Result is what a parser extracted.
 type Result struct {
-	Assets []Asset
-	Edges  []Edge
+	Assets   []Asset
+	Edges    []Edge
+	Findings []Finding
 }
 
 // Parse dispatches on the tool name, falling back to output sniffing (so a tool
@@ -41,7 +57,7 @@ type Result struct {
 func Parse(tool, stdout string) Result {
 	switch strings.ToLower(tool) {
 	case "nmap":
-		return parseNmapXML(stdout)
+		return parseNmap(stdout)
 	case "httpx":
 		return parseJSONLines(stdout, httpxLine)
 	case "dnsx":
@@ -50,6 +66,8 @@ func Parse(tool, stdout string) Result {
 		return parseSubfinder(stdout)
 	case "bbot":
 		return parseBbot(stdout)
+	case "nuclei":
+		return parseNuclei(stdout)
 	}
 	// Sniff: nmap XML on stdout regardless of the recorded name.
 	if strings.Contains(stdout, "<nmaprun") {
@@ -128,6 +146,143 @@ func parseNmapXML(s string) Result {
 		}
 	}
 	return res
+}
+
+// parseNmap handles nmap's XML (-oX -) when present, else its normal text output
+// — the agent's unprivileged default (`nmap -sT -Pn -F host`) prints text, not
+// XML, so without this a port scan would ingest nothing.
+func parseNmap(s string) Result {
+	if strings.Contains(s, "<nmaprun") {
+		return parseNmapXML(s)
+	}
+	return parseNmapText(s)
+}
+
+// parseNmapText reads the human-readable scan report:
+//
+//	Nmap scan report for example.com (203.0.113.10)
+//	80/tcp  open  http
+//	443/tcp open  https  nginx 1.18
+func parseNmapText(s string) Result {
+	var res Result
+	var host, ip string
+	flush := func() { host, ip = "", "" }
+	for _, ln := range strings.Split(s, "\n") {
+		ln = strings.TrimSpace(ln)
+		if strings.HasPrefix(ln, "Nmap scan report for ") {
+			flush()
+			rest := strings.TrimPrefix(ln, "Nmap scan report for ")
+			if i := strings.Index(rest, " ("); i >= 0 { // "name (ip)"
+				host = rest[:i]
+				ip = strings.TrimSuffix(rest[i+2:], ")")
+			} else if net.ParseIP(rest) != nil {
+				ip = rest
+			} else {
+				host = rest
+			}
+			target := ip
+			if target == "" {
+				target = host
+			}
+			if net.ParseIP(target) != nil {
+				res.Assets = append(res.Assets, Asset{Kind: domain.AssetHost, Value: target})
+			} else if target != "" {
+				res.Assets = append(res.Assets, Asset{Kind: domain.AssetDomain, Value: target})
+			}
+			if host != "" && ip != "" && host != ip {
+				res.Assets = append(res.Assets, Asset{Kind: domain.AssetDomain, Value: host})
+				res.Edges = append(res.Edges, Edge{FromValue: host, ToValue: ip, Relation: "resolves_to"})
+			}
+			continue
+		}
+		// Port line: "80/tcp open http [product version]"
+		if m := nmapPortRe.FindStringSubmatch(ln); m != nil {
+			target := ip
+			if target == "" {
+				target = host
+			}
+			if target == "" {
+				continue
+			}
+			port, proto, svc, product := m[1], m[2], m[4], strings.TrimSpace(m[5])
+			val := target + ":" + port
+			attrs := map[string]string{"port": port, "protocol": proto}
+			if svc != "" {
+				attrs["service"] = svc
+			}
+			if product != "" {
+				attrs["product"] = product
+			}
+			res.Assets = append(res.Assets, Asset{Kind: domain.AssetService, Value: val, Attrs: attrs})
+			res.Edges = append(res.Edges, Edge{FromValue: target, ToValue: val, Relation: "runs"})
+		}
+	}
+	return res
+}
+
+// ---- nuclei -jsonl → findings ----
+
+func parseNuclei(s string) Result {
+	var res Result
+	for _, ln := range strings.Split(s, "\n") {
+		ln = strings.TrimSpace(ln)
+		if ln == "" || !strings.HasPrefix(ln, "{") {
+			continue
+		}
+		var o struct {
+			TemplateID string `json:"template-id"`
+			Host       string `json:"host"`
+			MatchedAt  string `json:"matched-at"`
+			Type       string `json:"type"`
+			Info       struct {
+				Name     string `json:"name"`
+				Severity string `json:"severity"`
+			} `json:"info"`
+		}
+		if err := json.Unmarshal([]byte(ln), &o); err != nil {
+			continue
+		}
+		name := o.Info.Name
+		if name == "" {
+			name = o.TemplateID
+		}
+		if name == "" {
+			continue
+		}
+		matched := o.MatchedAt
+		if matched == "" {
+			matched = o.Host
+		}
+		sev := strings.ToLower(o.Info.Severity)
+		switch sev {
+		case "info", "low", "medium", "high", "critical":
+		default:
+			sev = "info"
+		}
+		res.Findings = append(res.Findings, Finding{
+			Title:    name,
+			Severity: sev,
+			Summary:  "nuclei: " + o.TemplateID + " matched at " + matched,
+			Host:     hostOf(matched),
+			Evidence: "nuclei template " + o.TemplateID + " → " + matched,
+		})
+	}
+	return res
+}
+
+// hostOf extracts the host from a URL or host:port for the scope check.
+func hostOf(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.Index(s, "://"); i >= 0 {
+		s = s[i+3:]
+	}
+	if i := strings.IndexAny(s, "/?#"); i >= 0 {
+		s = s[:i]
+	}
+	if h, _, err := net.SplitHostPort(s); err == nil {
+		return h
+	}
+	return s
 }
 
 // ---- JSON lines (httpx / dnsx -json) ----
