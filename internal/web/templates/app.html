@@ -335,23 +335,27 @@
   </section>
 
   <section class="panel">
-    <h2>Traffic evidence <span class="muted">({{len .Data.Evidence}})</span>
+    <h2>Traffic evidence <span class="muted">({{.Data.EvTotal}})</span>
       {{if .Data.Evidence}}{{if .Data.EvOK}}<span class="badge sev-info">ledger intact</span>{{else}}<span class="badge sev-high">TAMPERED</span>{{end}}{{end}}</h2>
     {{if not .Data.EvOK}}<div class="flash err">Evidence ledger failed verification: {{.Data.EvProblem}}</div>{{end}}
     {{if .Data.Evidence}}
-    <table class="audit">
-      <tbody>
-      {{range .Data.Evidence}}<tr>
-        <td class="muted">#{{.Seq}}</td>
-        <td><code>{{index .Meta "method"}}</code></td>
-        <td>{{index .Meta "status"}}</td>
-        <td><a href="/flows/{{.ID}}" target="_blank" rel="noopener">{{index .Meta "url"}}</a></td>
-        <td class="muted" title="sha256 {{.ContentSHA256}}">{{.Size}} B</td>
-      </tr>{{end}}
-      </tbody>
-    </table>
-    <p class="muted">Each row is a content-addressed, hash-chained, signed capture. Verify from the CLI: <code>huitz evidence verify {{.Data.Task.ID}}</code></p>
-    {{else}}<p class="muted">No traffic captured. Enable the egress proxy (HUITZ_EGRESS_PROXY=1) and tool execution to record verifiable request/response flows.</p>{{end}}
+    <details class="confirm">
+      <summary>Show captured flows{{if gt .Data.EvTotal (len .Data.Evidence)}} (latest {{len .Data.Evidence}} of {{.Data.EvTotal}}){{end}}</summary>
+      <table class="audit">
+        <tbody>
+        {{range .Data.Evidence}}<tr>
+          <td class="muted">#{{.Seq}}</td>
+          <td><code>{{index .Meta "method"}}</code></td>
+          <td>{{index .Meta "status"}}</td>
+          <td><a href="/flows/{{.ID}}" target="_blank" rel="noopener">{{index .Meta "url"}}</a></td>
+          <td class="muted" title="sha256 {{.ContentSHA256}}">{{.Size}} B</td>
+        </tr>{{end}}
+        </tbody>
+      </table>
+      {{if gt .Data.EvTotal (len .Data.Evidence)}}<p class="muted">Showing the latest {{len .Data.Evidence}} of {{.Data.EvTotal}}. The full ledger is in the report and the API.</p>{{end}}
+      <p class="muted">Each row is a content-addressed, hash-chained, signed capture. Verify: <code>huitz evidence verify {{.Data.Task.ID}}</code></p>
+    </details>
+    {{else}}<p class="muted">No traffic captured. By default HUITZ skips the 404 flood (HUITZ_EVIDENCE_CAPTURE=all to keep everything, =2xx for successes only). Enable the egress proxy + tool execution to record flows.</p>{{end}}
   </section>
 
   {{with .Data.OOB}}

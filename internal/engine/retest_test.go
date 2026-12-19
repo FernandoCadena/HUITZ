@@ -678,3 +678,22 @@ func TestArgvNormalization(t *testing.T) {
 		}
 	}
 }
+
+// evidenceCaptureFilter: default skips 404s, "2xx" keeps only successes, "all"
+// keeps everything.
+func TestEvidenceCaptureFilter(t *testing.T) {
+	def := evidenceCaptureFilter("interesting")
+	if def(404) {
+		t.Fatal("default should skip 404")
+	}
+	if !def(200) || !def(500) || !def(403) {
+		t.Fatal("default should keep non-404")
+	}
+	only2xx := evidenceCaptureFilter("2xx")
+	if !only2xx(200) || only2xx(404) || only2xx(500) {
+		t.Fatal("2xx filter wrong")
+	}
+	if evidenceCaptureFilter("all") != nil {
+		t.Fatal("all should be nil (log everything)")
+	}
+}

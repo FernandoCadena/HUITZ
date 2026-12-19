@@ -49,6 +49,10 @@ type Options struct {
 	// BodyCap bounds how many bytes of each request/response body are captured
 	// as evidence (the full body is still forwarded). 0 => 64 KiB.
 	BodyCap int
+	// LogStatus decides whether a response with this status code is written to
+	// the evidence ledger. Nil logs every flow. The engine uses it to drop the
+	// flood of 404s a content brute-forcer generates while keeping real hits.
+	LogStatus func(status int) bool
 }
 
 // Proxy is a running egress proxy bound to a local port.
@@ -262,7 +266,9 @@ func (p *Proxy) forward(client io.Writer, req *http.Request, host string) bool {
 	stripHopByHop(resp.Header)
 	err = resp.Write(client)
 	_ = orig.Close()
-	p.logFlow(req, host, resp.StatusCode, reqCap, &respMeta{status: resp.StatusCode, cap: respCap, header: resp.Header})
+	if p.opt.LogStatus == nil || p.opt.LogStatus(resp.StatusCode) {
+		p.logFlow(req, host, resp.StatusCode, reqCap, &respMeta{status: resp.StatusCode, cap: respCap, header: resp.Header})
+	}
 	if err != nil {
 		return false
 	}

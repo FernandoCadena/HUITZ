@@ -165,6 +165,7 @@ huitz report "$CO" --format html --out informe.html   # o desde la CLI
 | `HUITZ_WORKER_TOOL_CALLS` | `6` | Tope de tools por worker antes de reportar al planner (solo `planner-worker`) |
 | `HUITZ_EXEC_MODE` | `sandbox` | `sandbox` (cada comando aislado, one-shot) o `session` (todos los comandos de una task comparten un shell persistente: `cd`, variables exportadas y jobs en background con `&` persisten entre comandos) |
 | `HUITZ_MCP_ENABLED` | `false` | Expone el endpoint MCP de solo-lectura en `POST /mcp` |
+| `HUITZ_EVIDENCE_CAPTURE` | `interesting` | Qué flujos guarda el ledger: `interesting` (omite el diluvio de 404), `all`, o `2xx` (solo respuestas exitosas) |
 | `HUITZ_SEARCH_PROVIDER` | `duckduckgo` | Búsqueda en internet para el agente (tool `web_search`): `duckduckgo` (sin clave, por defecto) · `tavily`·`serper`·`brave`·`searxng` (con clave). `none` para desactivar |
 | `HUITZ_SEARCH_API_KEY` | — | Clave del proveedor de búsqueda (no aplica a `duckduckgo`) |
 | `HUITZ_SEARCH_URL` | — | Base URL de SearXNG (solo `searxng`) |

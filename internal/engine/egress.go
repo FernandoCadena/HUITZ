@@ -25,6 +25,7 @@ func (e *Engine) startEgress(ctx context.Context, task domain.Task, policy *scop
 		Store:     e.Store,
 		TaskID:    task.ID,
 		CompanyID: task.CompanyID,
+		LogStatus: evidenceCaptureFilter(e.Cfg.EvidenceCapture),
 	})
 	if err := p.Start(); err != nil {
 		slog.Warn("egress proxy failed to start; falling back to argv scope pre-check only",
@@ -79,4 +80,19 @@ func itoa(n int) string {
 		b[i] = '-'
 	}
 	return string(b[i:])
+}
+
+// evidenceCaptureFilter maps the HUITZ_EVIDENCE_CAPTURE mode to a status filter
+// for the egress proxy. "all" logs everything; "2xx" logs only successful
+// responses; "interesting" (default) logs everything except the 404 flood a
+// content brute-forcer produces.
+func evidenceCaptureFilter(mode string) func(int) bool {
+	switch mode {
+	case "all":
+		return nil // log every flow
+	case "2xx", "200":
+		return func(s int) bool { return s >= 200 && s < 300 }
+	default: // "interesting"
+		return func(s int) bool { return s != 404 }
+	}
 }

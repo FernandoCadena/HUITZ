@@ -98,6 +98,11 @@ type Config struct {
 	SearchAPIKey   string
 	SearchURL      string // searxng base URL
 
+	// EvidenceCapture controls which HTTP flows the egress proxy writes to the
+	// evidence ledger: "interesting" (default — skip the 404 flood a content
+	// brute-forcer makes), "all", or "2xx" (only successful responses).
+	EvidenceCapture string
+
 	// Web UI.
 	// WebEnabled serves the browser UI (default true).
 	WebEnabled bool
@@ -209,6 +214,8 @@ func Load() (Config, error) {
 		SearchProvider: strings.ToLower(env("HUITZ_SEARCH_PROVIDER", "duckduckgo")),
 		SearchAPIKey:   strings.TrimSpace(os.Getenv("HUITZ_SEARCH_API_KEY")),
 		SearchURL:      strings.TrimSpace(os.Getenv("HUITZ_SEARCH_URL")),
+
+		EvidenceCapture: strings.ToLower(env("HUITZ_EVIDENCE_CAPTURE", "interesting")),
 
 		WebEnabled:          envBool("HUITZ_WEB_ENABLED", true),
 		CookieSecure:        envBool("HUITZ_COOKIE_SECURE", false),

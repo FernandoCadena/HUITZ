@@ -423,6 +423,7 @@ type taskData struct {
 	Approvals           []domain.Approval
 	Audit               []domain.AuditEvent
 	Evidence            []domain.Evidence
+	EvTotal             int
 	EvOK                bool
 	EvProblem           string
 	Retests             map[string][]domain.Retest
@@ -471,6 +472,16 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// Keep the panel short: show the most recent records, newest first, with a
+	// total count. The full ledger stays available via the API/report.
+	evTotal := len(ev)
+	for i, j := 0, len(ev)-1; i < j; i, j = i+1, j-1 {
+		ev[i], ev[j] = ev[j], ev[i]
+	}
+	const evShown = 100
+	if len(ev) > evShown {
+		ev = ev[:evShown]
+	}
 	retests := map[string][]domain.Retest{}
 	for _, f := range tf {
 		if rs, _ := s.Store.ListRetests(ctx, f.ID); len(rs) > 0 {
@@ -496,7 +507,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "task", view{Title: "Task", Refresh: refresh, Data: taskData{
 		Task: t, Company: company, Intents: intents, Commands: commands,
 		Findings: tf, Approvals: approvals, Audit: audit,
-		Evidence: ev, EvOK: evOK, EvProblem: evProblem, Retests: retests,
+		Evidence: ev, EvTotal: evTotal, EvOK: evOK, EvProblem: evProblem, Retests: retests,
 		Coverage: coverage, Questions: questions, OOB: oobs, HasPendingApprovals: hasPending,
 	}})
 }
