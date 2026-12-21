@@ -125,3 +125,10 @@ Several ARTEX playbooks are themselves adapted from third parties (e.g.
 ---
 
 See [`LICENSE`](LICENSE) in this folder for how these licenses combine.
+
+## ARTEX Arsenal Kit (MIT)
+
+29 methodology playbooks under `arsenal-kit/` are vendored from the ARTEX Arsenal
+Kit by Joas A Santos — https://github.com/JoasASantos/artex-arsenal-kit — under
+the MIT License (`arsenal-kit/LICENSE-MIT.artex-arsenal-kit`). Only each skill's
+SKILL.md is included. See `arsenal-kit/NOTICE.md`.
