@@ -837,6 +837,51 @@ func (s *Server) postRetryTask(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/tasks/"+id)
 }
 
+// postPauseTask pauses one task; the running loop stops at its next turn.
+func (s *Server) postPauseTask(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.Engine.PauseTask(r.Context(), id); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not pause: "+err.Error())
+		return
+	}
+	redirect(w, r, "/tasks/"+id)
+}
+
+// postResumeTask continues a paused task from where it left off.
+func (s *Server) postResumeTask(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	t, _ := s.Store.GetTask(r.Context(), id)
+	go func(skills []string) {
+		rctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+		defer cancel()
+		if err := s.Engine.ResumeTask(rctx, id, skills); err != nil {
+			slog.Warn("web: resume ended with error", "task", id, "err", err.Error())
+		}
+	}(t.Skills)
+	redirect(w, r, "/tasks/"+id)
+}
+
+// postPauseCompany pauses every active task of an engagement.
+func (s *Server) postPauseCompany(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := s.Engine.PauseCompany(r.Context(), id); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not pause engagement: "+err.Error())
+		return
+	}
+	redirect(w, r, "/companies/"+id)
+}
+
+// postResumeCompany resumes every paused task of an engagement, each in its own
+// background run.
+func (s *Server) postResumeCompany(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := s.Engine.ResumeCompany(r.Context(), id, s.startTask); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not resume engagement: "+err.Error())
+		return
+	}
+	redirect(w, r, "/companies/"+id)
+}
+
 // postAgent creates or updates an agent profile.
 func (s *Server) postAgent(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.PostFormValue("name"))

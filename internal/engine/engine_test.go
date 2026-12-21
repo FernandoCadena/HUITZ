@@ -854,3 +854,45 @@ func TestDispatchWorkersParallel(t *testing.T) {
 		t.Fatalf("aggregated spend should count both workers' turns, got %d", got.Spent.Turns)
 	}
 }
+
+// TestPauseResumeTask: pause flips to paused; the loop stops at the cooperative
+// check; resume continues from the paused state.
+func TestPauseResumeTask(t *testing.T) {
+	st := mustStore(t)
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	_, _ = st.AddScopeRule(ctx, co.ID, "domain", "example.com", "ok")
+	task, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "g", State: domain.TaskRunning,
+		Budget: domain.Budget{Turns: 10, ToolCalls: 10, WallClock: time.Minute}})
+	e := &Engine{Store: st, Cfg: config.Config{}, Skills: skills.NewRegistry(),
+		Guard:    guard.Rules{DenyExecutables: guard.DefaultDenyExecutables},
+		Provider: func(string) (llm.Provider, error) { return &fakeProvider{}, nil },
+		Runner:   func(*scope.Policy, []string) sandbox.Runner { return &fakeRunner{} }}
+
+	if err := e.PauseTask(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.GetTask(ctx, task.ID); got.State != domain.TaskPaused {
+		t.Fatalf("state = %s, want paused", got.State)
+	}
+	// The loop's cooperative check returns immediately when paused, leaving state.
+	a := &agent{eng: e, task: func() domain.Task { tk, _ := st.GetTask(ctx, task.ID); return tk }(),
+		policy: &scope.Policy{}, provider: &fakeProvider{}, runner: &fakeRunner{}, started: time.Now()}
+	if err := a.loop(ctx); err != nil {
+		t.Fatalf("paused loop should return nil, got %v", err)
+	}
+	if got, _ := st.GetTask(ctx, task.ID); got.State != domain.TaskPaused {
+		t.Fatalf("loop must leave paused state, got %s", got.State)
+	}
+	// Resume runs it to completion (fake provider returns no action → done).
+	if err := e.ResumeTask(ctx, task.ID, nil); err != nil {
+		t.Fatalf("ResumeTask: %v", err)
+	}
+	if got, _ := st.GetTask(ctx, task.ID); got.State != domain.TaskDone {
+		t.Fatalf("after resume state = %s, want done", got.State)
+	}
+	// Resuming a non-paused task is refused.
+	if err := e.ResumeTask(ctx, task.ID, nil); err == nil {
+		t.Fatal("resuming a done task should error")
+	}
+}

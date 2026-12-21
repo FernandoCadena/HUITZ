@@ -64,6 +64,14 @@ func (s *Store) SetTaskAutoApprove(ctx context.Context, id string, on bool) erro
 	return err
 }
 
+// GetTaskState reads just the task's current state. The running loop polls this
+// each turn so an operator pause/cancel stops it cooperatively.
+func (s *Store) GetTaskState(ctx context.Context, id string) (domain.TaskState, error) {
+	var v string
+	err := s.db.QueryRowContext(ctx, `SELECT state FROM tasks WHERE id=?`, id).Scan(&v)
+	return domain.TaskState(v), err
+}
+
 // GetTaskAutoApprove reads just the auto-approve flag. A running agent calls this
 // at decision time so toggling auto-approve mid-run takes effect on the very next
 // tool call, without waiting for a resume to reload the whole task.

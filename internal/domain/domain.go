@@ -85,6 +85,7 @@ const (
 	TaskPending  TaskState = "pending"
 	TaskRunning  TaskState = "running"
 	TaskBlocked  TaskState = "blocked" // waiting on operator approval
+	TaskPaused   TaskState = "paused"  // stopped by the operator; resumable
 	TaskDone     TaskState = "done"
 	TaskFailed   TaskState = "failed"
 	TaskCanceled TaskState = "canceled"

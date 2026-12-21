@@ -148,7 +148,14 @@
     <a class="btn" href="/companies/{{.Data.Company.ID}}/report" target="_blank" rel="noopener">View report</a>
     <a class="btn ghost" href="/companies/{{.Data.Company.ID}}/report?download=1">Download HTML</a>
     <a class="btn ghost" href="/companies/{{.Data.Company.ID}}/report?format=md&amp;download=1">Download Markdown</a>
+    <form method="post" action="/companies/{{.Data.Company.ID}}/pause" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Pause engagement</button>
+    </form>
+    <form method="post" action="/companies/{{.Data.Company.ID}}/resume" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="primary">Resume engagement</button>
+    </form>
   </p>
+  <p class="hint">Pause stops every active task of this engagement at its next step; Resume continues each paused task from where it left off.</p>
   <details class="confirm">
     <summary>Delete engagement</summary>
     <form method="post" action="/companies/{{.Data.Company.ID}}/delete" class="inline">
@@ -279,8 +286,16 @@
     </form>
     {{end}}
     {{if or (eq (printf "%s" .Data.Task.State) "running") (eq (printf "%s" .Data.Task.State) "blocked") (eq (printf "%s" .Data.Task.State) "pending")}}
+    <form method="post" action="/tasks/{{.Data.Task.ID}}/pause" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Pause task</button>
+    </form>
     <form method="post" action="/tasks/{{.Data.Task.ID}}/cancel" class="inline">
       <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Cancel task</button>
+    </form>
+    {{end}}
+    {{if eq (printf "%s" .Data.Task.State) "paused"}}
+    <form method="post" action="/tasks/{{.Data.Task.ID}}/resume" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="primary">Resume task</button>
     </form>
     {{end}}
     {{if or (eq (printf "%s" .Data.Task.State) "failed") (eq (printf "%s" .Data.Task.State) "canceled") (eq (printf "%s" .Data.Task.State) "done")}}

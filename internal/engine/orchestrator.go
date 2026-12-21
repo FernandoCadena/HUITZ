@@ -31,6 +31,12 @@ func (e *Engine) runPlannerWorker(ctx context.Context, p *planner) error {
 			e.audit(ctx, p.task, "task.budget", st.Reason, nil)
 			return e.finish(ctx, p.task, domain.TaskDone, "stopped: "+st.Reason)
 		}
+		// Cooperative stop on operator pause/cancel.
+		if s, _ := e.Store.GetTaskState(ctx, p.task.ID); s == domain.TaskPaused || s == domain.TaskCanceled {
+			e.audit(ctx, p.task, "task."+string(s), "stopped by operator", nil)
+			e.closeSessionIfDone(context.WithoutCancel(ctx), p.task.ID)
+			return nil
+		}
 
 		resp, prov, pname, err := e.chatWithFallback(ctx, p.task, p.providerName, p.provider, llm.Request{
 			System:    p.systemPrompt(ctx),

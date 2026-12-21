@@ -393,6 +393,14 @@ func (a *agent) loop(ctx context.Context) error {
 			return e.finish(ctx, a.task, domain.TaskDone, "stopped: "+st.Reason)
 		}
 
+		// Cooperative stop: an operator pause/cancel flips the state in the store;
+		// honor it at the turn boundary so a running task actually stops.
+		if s, _ := e.Store.GetTaskState(ctx, a.task.ID); s == domain.TaskPaused || s == domain.TaskCanceled {
+			e.audit(ctx, a.task, "task."+string(s), "stopped by operator", nil)
+			e.closeSessionIfDone(context.WithoutCancel(ctx), a.task.ID)
+			return nil // leave the operator-set state as-is (resumable if paused)
+		}
+
 		// When the phase changed (model- or auto-advanced), rebuild the system
 		// prompt so the methodology section and the ★ skill relevance track the
 		// new phase, and reset the per-phase turn counter.
