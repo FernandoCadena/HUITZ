@@ -251,7 +251,7 @@
   <section class="panel">
     <h2>Findings <span class="muted">({{len .Data.Findings}})</span></h2>
     <ul class="list">
-      {{range .Data.Findings}}<li><span class="badge sev-{{.Severity}}">{{.Severity}}</span> <strong>{{.Title}}</strong> <span class="muted">{{.State}}</span></li>{{else}}<li class="muted">No findings yet.</li>{{end}}
+      {{range .Data.Findings}}<li><span class="badge sev-{{.Severity}}">{{.Severity}}</span> <a href="/findings/{{.ID}}"><strong>{{.Title}}</strong></a> <span class="muted">{{.State}}</span></li>{{else}}<li class="muted">No findings yet.</li>{{end}}
     </ul>
   </section>
 </main>
@@ -397,10 +397,13 @@
       <p>{{.Summary}}</p>
       {{if .Evidence}}<pre class="evidence">{{.Evidence}}</pre>{{end}}
       <p class="muted">Evidence commands: {{len .CommandIDs}} · captured flows: {{len .EvidenceIDs}}</p>
-      <form method="post" action="/findings/{{.ID}}/retest" class="inline">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <button type="submit" class="primary">Re-verify</button>
-      </form>
+      <div class="row">
+        <a class="btn primary" href="/findings/{{.ID}}">View details &amp; evidence →</a>
+        <form method="post" action="/findings/{{.ID}}/retest" class="inline">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button type="submit">Re-verify</button>
+        </form>
+      </div>
       {{with index $.Data.Retests .ID}}
       <table class="audit retests">
         <tbody>
@@ -659,6 +662,90 @@
         <button type="submit" class="primary">Set up 2FA</button>
       </form>
     {{end}}
+  </section>
+</main>
+{{template "foot" .}}
+</body></html>{{end}}
+
+{{define "finding"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body>
+{{template "nav" .}}
+<main class="wrap">
+  {{template "flash" .}}
+  <section class="panel">
+    <div class="row space">
+      <h1><span class="badge sev-{{.Data.Finding.Severity}}">{{.Data.Finding.Severity}}</span> {{.Data.Finding.Title}}</h1>
+      <a class="btn" href="/tasks/{{.Data.Task.ID}}">← Back to task</a>
+    </div>
+    <p class="muted">{{.Data.Company.Name}} · state: <strong>{{.Data.Finding.State}}</strong> · found {{fmtTime .Data.Finding.CreatedAt}}</p>
+    {{if .Data.Finding.Summary}}<p>{{.Data.Finding.Summary}}</p>{{end}}
+    {{if .Data.Finding.Evidence}}<h3>Evidence quote</h3><pre class="evidence">{{.Data.Finding.Evidence}}</pre>{{end}}
+    <form method="post" action="/findings/{{.Data.Finding.ID}}/retest" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="primary">↻ Re-verify now</button>
+    </form>
+  </section>
+
+  {{if .Data.Assets}}
+  <section class="panel">
+    <h2>Affected assets <span class="muted">({{len .Data.Assets}})</span></h2>
+    <ul class="list">{{range .Data.Assets}}<li><span class="badge">{{.Kind}}</span> <strong>{{.Value}}</strong></li>{{end}}</ul>
+  </section>
+  {{end}}
+
+  <section class="panel">
+    <h2>Exploitation payload / commands <span class="muted">({{len .Data.Commands}})</span></h2>
+    <p class="hint">The exact tool invocations that produced and prove this finding — this is the stored payload. Re-run from "Re-verify".</p>
+    {{if .Data.Commands}}
+      {{range .Data.Commands}}
+      <div class="cmd">
+        <div class="cmdhead"><code class="payload">$ {{.Argv}}</code> <span class="badge {{if eq .ExitCode 0}}done{{else}}sev-high{{end}}">exit {{.ExitCode}}</span> <span class="muted">{{.Duration}}</span></div>
+        {{if .Stdout}}<pre class="evidence">{{.Stdout}}</pre>{{end}}
+        {{if .Stderr}}<pre class="evidence err">{{.Stderr}}</pre>{{end}}
+        {{if .Truncated}}<p class="muted">(output truncated to capture limit)</p>{{end}}
+      </div>
+      {{end}}
+    {{else}}<p class="muted">No bound commands recorded for this finding.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <h2>Captured HTTP flows <span class="muted">({{len .Data.Flows}})</span></h2>
+    <p class="hint">Request/response flows captured by the egress proxy and sealed in the evidence ledger (hash = tamper-evident proof).</p>
+    {{if .Data.Flows}}
+      <table class="list">
+        <thead><tr><th>#</th><th>Method</th><th>URL</th><th>Status</th><th>Content hash</th></tr></thead>
+        <tbody>
+        {{range .Data.Flows}}
+          <tr>
+            <td class="muted">{{.Seq}}</td>
+            <td>{{if .Method}}{{.Method}}{{else}}{{.Kind}}{{end}}</td>
+            <td class="muted">{{if .URL}}{{.URL}}{{else}}{{.Host}}{{end}}</td>
+            <td>{{if .Status}}<span class="badge {{if eq .Status "200"}}done{{else}}sev-info{{end}}">{{.Status}}</span>{{else}}—{{end}}</td>
+            <td class="muted">{{if .Hash}}<code>{{slice .Hash 0 16}}…</code>{{else}}—{{end}}</td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+    {{else}}<p class="muted">No captured HTTP flows bound to this finding.</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <h2>Retest history <span class="muted">({{len .Data.Retests}})</span></h2>
+    {{if .Data.Retests}}
+      <table class="list">
+        <thead><tr><th>When</th><th>Outcome</th><th>Note</th><th>Proof</th><th>By</th></tr></thead>
+        <tbody>
+        {{range .Data.Retests}}
+          <tr>
+            <td class="muted">{{fmtTime .CreatedAt}}</td>
+            <td><span class="badge {{if eq (printf "%s" .Outcome) "reproduced"}}sev-high{{else if eq (printf "%s" .Outcome) "fixed"}}done{{else}}sev-info{{end}}">{{.Outcome}}</span></td>
+            <td>{{.Note}}</td>
+            <td class="muted">{{len .CommandIDs}} cmd · {{len .EvidenceIDs}} flows</td>
+            <td class="muted">{{.By}}</td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+    {{else}}<p class="muted">Not retested yet. Hit "Re-verify" to re-run the payload and confirm whether it still reproduces.</p>{{end}}
   </section>
 </main>
 {{template "foot" .}}

@@ -85,6 +85,10 @@ body.centered .sidebar{display:none}
 .legend .lg{color:var(--smoke)}
 .legend .lg.done{color:var(--jade)}
 .legend .lg.now{color:var(--gold)}
+.cmd{margin:10px 0; border:1px solid var(--line); border-radius:8px; padding:8px 10px; background:var(--panel2)}
+.cmdhead{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:6px}
+code.payload{color:var(--jade); background:rgba(0,214,163,.08); padding:2px 8px; border-radius:5px; word-break:break-all}
+.evidence.err{color:#ffb4b4}
 .transition{border-left:3px solid var(--jade); padding:6px 12px; margin:10px 0; background:var(--panel2); border-radius:6px}
 .transition .thead{margin-bottom:4px}
 .tree{list-style:none; padding:0; margin:8px 0}

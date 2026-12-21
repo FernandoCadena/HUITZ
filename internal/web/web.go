@@ -125,6 +125,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /companies/{id}/resume", s.protected(s.postResumeCompany))
 	mux.HandleFunc("POST /agents", s.protected(s.postAgent))
 	mux.HandleFunc("POST /agents/{name}/delete", s.protected(s.postDeleteAgent))
+	mux.HandleFunc("GET /findings/{id}", s.protected(s.getFinding))
 	mux.HandleFunc("POST /findings/{id}/retest", s.protected(s.postRetest))
 	mux.HandleFunc("POST /questions/{id}/answer", s.protected(s.postAnswer))
 	mux.HandleFunc("GET /settings", s.protected(s.getSettings))

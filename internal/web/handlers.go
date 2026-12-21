@@ -820,6 +820,113 @@ func (s *Server) getFlow(w http.ResponseWriter, r *http.Request) {
 // postRetest kicks off a finding re-verification. It runs asynchronously (the
 // retest re-executes tools and can take a while); the operator refreshes the
 // task page to see the verdict and fresh receipts.
+// cmdView is a bound command (the exploitation payload + its output) shown on a
+// finding's detail page.
+type cmdView struct {
+	Argv      string
+	ExitCode  int
+	Duration  string
+	Stdout    string
+	Stderr    string
+	Truncated bool
+	StartedAt time.Time
+}
+
+// evFlowView is a bound captured HTTP flow (proof) shown on a finding's detail.
+type evFlowView struct {
+	Seq    int
+	Method string
+	URL    string
+	Status string
+	Host   string
+	Hash   string
+	Kind   string
+}
+
+type findingDetail struct {
+	Finding  domain.Finding
+	Company  domain.Company
+	Task     domain.Task
+	Commands []cmdView      // the exact commands/payloads that prove it
+	Flows    []evFlowView   // captured request/response flows
+	Assets   []domain.Asset // affected assets
+	Retests  []domain.Retest
+}
+
+// getFinding renders a single finding with its stored exploitation payload (the
+// bound commands), captured HTTP evidence flows, affected assets and retest
+// history — plus the re-verify action.
+func (s *Server) getFinding(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id := r.PathValue("id")
+	f, err := s.Store.GetFinding(ctx, id)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "Finding not found.")
+		return
+	}
+	company, _ := s.Store.GetCompany(ctx, f.CompanyID)
+	task, _ := s.Store.GetTask(ctx, f.TaskID)
+
+	wantCmd := map[string]bool{}
+	for _, cid := range f.CommandIDs {
+		wantCmd[cid] = true
+	}
+	var cmds []cmdView
+	if len(wantCmd) > 0 {
+		all, _ := s.Store.ListCommands(ctx, f.TaskID)
+		for _, c := range all {
+			if !wantCmd[c.ID] {
+				continue
+			}
+			cmds = append(cmds, cmdView{
+				Argv: strings.Join(c.Argv, " "), ExitCode: c.ExitCode,
+				Duration: c.Duration.Round(time.Millisecond).String(),
+				Stdout:   clipStr(c.Stdout, 4000), Stderr: clipStr(c.Stderr, 2000),
+				Truncated: c.Truncated, StartedAt: c.StartedAt,
+			})
+		}
+	}
+
+	wantEv := map[string]bool{}
+	for _, eid := range f.EvidenceIDs {
+		wantEv[eid] = true
+	}
+	var flows []evFlowView
+	if len(wantEv) > 0 {
+		all, _ := s.Store.ListEvidence(ctx, f.TaskID)
+		for _, e := range all {
+			if !wantEv[e.ID] {
+				continue
+			}
+			flows = append(flows, evFlowView{
+				Seq: e.Seq, Method: e.Meta["method"], URL: e.Meta["url"],
+				Status: e.Meta["status"], Host: e.Meta["host"],
+				Hash: e.ContentSHA256, Kind: string(e.Kind),
+			})
+		}
+	}
+
+	wantAsset := map[string]bool{}
+	for _, aid := range f.AssetIDs {
+		wantAsset[aid] = true
+	}
+	var assets []domain.Asset
+	if len(wantAsset) > 0 {
+		all, _ := s.Store.ListAssets(ctx, f.CompanyID)
+		for _, a := range all {
+			if wantAsset[a.ID] {
+				assets = append(assets, a)
+			}
+		}
+	}
+
+	retests, _ := s.Store.ListRetests(ctx, f.ID)
+	s.render(w, r, "finding", view{Title: "Finding", Data: findingDetail{
+		Finding: f, Company: company, Task: task,
+		Commands: cmds, Flows: flows, Assets: assets, Retests: retests,
+	}})
+}
+
 func (s *Server) postRetest(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	f, err := s.Store.GetFinding(r.Context(), id)
@@ -838,6 +945,11 @@ func (s *Server) postRetest(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("web: retest ended with error", "finding", id, "err", err.Error())
 		}
 	}()
+	// Back to wherever the retest was triggered from (finding detail or task).
+	if ref := r.Referer(); strings.Contains(ref, "/findings/") {
+		redirect(w, r, "/findings/"+id)
+		return
+	}
 	redirect(w, r, "/tasks/"+f.TaskID)
 }
 
