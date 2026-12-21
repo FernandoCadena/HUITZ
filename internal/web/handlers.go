@@ -1151,6 +1151,7 @@ func (s *Server) postSettingsLLMProfile(w http.ResponseWriter, r *http.Request) 
 	model := strings.TrimSpace(r.PostFormValue("model"))
 	baseURL := strings.TrimSpace(r.PostFormValue("base_url"))
 	key := strings.TrimSpace(r.PostFormValue("api_key"))
+	noAuth := r.PostFormValue("no_auth") == "1"
 	maxTok, _ := strconv.Atoi(strings.TrimSpace(r.PostFormValue("max_tokens")))
 	priority, _ := strconv.Atoi(strings.TrimSpace(r.PostFormValue("priority")))
 
@@ -1165,6 +1166,10 @@ func (s *Server) postSettingsLLMProfile(w http.ResponseWriter, r *http.Request) 
 	case "anthropic", "openai", "ollama":
 	default:
 		fail("Choose a valid provider.")
+		return
+	}
+	if noAuth && provider == "anthropic" {
+		fail("anthropic always requires an API key; uncheck \"no API key\" or use an openai-compatible/ollama provider for unauthenticated endpoints.")
 		return
 	}
 	if model == "" {
@@ -1187,10 +1192,15 @@ func (s *Server) postSettingsLLMProfile(w http.ResponseWriter, r *http.Request) 
 		Name: name, Provider: provider, BaseURL: baseURL, Model: model,
 		APIKey: key, MaxTokens: maxTok, Roles: roles, Priority: priority,
 	}
+	if noAuth {
+		np.APIKey = "" // explicit unauthenticated endpoint (no Authorization header)
+	}
 	replaced := false
 	for i := range profs {
 		if strings.EqualFold(profs[i].Name, name) {
-			if key == "" { // keep the stored secret when the field is blank
+			// Keep the stored secret only when the field is blank AND the operator
+			// did not ask for an unauthenticated endpoint.
+			if key == "" && !noAuth {
 				np.APIKey = profs[i].APIKey
 			}
 			profs[i] = np

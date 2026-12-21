@@ -596,6 +596,7 @@
       <label>Model <span class="muted">(exact id)</span><input type="text" name="model" placeholder="claude-sonnet-4-5 · qwen2.5-14b-instruct · llama3.3" required></label>
       <label>Base URL <span class="muted">(openai/ollama only; blank for anthropic. LM Studio: http://127.0.0.1:1234)</span><input type="text" name="base_url" placeholder="http://127.0.0.1:1234"></label>
       <label>API key <span class="muted">(anthropic/NVIDIA need it; local LM Studio/Ollama usually don't. Blank keeps the stored key when updating.)</span><input type="password" name="api_key" autocomplete="off" placeholder="paste key or leave blank"></label>
+      <label class="chk"><input type="checkbox" name="no_auth" value="1"> <span>No API key — unauthenticated endpoint <em class="muted">(no Authorization header; for local LM Studio/Ollama/vLLM. Check this to CLEAR a stored key. Not valid for anthropic.)</em></span></label>
       <fieldset class="roles">
         <legend>Roles <span class="muted">(what this model is used for)</span></legend>
         <label class="inline"><input type="checkbox" name="roles" value="planner"> planner</label>
