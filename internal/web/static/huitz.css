@@ -81,6 +81,10 @@ body.centered .sidebar{display:none}
 
 /* Plan / methodology graph */
 .svgwrap{overflow-x:auto; padding:6px 0}
+.legend{display:flex; gap:16px; margin:6px 2px 0; font-size:.8em}
+.legend .lg{color:var(--smoke)}
+.legend .lg.done{color:var(--jade)}
+.legend .lg.now{color:var(--gold)}
 .transition{border-left:3px solid var(--jade); padding:6px 12px; margin:10px 0; background:var(--panel2); border-radius:6px}
 .transition .thead{margin-bottom:4px}
 .tree{list-style:none; padding:0; margin:8px 0}

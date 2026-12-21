@@ -676,22 +676,33 @@
     <p class="muted">{{.Data.Company.Name}} · goal: {{.Data.Task.Goal}}</p>
 
     <h2>Methodology pipeline</h2>
-    <p class="hint">The engagement advances through ordered phases. The highlighted box is the current phase; each box lists the validated conclusions ("truths") recorded in it.</p>
+    <p class="hint">The engagement advances through ordered phases. The glowing box is the current phase; ✓ marks completed phases; the number in each box is the validated conclusions ("truths") recorded there.</p>
     <div class="svgwrap">
-    <svg viewBox="0 0 {{.Data.SVGWidth}} 170" width="{{.Data.SVGWidth}}" height="170" role="img" aria-label="Methodology pipeline">
-      <!-- connector line behind the nodes -->
-      <line x1="10" y1="40" x2="{{add .Data.SVGWidth -40}}" y2="40" stroke="#3a4454" stroke-width="2"/>
+    <svg viewBox="0 0 {{.Data.SVGWidth}} 118" width="{{.Data.SVGWidth}}" height="118" role="img" aria-label="Methodology pipeline" font-family="inherit">
+      <defs>
+        <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+          <feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="#00D6A3" flood-opacity="0.55"/>
+        </filter>
+      </defs>
+      <line x1="10" y1="47" x2="{{add .Data.SVGWidth -40}}" y2="47" stroke="#232c35" stroke-width="3"/>
       {{range .Data.Phases}}
-        <g transform="translate({{add .X 10}},10)">
-          <rect width="150" height="60" rx="8"
-            fill="{{if .Current}}#1f6feb{{else if .Done}}#20304a{{else}}#161b22{{end}}"
-            stroke="{{if .Current}}#58a6ff{{else}}#30363d{{end}}" stroke-width="{{if .Current}}2{{else}}1{{end}}"/>
-          <text x="75" y="26" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="600">{{.Label}}</text>
-          <text x="75" y="46" text-anchor="middle" fill="#9aa7b4" font-size="11">{{len .Conclusions}} truth(s){{if .Current}} · now{{else if .Done}} · done{{end}}</text>
+        {{if .X}}<path d="M{{add .X -16}},40 L{{add .X -6}},47 L{{add .X -16}},54" fill="none" stroke="{{if or .Current .Done}}#00D6A3{{else}}#3a4454{{end}}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>{{end}}
+        <g transform="translate({{add .X 10}},14){{if .Current}}" filter="url(#glow){{end}}">
+          <rect width="150" height="66" rx="10"
+            fill="{{if .Current}}#0e2b24{{else if .Done}}#12211c{{else}}#12171C{{end}}"
+            stroke="{{if .Current}}#00D6A3{{else if .Done}}#1e6b55{{else}}#232c35{{end}}" stroke-width="{{if .Current}}2.5{{else}}1.5{{end}}"/>
+          {{if .Current}}<rect x="0" y="0" width="5" height="66" rx="2" fill="#00D6A3"/>{{end}}
+          <text x="75" y="27" text-anchor="middle" fill="{{if or .Current .Done}}#E7ECF0{{else}}#8A93A1{{end}}" font-size="13" font-weight="700">{{.Label}}</text>
+          <circle cx="36" cy="46" r="12" fill="{{if or .Current .Done}}#00D6A3{{else}}#232c35{{end}}" fill-opacity="{{if or .Current .Done}}0.18{{else}}0.6{{end}}"/>
+          <text x="36" y="50" text-anchor="middle" fill="{{if or .Current .Done}}#00D6A3{{else}}#8A93A1{{end}}" font-size="12" font-weight="700">{{len .Conclusions}}</text>
+          <text x="54" y="50" fill="#8A93A1" font-size="10">truths</text>
+          {{if .Done}}<text x="128" y="50" text-anchor="middle" fill="#00D6A3" font-size="14" font-weight="700">✓</text>
+          {{else if .Current}}<text x="118" y="50" fill="#F5C542" font-size="9" font-weight="700">● NOW</text>{{end}}
         </g>
       {{end}}
     </svg>
     </div>
+    <p class="legend"><span class="lg done">✓ done</span> <span class="lg now">● current</span> <span class="lg pend">○ pending</span></p>
   </section>
 
   <section class="panel">
@@ -709,19 +720,25 @@
   </section>
 
   <section class="panel">
-    <h2>Decision tree <span class="muted">({{len .Data.Tree}} intents)</span></h2>
-    <p class="hint">Every intent the agent planned, nested by what it branched from.</p>
-    {{if .Data.Tree}}
-      <ul class="tree">
-      {{range .Data.Tree}}
-        <li style="margin-left:{{mul .Depth 22}}px">
-          <span class="dot {{.Intent.State}}"></span>
-          <strong>{{.Intent.Summary}}</strong>
-          {{if .Intent.Rationale}}<span class="muted">— {{.Intent.Rationale}}</span>{{end}}
-          <span class="badge">{{.Intent.State}}</span>
-        </li>
-      {{end}}
-      </ul>
+    <h2>Decision tree <span class="muted">({{len .Data.TreeNodes}} intents)</span></h2>
+    <p class="hint">Every intent the agent planned, as a graph: each box branches from the decision it followed. Colour = state.</p>
+    {{if .Data.TreeNodes}}
+      <div class="svgwrap">
+      <svg viewBox="0 0 {{.Data.TreeW}} {{.Data.TreeH}}" width="{{.Data.TreeW}}" height="{{.Data.TreeH}}" role="img" aria-label="Decision tree" font-family="inherit">
+        {{range .Data.TreeEdges}}
+        <path d="M{{.X1}},{{.Y1}} H{{.MidX}} V{{.Y2}} H{{.X2}}" fill="none" stroke="#2c3744" stroke-width="2"/>
+        {{end}}
+        {{range .Data.TreeNodes}}
+        <g transform="translate({{.X}},{{.Y}})">
+          <rect width="210" height="38" rx="8" fill="#12171C" stroke="{{if eq .State "done"}}#00D6A3{{else if eq .State "running"}}#F5C542{{else if eq .State "failed"}}#ff6b6b{{else if eq .State "skipped"}}#394250{{else}}#232c35{{end}}" stroke-width="1.6"/>
+          <circle cx="15" cy="19" r="5" fill="{{if eq .State "done"}}#00D6A3{{else if eq .State "running"}}#F5C542{{else if eq .State "failed"}}#ff6b6b{{else}}#8A93A1{{end}}"/>
+          <text x="28" y="16" fill="#E7ECF0" font-size="12" font-weight="600">{{.Label}}</text>
+          <text x="28" y="29" fill="#8A93A1" font-size="9.5">{{if .Rationale}}{{.Rationale}}{{else}}{{.State}}{{end}}</text>
+        </g>
+        {{end}}
+      </svg>
+      </div>
+      <p class="legend"><span class="lg done">● done</span> <span class="lg now" style="color:#F5C542">● running</span> <span class="lg pend">● proposed</span> <span class="lg" style="color:#ff6b6b">● failed</span></p>
     {{else}}<p class="muted">No intents recorded yet.</p>{{end}}
   </section>
 

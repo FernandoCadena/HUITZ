@@ -623,14 +623,96 @@ type intentNode struct {
 	Depth  int
 }
 
+// treeNodeView is one intent placed in the decision-graph SVG.
+type treeNodeView struct {
+	X, Y      int
+	Label     string
+	Rationale string
+	State     string
+}
+
+// treeEdgeView is an elbow connector from a parent node to a child node.
+type treeEdgeView struct {
+	X1, Y1, MidX, X2, Y2 int
+}
+
 type graphData struct {
 	Task        domain.Task
 	Company     domain.Company
 	Phases      []phaseNode
 	Transitions []domain.PhaseTransition
 	Tree        []intentNode
+	TreeNodes   []treeNodeView
+	TreeEdges   []treeEdgeView
+	TreeW       int
+	TreeH       int
 	Conclusions []domain.Conclusion
 	SVGWidth    int
+}
+
+// node box geometry for the decision graph.
+const treeNodeW, treeNodeH, treeColW, treeRowH = 210, 38, 250, 52
+
+// clipStr truncates s to n runes with an ellipsis, for SVG labels.
+func clipStr(s string, n int) string {
+	s = strings.TrimSpace(s)
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
+}
+
+// layoutIntentTree places intents as a left-to-right tree: depth → column, DFS
+// visitation order → row. Returns the node boxes, the elbow edges parent→child,
+// and the overall SVG size.
+func layoutIntentTree(intents []domain.Intent) ([]treeNodeView, []treeEdgeView, int, int) {
+	children := map[string][]domain.Intent{}
+	known := map[string]bool{}
+	for _, it := range intents {
+		known[it.ID] = true
+	}
+	for _, it := range intents {
+		parent := it.ParentID
+		if parent != "" && !known[parent] {
+			parent = ""
+		}
+		children[parent] = append(children[parent], it)
+	}
+	var nodes []treeNodeView
+	var edges []treeEdgeView
+	type xy struct{ x, y int }
+	pos := map[string]xy{}
+	row, maxDepth := 0, 0
+	var walk func(parent string, depth int)
+	walk = func(parent string, depth int) {
+		for _, it := range children[parent] {
+			x, y := depth*treeColW, row*treeRowH
+			row++
+			if depth > maxDepth {
+				maxDepth = depth
+			}
+			pos[it.ID] = xy{x, y}
+			nodes = append(nodes, treeNodeView{X: x, Y: y,
+				Label: clipStr(it.Summary, 30), Rationale: clipStr(it.Rationale, 44), State: string(it.State)})
+			if p, ok := pos[parent]; ok {
+				edges = append(edges, treeEdgeView{
+					X1: p.x + treeNodeW, Y1: p.y + treeNodeH/2,
+					MidX: x - 14, X2: x, Y2: y + treeNodeH/2,
+				})
+			}
+			if depth < 14 {
+				walk(it.ID, depth+1)
+			}
+		}
+	}
+	walk("", 0)
+	w := (maxDepth+1)*treeColW - (treeColW - treeNodeW) + 20
+	h := row*treeRowH + 10
+	if row == 0 {
+		w, h = 0, 0
+	}
+	return nodes, edges, w, h
 }
 
 // getTaskGraph renders the plan/methodology/decision graph for a task: the phase
@@ -673,10 +755,12 @@ func (s *Server) getTaskGraph(w http.ResponseWriter, r *http.Request) {
 			Conclusions: byPhase[p], X: i * (nodeW + gap),
 		})
 	}
+	tnodes, tedges, tw, th := layoutIntentTree(intents)
 	s.render(w, r, "taskgraph", view{Title: "Plan graph", Data: graphData{
 		Task: t, Company: company, Phases: phases, Transitions: transitions,
-		Tree: buildIntentTree(intents), Conclusions: conclusions,
-		SVGWidth: len(domain.MethodologyPhases)*(nodeW+gap) + 10,
+		Tree: buildIntentTree(intents), TreeNodes: tnodes, TreeEdges: tedges, TreeW: tw, TreeH: th,
+		Conclusions: conclusions,
+		SVGWidth:    len(domain.MethodologyPhases)*(nodeW+gap) + 10,
 	}})
 }
 
