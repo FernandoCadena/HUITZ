@@ -12,6 +12,9 @@
 #   --privileged   grant raw-socket tools (nmap -sS/-sU/-O, masscan) the needed
 #                  capabilities + passwordless sudo for the service user
 #                  (relaxes hardening; re-run without it to revert)
+#   --arsenal      best-effort install the extra AD / internal / code-audit tools
+#                  the arsenal-kit skills use (netexec, impacket, bloodhound,
+#                  responder, kerbrute, certipy, semgrep, trufflehog, radare2, …)
 #
 # It is idempotent: re-running updates the binary and skills, preserves the
 # existing /etc/huitz/huitz.env.
@@ -30,10 +33,14 @@ INSTALL_BBOT=1
 # that allows them, and passwordless sudo for the service user. Off by default
 # (the sandbox otherwise runs unprivileged).
 PRIVILEGED=0
+# --arsenal best-effort installs the extra AD / internal / code-audit tools the
+# arsenal-kit skills reference (apt + pipx), so the agent can actually run them.
+ARSENAL=0
 for arg in "$@"; do
   case "$arg" in
     --no-bbot) INSTALL_BBOT=0 ;;
     --privileged) PRIVILEGED=1 ;;
+    --arsenal) ARSENAL=1 ;;
   esac
 done
 
@@ -180,6 +187,27 @@ if [[ $INSTALL_BBOT -eq 1 ]]; then
       echo "               pipx install --global bbot    # or: pip install --break-system-packages bbot"
     fi
   fi
+fi
+
+if [[ $ARSENAL -eq 1 ]]; then
+  echo "==> Installing arsenal tools (AD / internal / code-audit; best-effort)"
+  # apt packages present in Kali's repos. Failures are non-fatal.
+  apt-get update -qq >/dev/null 2>&1 || true
+  for pkg in netexec crackmapexec python3-impacket impacket-scripts bloodhound.py \
+             responder kerbrute ldap-utils smbclient enum4linux-ng evil-winrm \
+             seclists radare2 gdb apktool jadx; do
+    apt-get install -y "$pkg" >/dev/null 2>&1 && echo "    apt: $pkg" || true
+  done
+  # pipx tools (isolated, global so the service user can run them).
+  if command -v pipx >/dev/null 2>&1 || apt-get install -y pipx >/dev/null 2>&1; then
+    for t in certipy-ad semgrep; do
+      pipx install --global "$t" >/dev/null 2>&1 && echo "    pipx: $t" || true
+    done
+  fi
+  # trufflehog (official installer) — best effort.
+  command -v trufflehog >/dev/null 2>&1 || \
+    curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/main/scripts/install.sh 2>/dev/null | sh -s -- -b /usr/local/bin >/dev/null 2>&1 || true
+  echo "    (heavy tools — ghidra, sliver, frida — install manually if needed)"
 fi
 
 echo "==> Tool coverage on this host"

@@ -93,6 +93,49 @@ var catalog = []Tool{
 	{Name: "john", Phase: PhaseCreds, Summary: "password cracking (John the Ripper)", Offensive: true},
 	{Name: "hashcat", Phase: PhaseCreds, Summary: "GPU password cracking", Offensive: true},
 
+	// ---- Active Directory / internal network ----
+	{Name: "ldapsearch", Phase: PhaseRecon, Summary: "LDAP enumeration (AD)", SafePrefixes: [][]string{{"ldapsearch"}}},
+	{Name: "smbclient", Phase: PhaseRecon, Summary: "SMB share access/enum", SafePrefixes: [][]string{{"smbclient", "-L"}}},
+	{Name: "enum4linux-ng", Phase: PhaseRecon, Summary: "SMB/AD enumeration", SafePrefixes: [][]string{{"enum4linux-ng"}}},
+	{Name: "enum4linux", Phase: PhaseRecon, Summary: "SMB/AD enumeration", SafePrefixes: [][]string{{"enum4linux"}}},
+	{Name: "bloodhound-python", Phase: PhaseRecon, Summary: "AD BloodHound collector", SafePrefixes: [][]string{{"bloodhound-python"}}},
+	{Name: "nxc", Phase: PhaseCreds, Summary: "NetExec: SMB/WinRM/LDAP/MSSQL enum + spray + exec", Offensive: true},
+	{Name: "netexec", Phase: PhaseCreds, Summary: "NetExec (nxc): network auth enum/spray/exec", Offensive: true},
+	{Name: "crackmapexec", Phase: PhaseCreds, Summary: "CrackMapExec: network auth enum/spray/exec", Offensive: true},
+	{Name: "kerbrute", Phase: PhaseCreds, Summary: "Kerberos user enum + password spray", Offensive: true},
+	{Name: "certipy-ad", Phase: PhaseScan, Summary: "AD CS (ESCx) enumeration/abuse", Offensive: true},
+	{Name: "certipy", Phase: PhaseScan, Summary: "AD CS (ESCx) enumeration/abuse", Offensive: true},
+	{Name: "responder", Phase: PhasePost, Summary: "LLMNR/NBT-NS/MDNS poisoner (capture hashes)", Offensive: true},
+	{Name: "impacket-secretsdump", Phase: PhasePost, Summary: "dump SAM/LSA/NTDS secrets", Offensive: true},
+	{Name: "impacket-ntlmrelayx", Phase: PhasePost, Summary: "NTLM relay", Offensive: true},
+	{Name: "impacket-GetUserSPNs", Phase: PhaseCreds, Summary: "Kerberoasting (request SPN tickets)", Offensive: true},
+	{Name: "impacket-GetNPUsers", Phase: PhaseCreds, Summary: "AS-REP roasting", Offensive: true},
+	{Name: "impacket-psexec", Phase: PhasePost, Summary: "remote exec over SMB (PsExec)", Offensive: true},
+	{Name: "impacket-wmiexec", Phase: PhasePost, Summary: "remote exec over WMI", Offensive: true},
+	{Name: "evil-winrm", Phase: PhasePost, Summary: "WinRM shell", Offensive: true},
+
+	// ---- source / secrets / supply-chain (white-box) ----
+	{Name: "semgrep", Phase: PhaseScan, Summary: "static code analysis (SAST)", SafePrefixes: [][]string{{"semgrep"}}},
+	{Name: "trufflehog", Phase: PhaseScan, Summary: "secret scanning", SafePrefixes: [][]string{{"trufflehog"}}},
+	{Name: "gitleaks", Phase: PhaseScan, Summary: "git secret scanning", SafePrefixes: [][]string{{"gitleaks"}}},
+	{Name: "trivy", Phase: PhaseScan, Summary: "container/filesystem vuln scan", SafePrefixes: [][]string{{"trivy"}}},
+	{Name: "grype", Phase: PhaseScan, Summary: "SBOM vulnerability scan", SafePrefixes: [][]string{{"grype"}}},
+	{Name: "syft", Phase: PhaseRecon, Summary: "SBOM generation", SafePrefixes: [][]string{{"syft"}}},
+
+	// ---- mobile ----
+	{Name: "apktool", Phase: PhaseUtility, Summary: "APK decode/rebuild", SafePrefixes: [][]string{{"apktool", "d"}}},
+	{Name: "jadx", Phase: PhaseUtility, Summary: "APK/DEX to Java decompiler", SafePrefixes: [][]string{{"jadx"}}},
+	{Name: "frida", Phase: PhasePost, Summary: "dynamic instrumentation (mobile/native)", Offensive: true},
+	{Name: "objection", Phase: PhasePost, Summary: "runtime mobile exploration (Frida)", Offensive: true},
+
+	// ---- reverse engineering ----
+	{Name: "radare2", Phase: PhaseUtility, Summary: "binary analysis/disassembly", SafePrefixes: [][]string{{"radare2"}, {"r2"}}},
+	{Name: "ghidra", Phase: PhaseUtility, Summary: "decompiler (analyzeHeadless)", SafePrefixes: [][]string{{"analyzeHeadless"}}},
+	{Name: "gdb", Phase: PhaseUtility, Summary: "debugger", SafePrefixes: [][]string{{"gdb"}}},
+
+	// ---- C2 / adversary simulation ----
+	{Name: "sliver", Phase: PhaseExploit, Summary: "Sliver C2 client", Offensive: true},
+
 	// ---- utilities ----
 	{Name: "curl", Phase: PhaseUtility, Summary: "HTTP client", SafePrefixes: [][]string{{"curl"}}},
 	{Name: "openssl", Phase: PhaseUtility, Summary: "TLS inspection", SafePrefixes: [][]string{{"openssl", "s_client"}}},
