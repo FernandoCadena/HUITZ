@@ -1013,6 +1013,7 @@ type llmProfileView struct {
 	Roles    string // comma-joined for display
 	Priority int
 	KeySet   bool
+	Disabled bool
 }
 
 // llmSettingsData reads the currently effective LLM config for display.
@@ -1031,6 +1032,7 @@ func (s *Server) llmSettingsData(r *http.Request) settingsData {
 			d.LLMPool = append(d.LLMPool, llmProfileView{
 				Name: p.Name, Provider: p.Provider, BaseURL: p.BaseURL, Model: p.Model,
 				Roles: strings.Join(p.Roles, ", "), Priority: p.Priority, KeySet: p.APIKey != "",
+				Disabled: p.Disabled,
 			})
 		}
 	}
@@ -1223,6 +1225,27 @@ func (s *Server) postSettingsLLMProfileDelete(w http.ResponseWriter, r *http.Req
 		return
 	}
 	s.render(w, r, "settings", view{Title: "Settings", OK: "Removed profile " + name + ".", Data: s.llmSettingsData(r)})
+}
+
+// postSettingsLLMProfileToggle enables/disables a pool profile without deleting
+// it (a disabled profile stays saved but is left out of the active pool).
+func (s *Server) postSettingsLLMProfileToggle(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	profs, _ := s.Store.GetLLMProfiles(r.Context())
+	state := "enabled"
+	for i := range profs {
+		if strings.EqualFold(profs[i].Name, name) {
+			profs[i].Disabled = !profs[i].Disabled
+			if profs[i].Disabled {
+				state = "disabled"
+			}
+		}
+	}
+	if err := s.Store.SetLLMProfiles(r.Context(), profs); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not toggle the LLM profile.")
+		return
+	}
+	s.render(w, r, "settings", view{Title: "Settings", OK: "Profile " + name + " " + state + ".", Data: s.llmSettingsData(r)})
 }
 
 // postSettingsOrchestrator sets how the engine drives a task: one agent that does

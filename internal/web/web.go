@@ -134,6 +134,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /settings/llm/test", s.protected(s.postSettingsLLMTest))
 	mux.HandleFunc("POST /settings/llm/profiles", s.protected(s.postSettingsLLMProfile))
 	mux.HandleFunc("POST /settings/llm/profiles/{name}/delete", s.protected(s.postSettingsLLMProfileDelete))
+	mux.HandleFunc("POST /settings/llm/profiles/{name}/toggle", s.protected(s.postSettingsLLMProfileToggle))
 	mux.HandleFunc("POST /settings/llm/orchestrator", s.protected(s.postSettingsOrchestrator))
 	mux.HandleFunc("POST /settings/mfa/enroll", s.protected(s.postMFAEnroll))
 	mux.HandleFunc("POST /settings/mfa/activate", s.protected(s.postMFAActivate))

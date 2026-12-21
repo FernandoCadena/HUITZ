@@ -96,6 +96,8 @@ table.list th{color:var(--smoke); font-weight:600; font-size:.8em; text-transfor
 .conf-confirmed{background:rgba(0,214,163,.18); color:var(--jade)}
 .conf-likely{background:rgba(245,197,66,.18); color:var(--gold)}
 .conf-tentative{background:rgba(138,147,161,.18); color:var(--smoke)}
+table.list tr.rowoff td{opacity:.5}
+table.list tr.rowoff td:last-child{opacity:1}
 h1{font-weight:650; letter-spacing:.02em}
 h2{font-size:1.02rem; color:var(--jade); margin:0 0 12px; letter-spacing:.03em}
 

@@ -553,6 +553,10 @@ type LLMProfile struct {
 	Roles []string `json:"roles,omitempty"`
 	// Priority orders candidates for a role; lower is preferred.
 	Priority int `json:"priority,omitempty"`
+	// Disabled, when true, keeps the profile saved but out of the active pool, so
+	// the operator can toggle a model without deleting its config. (JSON omits it
+	// when false so existing saved profiles default to enabled.)
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 // Directive is a free-form steering message the operator sends to a running task

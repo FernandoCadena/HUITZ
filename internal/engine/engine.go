@@ -156,10 +156,16 @@ func (e *Engine) loadWebPool(ctx context.Context) (*llm.Pool, bool) {
 	}
 	cfgs := make([]config.LLMProfile, 0, len(profs))
 	for _, p := range profs {
+		if p.Disabled {
+			continue // kept in config but out of the active pool
+		}
 		cfgs = append(cfgs, config.LLMProfile{
 			Name: p.Name, Provider: p.Provider, BaseURL: p.BaseURL, Model: p.Model,
 			APIKey: p.APIKey, MaxTokens: p.MaxTokens, Roles: p.Roles, Priority: p.Priority,
 		})
+	}
+	if len(cfgs) == 0 {
+		return nil, false // all profiles disabled → no web pool
 	}
 	pool, perr := llm.NewPool(cfgs)
 	if perr != nil {
@@ -175,8 +181,8 @@ func (e *Engine) loadWebPool(ctx context.Context) (*llm.Pool, bool) {
 func poolSignature(profs []domain.LLMProfile) string {
 	var b strings.Builder
 	for _, p := range profs {
-		fmt.Fprintf(&b, "%s|%s|%s|%s|%v|%d|%d|%t\n",
-			p.Name, p.Provider, p.BaseURL, p.Model, p.Roles, p.Priority, p.MaxTokens, p.APIKey != "")
+		fmt.Fprintf(&b, "%s|%s|%s|%s|%v|%d|%d|%t|%t\n",
+			p.Name, p.Provider, p.BaseURL, p.Model, p.Roles, p.Priority, p.MaxTokens, p.APIKey != "", p.Disabled)
 	}
 	return b.String()
 }
@@ -214,12 +220,20 @@ func (e *Engine) loadLLMOverride(ctx context.Context) (config.LLMProfile, bool) 
 // source is "web" when a web override is active, otherwise "env".
 func (e *Engine) EffectiveLLM(ctx context.Context) (provider, baseURL, model string, keySet bool, source string) {
 	if profs, _ := e.Store.GetLLMProfiles(ctx); len(profs) > 0 {
-		p := profs[0]
-		src := "web-pool"
-		if len(profs) == 1 {
-			src = "web"
+		var enabled []domain.LLMProfile
+		for _, p := range profs {
+			if !p.Disabled {
+				enabled = append(enabled, p)
+			}
 		}
-		return p.Provider, p.BaseURL, p.Model, p.APIKey != "", src
+		if len(enabled) > 0 {
+			p := enabled[0]
+			src := "web-pool"
+			if len(enabled) == 1 {
+				src = "web"
+			}
+			return p.Provider, p.BaseURL, p.Model, p.APIKey != "", src
+		}
 	}
 	if ov, ok := e.loadLLMOverride(ctx); ok {
 		return ov.Provider, ov.BaseURL, ov.Model, ov.APIKey != "", "web"

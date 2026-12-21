@@ -548,55 +548,66 @@
   </section>
 
   <section class="panel">
-    <h2>LLM pool (two or more models)</h2>
-    <p class="hint">Route each role to a different model with health-tracking and failover — e.g. a strong <strong>planner</strong> in the cloud and a fast local <strong>worker</strong> in LM Studio / Ollama. When the pool has any profile it becomes the active config and takes precedence over the single-model form above. For the planner and worker to run on different models, set the orchestrator to <code>planner-worker</code> below.</p>
+    <h2>LLM profiles (the model pool)</h2>
+    <p class="hint">Each <strong>profile</strong> is one model with a role. The engine runs on the <strong>enabled</strong> profiles here (this takes precedence over the single-model form above). Typical setup: a strong <code>planner</code> in the cloud + a fast local <code>worker</code>, with the orchestrator set to <code>planner-worker</code> below. Add as many as you want and <strong>enable/disable</strong> them without losing their config.</p>
 
+    <h3>Your profiles</h3>
     {{if .Data.LLMPool}}
     <table class="list">
-      <thead><tr><th>Name</th><th>Provider</th><th>Model</th><th>Roles</th><th>Base URL</th><th>Prio</th><th>Key</th><th></th></tr></thead>
+      <thead><tr><th>State</th><th>Name</th><th>Provider</th><th>Model</th><th>Roles</th><th>Base URL</th><th>Key</th><th>Actions</th></tr></thead>
       <tbody>
       {{range .Data.LLMPool}}
-        <tr>
+        <tr{{if .Disabled}} class="rowoff"{{end}}>
+          <td>{{if .Disabled}}<span class="badge conf-tentative">disabled</span>{{else}}<span class="badge conf-confirmed">active</span>{{end}}</td>
           <td><strong>{{.Name}}</strong></td>
-          <td>{{.Provider}}</td>
+          <td><span class="badge">{{.Provider}}</span></td>
           <td>{{.Model}}</td>
-          <td>{{.Roles}}</td>
+          <td>{{if .Roles}}{{.Roles}}{{else}}any{{end}}</td>
           <td class="muted">{{if .BaseURL}}{{.BaseURL}}{{else}}—{{end}}</td>
-          <td>{{.Priority}}</td>
           <td>{{if .KeySet}}✓{{else}}—{{end}}</td>
-          <td><form method="post" action="/settings/llm/profiles/{{.Name}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="danger">Remove</button></form></td>
+          <td>
+            <form method="post" action="/settings/llm/profiles/{{.Name}}/toggle" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">{{if .Disabled}}Enable{{else}}Disable{{end}}</button></form>
+            <form method="post" action="/settings/llm/profiles/{{.Name}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="danger">Delete</button></form>
+          </td>
         </tr>
       {{end}}
       </tbody>
     </table>
     {{else}}
-    <p class="muted">No pool profiles yet. Add two below (one for <code>planner</code>, one for <code>worker</code>) to run the engine on two models.</p>
+    <p class="muted">No profiles yet. Add one below — add two (a <code>planner</code> and a <code>worker</code>) to run on two models.</p>
     {{end}}
 
-    <h3>Add / update a profile</h3>
+    <h3>➕ Add a new profile <span class="muted">(or update an existing one by using the same name)</span></h3>
+    <p class="hint">Pick the provider first — each needs different fields:
+      <br>• <strong>anthropic</strong>: Model + API key (no Base URL).
+      <br>• <strong>openai</strong> (LM Studio · Ollama OpenAI mode · NVIDIA NIM · any OpenAI-compatible gateway): Model + Base URL; API key only if the gateway needs one.
+      <br>• <strong>ollama</strong>: Model + Base URL (e.g. <code>http://127.0.0.1:11434</code>); no key.
+    </p>
     <form method="post" action="/settings/llm/profiles" autocomplete="off">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label>Name <span class="muted">(re-using a name updates it)</span><input type="text" name="name" placeholder="planner · worker · judge" required></label>
+      <label>Name <span class="muted">(a label, e.g. "planner" or "worker"; reusing a name updates that profile)</span><input type="text" name="name" placeholder="planner" required></label>
       <label>Provider
         <select name="provider">
-          <option value="anthropic">anthropic</option>
-          <option value="openai">openai (OpenAI-compatible: LM Studio · NVIDIA NIM · gateways)</option>
-          <option value="ollama">ollama</option>
+          <option value="anthropic">anthropic (cloud — Claude)</option>
+          <option value="openai">openai-compatible (LM Studio · NVIDIA NIM · gateways)</option>
+          <option value="ollama">ollama (local)</option>
         </select>
       </label>
-      <label>Model<input type="text" name="model" placeholder="e.g. claude-sonnet-4-5 · google/gemma-4-12b-qat" required></label>
-      <label>Base URL <span class="muted">(blank = provider default; LM Studio host with or without /v1)</span><input type="text" name="base_url" placeholder="http://127.0.0.1:1234"></label>
-      <label>API key <span class="muted">(blank keeps the stored one when updating)</span><input type="password" name="api_key" autocomplete="off" placeholder="paste key"></label>
+      <label>Model <span class="muted">(exact id)</span><input type="text" name="model" placeholder="claude-sonnet-4-5 · qwen2.5-14b-instruct · llama3.3" required></label>
+      <label>Base URL <span class="muted">(openai/ollama only; blank for anthropic. LM Studio: http://127.0.0.1:1234)</span><input type="text" name="base_url" placeholder="http://127.0.0.1:1234"></label>
+      <label>API key <span class="muted">(anthropic/NVIDIA need it; local LM Studio/Ollama usually don't. Blank keeps the stored key when updating.)</span><input type="password" name="api_key" autocomplete="off" placeholder="paste key or leave blank"></label>
       <fieldset class="roles">
-        <legend>Roles</legend>
+        <legend>Roles <span class="muted">(what this model is used for)</span></legend>
         <label class="inline"><input type="checkbox" name="roles" value="planner"> planner</label>
         <label class="inline"><input type="checkbox" name="roles" value="worker"> worker</label>
         <label class="inline"><input type="checkbox" name="roles" value="judge"> judge</label>
         <label class="inline"><input type="checkbox" name="roles" value="any"> any</label>
       </fieldset>
-      <label>Priority <span class="muted">(lower preferred)</span><input type="number" name="priority" min="0" value="0"></label>
-      <label>Max tokens <span class="muted">(optional)</span><input type="number" name="max_tokens" min="0" placeholder="4096"></label>
-      <button type="submit" class="primary">Save profile</button>
+      <div class="row">
+        <label>Priority <span class="muted">(lower = preferred)</span><input type="number" name="priority" min="0" value="0"></label>
+        <label>Max tokens <span class="muted">(optional)</span><input type="number" name="max_tokens" min="0" placeholder="4096"></label>
+      </div>
+      <button type="submit" class="primary">Add / update profile</button>
     </form>
 
     <h3>Orchestrator</h3>
