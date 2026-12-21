@@ -16,10 +16,12 @@
 #   --backup[=PATH]  Archive the DB, data dir and config to a .tar.gz before
 #                    removing anything (default PATH: /var/lib/huitz-backup-<ts>.tar.gz,
 #                    or the current dir if /var/lib is gone). Always safe to add.
-#   --purge          Delete /var/lib/huitz (DB + EVIDENCE), /etc/huitz (secrets)
-#                    and the 'huitz' service user. Destroys the evidence signing
-#                    key, so past findings can no longer be cryptographically
-#                    verified. Prompts unless --yes.
+#   --purge          Full clean slate for a fresh install: delete /var/lib/huitz
+#                    (DB + EVIDENCE), /etc/huitz (secrets), the systemd drop-in
+#                    and sudoers from privileged mode, strip tool capabilities,
+#                    and remove the 'huitz' service user. Destroys the evidence
+#                    signing key, so past findings can no longer be
+#                    cryptographically verified. Prompts unless --yes.
 #   --keep-user      With --purge, keep the 'huitz' service user.
 #   --yes            Do not prompt for confirmation on --purge.
 #   --help           Show this help.
@@ -124,6 +126,17 @@ if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload 2>/dev/null || true
     systemctl reset-failed huitz.service 2>/dev/null || true
   fi
+  # Privileged-mode artifacts are part of the service config: remove them so a
+  # reinstall starts from the hardened defaults.
+  if [[ -d /etc/systemd/system/huitz.service.d ]]; then
+    echo "==> Removing systemd drop-in (privileged mode)"
+    rm -rf /etc/systemd/system/huitz.service.d
+    systemctl daemon-reload 2>/dev/null || true
+  fi
+  if [[ -f /etc/sudoers.d/huitz ]]; then
+    echo "==> Removing sudoers drop-in (/etc/sudoers.d/huitz)"
+    rm -f /etc/sudoers.d/huitz
+  fi
 else
   echo "==> systemctl not found; skipping service teardown"
 fi
@@ -148,6 +161,13 @@ if [[ $PURGE -eq 1 ]]; then
     echo "==> Purging config ${ETC}"
     rm -rf "${ETC:?}"
   fi
+  # Strip file capabilities a privileged install granted to raw-socket tools, so
+  # the host returns to a clean state.
+  echo "==> Stripping tool capabilities (nmap/masscan/...)"
+  for t in nmap masscan nping hping3 arp-scan netdiscover; do
+    p="$(command -v "$t" 2>/dev/null || true)"
+    [[ -n "$p" ]] && setcap -r "$p" 2>/dev/null || true
+  done
   if [[ $KEEP_USER -eq 0 ]] && id -u "$USER_NAME" >/dev/null 2>&1; then
     echo "==> Removing service user '${USER_NAME}'"
     userdel "$USER_NAME" 2>/dev/null || true

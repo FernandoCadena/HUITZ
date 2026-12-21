@@ -76,9 +76,14 @@ install -d -o "${USER_NAME}" -g "${USER_NAME}" -m 0750 "${STATE}/data"
 echo "==> Installing config ${ETC}/huitz.env"
 install -d -m 0750 "${ETC}"
 if [[ ! -f "${ETC}/huitz.env" ]]; then
-  install -m 0640 "${REPO_ROOT}/deploy/huitz.env.example" "${ETC}/huitz.env"
+  # Default to the recommended local-only autonomous config (planner-worker pool,
+  # budgets, evidence capture, OOB, local cookies). Fill the few REPLACE_ME keys.
+  src="${REPO_ROOT}/deploy/huitz.env.recommended"
+  [[ -f "$src" ]] || src="${REPO_ROOT}/deploy/huitz.env.example"
+  install -m 0640 "$src" "${ETC}/huitz.env"
   chown root:"${USER_NAME}" "${ETC}/huitz.env"
-  echo "    created ${ETC}/huitz.env — EDIT IT (set HUITZ_LLM_API_KEY, HUITZ_API_TOKEN)"
+  echo "    created ${ETC}/huitz.env from $(basename "$src")"
+  echo "    EDIT IT: replace the REPLACE_ME values (LLM key(s), API token, search key, OOB URL)"
 else
   echo "    kept existing ${ETC}/huitz.env"
 fi
