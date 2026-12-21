@@ -37,8 +37,10 @@ type view struct {
 // navData feeds the sidebar: the engagements and most-recent tasks so the
 // operator can jump straight to any of them (or its plan graph).
 type navData struct {
-	Companies []domain.Company
-	Tasks     []navTask
+	Companies    []domain.Company
+	Tasks        []navTask
+	OpenFindings int
+	Pending      int
 }
 
 type navTask struct {
@@ -70,7 +72,57 @@ func (s *Server) buildNav(ctx context.Context) *navData {
 		}
 		n.Tasks = append(n.Tasks, navTask{ID: t.ID, Goal: t.Goal, Company: name[t.CompanyID], State: string(t.State)})
 	}
+	// Counts for sidebar badges: open findings across all engagements, and
+	// operator approvals waiting on a decision.
+	for _, c := range companies {
+		fs, _ := s.Store.ListFindings(ctx, c.ID)
+		for _, f := range fs {
+			if f.State != domain.FindingResolved && f.State != domain.FindingRejected {
+				n.OpenFindings++
+			}
+		}
+	}
+	if pending, _ := s.Store.ListApprovals(ctx, "", true); len(pending) > 0 {
+		n.Pending = len(pending)
+	}
 	return n
+}
+
+// findingRow is one finding in the global findings list, with its engagement.
+type findingRow struct {
+	domain.Finding
+	CompanyName string
+}
+
+type findingsListData struct {
+	Findings []findingRow
+	Counts   map[string]int // severity → count
+}
+
+// getFindings lists every finding across all engagements, most severe first, so
+// the operator has a single place to triage results.
+func (s *Server) getFindings(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	companies, _ := s.Store.ListCompanies(ctx)
+	sevRank := map[domain.Severity]int{
+		domain.SevCritical: 0, domain.SevHigh: 1, domain.SevMedium: 2, domain.SevLow: 3, domain.SevInfo: 4,
+	}
+	var rows []findingRow
+	counts := map[string]int{}
+	for _, c := range companies {
+		fs, _ := s.Store.ListFindings(ctx, c.ID)
+		for _, f := range fs {
+			rows = append(rows, findingRow{Finding: f, CompanyName: c.Name})
+			counts[string(f.Severity)]++
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if sevRank[rows[i].Severity] != sevRank[rows[j].Severity] {
+			return sevRank[rows[i].Severity] < sevRank[rows[j].Severity]
+		}
+		return rows[i].CreatedAt.After(rows[j].CreatedAt)
+	})
+	s.render(w, r, "findings", view{Title: "Findings", Data: findingsListData{Findings: rows, Counts: counts}})
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, v view) {

@@ -15,13 +15,20 @@
   </a>
   <nav class="sidenav">
     <a href="/"><span class="ico">▣</span> Dashboard</a>
+    <a href="/findings"><span class="ico">⚑</span> Findings{{if .Nav}}{{if .Nav.OpenFindings}} <span class="navbadge">{{.Nav.OpenFindings}}</span>{{end}}{{end}}</a>
+    {{if .Nav}}{{if .Nav.Pending}}<a href="/"><span class="ico">⧖</span> Approvals <span class="navbadge warn">{{.Nav.Pending}}</span></a>{{end}}{{end}}
     <a href="/settings"><span class="ico">⚙</span> Settings</a>
   </nav>
   {{if .Nav}}
   {{if .Nav.Companies}}
   <div class="sidegroup">
     <div class="sidelabel">Engagements</div>
-    {{range .Nav.Companies}}<a class="sidelink" href="/companies/{{.ID}}">{{.Name}}</a>{{end}}
+    {{range .Nav.Companies}}
+    <div class="sidetask">
+      <a class="sidelink" href="/companies/{{.ID}}">{{.Name}}</a>
+      <a class="sidegraph" href="/companies/{{.ID}}/report" title="Report">▦</a>
+    </div>
+    {{end}}
   </div>
   {{end}}
   {{if .Nav.Tasks}}

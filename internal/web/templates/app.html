@@ -667,6 +667,41 @@
 {{template "foot" .}}
 </body></html>{{end}}
 
+{{define "findings"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body>
+{{template "nav" .}}
+<main class="wrap">
+  {{template "flash" .}}
+  <section class="panel">
+    <h1>Findings</h1>
+    <p class="hint">Every finding across all engagements, most severe first. Click one to see its stored payload, evidence and retest history.</p>
+    <p class="legend">
+      <span class="badge sev-critical">critical {{if index .Data.Counts "critical"}}{{index .Data.Counts "critical"}}{{else}}0{{end}}</span>
+      <span class="badge sev-high">high {{if index .Data.Counts "high"}}{{index .Data.Counts "high"}}{{else}}0{{end}}</span>
+      <span class="badge sev-medium">medium {{if index .Data.Counts "medium"}}{{index .Data.Counts "medium"}}{{else}}0{{end}}</span>
+      <span class="badge sev-low">low {{if index .Data.Counts "low"}}{{index .Data.Counts "low"}}{{else}}0{{end}}</span>
+      <span class="badge sev-info">info {{if index .Data.Counts "info"}}{{index .Data.Counts "info"}}{{else}}0{{end}}</span>
+    </p>
+    {{if .Data.Findings}}
+      <table class="list">
+        <thead><tr><th>Severity</th><th>Title</th><th>Engagement</th><th>State</th><th>Found</th></tr></thead>
+        <tbody>
+        {{range .Data.Findings}}
+          <tr>
+            <td><span class="badge sev-{{.Severity}}">{{.Severity}}</span></td>
+            <td><a href="/findings/{{.ID}}"><strong>{{.Title}}</strong></a></td>
+            <td class="muted">{{.CompanyName}}</td>
+            <td>{{.State}}</td>
+            <td class="muted">{{fmtTime .CreatedAt}}</td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+    {{else}}<p class="muted">No findings recorded yet across any engagement.</p>{{end}}
+  </section>
+</main>
+{{template "foot" .}}
+</body></html>{{end}}
+
 {{define "finding"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body>
 {{template "nav" .}}
 <main class="wrap">
