@@ -738,3 +738,23 @@ func TestDirectivesInjected(t *testing.T) {
 		t.Fatalf("second drain added a message with nothing pending")
 	}
 }
+
+// TestPlannerDirectivesInjected guards that steering also reaches the planner in
+// planner-worker mode (the recommended orchestrator), not just the single agent.
+func TestPlannerDirectivesInjected(t *testing.T) {
+	ctx := context.Background()
+	eng, st, _, task := retestEngine(t, &fakeProvider{})
+	p := &planner{eng: eng, task: task}
+	st.AddDirective(ctx, domain.Directive{TaskID: task.ID, Text: "skip port scanning", By: "op"})
+
+	p.drainDirectives(ctx)
+	if len(p.messages) != 1 {
+		t.Fatalf("expected 1 injected planner message, got %d", len(p.messages))
+	}
+	if !strings.Contains(p.messages[0].Content, "skip port scanning") {
+		t.Fatalf("planner directive content wrong: %q", p.messages[0].Content)
+	}
+	if pend, _ := st.ListDirectives(ctx, task.ID, true); len(pend) != 0 {
+		t.Fatalf("planner directives not marked consumed: %d pending", len(pend))
+	}
+}

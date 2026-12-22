@@ -44,6 +44,9 @@ func (e *Engine) runPlannerWorker(ctx context.Context, p *planner) error {
 			e.closeSessionIfDone(context.WithoutCancel(ctx), p.task.ID)
 			return nil
 		}
+		// Inject any pending operator steering ("chat") before deciding the next
+		// move, so the human can redirect the planner mid-run.
+		p.drainDirectives(ctx)
 
 		resp, prov, pname, err := e.chatWithFallback(ctx, p.task, "planner", p.providerName, p.provider, llm.Request{
 			System:    p.systemPrompt(ctx),
@@ -354,4 +357,22 @@ type planner struct {
 	started      time.Time
 	enabled      []string
 	messages     []llm.Message
+}
+
+// drainDirectives injects pending operator steering ("chat") into the planner's
+// context as a user turn and marks it consumed, so a human can redirect the run
+// mid-flight. Mirrors (*agent).drainDirectives for the planner-worker loop.
+func (p *planner) drainDirectives(ctx context.Context) {
+	ds, err := p.eng.Store.ListDirectives(ctx, p.task.ID, true)
+	if err != nil || len(ds) == 0 {
+		return
+	}
+	var b strings.Builder
+	b.WriteString("OPERATOR DIRECTIVE (follow this guidance from the human operator; it refines your task):\n")
+	for _, d := range ds {
+		b.WriteString("- " + d.Text + "\n")
+		_ = p.eng.Store.MarkDirectiveConsumed(ctx, d.ID)
+	}
+	p.messages = append(p.messages, llm.Message{Role: llm.RoleUser, Content: b.String()})
+	p.eng.audit(ctx, p.task, "operator.directive", strings.TrimSpace(b.String()), nil)
 }
