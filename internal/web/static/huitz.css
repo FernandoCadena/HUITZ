@@ -38,7 +38,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size
 .mainnav{display:flex; align-items:center; gap:18px}
 .mainnav a{color:var(--ink)}
 
-.wrap{max-width:980px; margin:0 auto; padding:26px 22px 60px}
+.wrap{max-width:1400px; margin:0 auto; padding:26px 22px 60px}
 
 /* Left sidebar navigation */
 .sidebar{position:fixed; top:0; left:0; bottom:0; width:216px; background:var(--panel);
@@ -65,12 +65,13 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size
   display:flex; flex-direction:column; gap:6px; font-size:.85em}
 .sidefoot .who{color:var(--smoke)}
 body.centered .sidebar{display:none}
-/* Center the content column in the full viewport. On wide screens the sidebar
-   sits in the left gutter so the column stays truly centered; on mid-width
-   screens where a centered 980px column would slide under the sidebar, push it
-   clear instead. */
-@media(min-width:760px) and (max-width:1451px){
-  .wrap{margin-left:238px; margin-right:22px}
+/* With a fixed sidebar, keep the content clear of it and let it use the width.
+   The left margin grows to centre a wide column on big monitors, but never drops
+   below the sidebar gutter, so the boxes get larger instead of a narrow column
+   floating in the middle. */
+@media(min-width:760px){
+  .wrap{margin-left:max(238px, calc((100vw - 1400px) / 2)); margin-right:28px}
+  .foot{margin-left:max(238px, calc((100vw - 1400px) / 2)); margin-right:28px}
 }
 @media(max-width:759px){
   .sidebar{position:static; width:auto; flex-direction:row; align-items:center; flex-wrap:wrap; bottom:auto}
@@ -194,9 +195,22 @@ summary{cursor:pointer}
 .flash.err{background:rgba(255,107,107,.1); border:1px solid var(--danger); color:#ffc1c1}
 .flash.ok{background:rgba(0,214,163,.1); border:1px solid var(--jade); color:#9af2d9}
 
-.foot{max-width:980px; margin:0 auto; padding:24px 22px; color:var(--smoke); font-size:.82em; text-align:center}
+.foot{max-width:1400px; margin:0 auto; padding:24px 22px; color:var(--smoke); font-size:.82em; text-align:center}
 
 @media(max-width:720px){ .grid{grid-template-columns:repeat(2,1fr)} }
+
+/* Overflow safety: long unbroken strings (URLs, hashes, argv, JSON) must wrap
+   inside their section rather than spill out of it. */
+.panel{overflow:hidden}
+table td, table th{overflow-wrap:anywhere; word-break:break-word}
+.live-cmd, .transition, .legend, p, li, blockquote, summary{overflow-wrap:anywhere}
+blockquote{word-break:break-word}
+.badge{white-space:nowrap}
+/* A monospace box for code-like text (commands, JSON, errors, hashes) shown in a
+   table cell or inline — keeps "code" in a code box instead of raw prose. */
+.codecell{font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace; font-size:.85em;
+  white-space:pre-wrap; overflow-wrap:anywhere; background:#0a0d10; border:1px solid var(--line);
+  border-radius:6px; padding:6px 9px; display:block; max-height:220px; overflow:auto; color:#b9c6d2}
 
 /* inline confirm disclosure (no JS; works under strict CSP) */
 details.confirm{display:inline-block; margin:6px 0}

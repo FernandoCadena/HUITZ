@@ -357,7 +357,7 @@
           <tr>
             <td class="muted">{{fmtTime .At}}</td>
             <td><span class="badge {{if eq .Kind "llm.request"}}sev-info{{else if eq .Kind "llm.error"}}sev-high{{else if eq .Kind "llm.fallback"}}sev-medium{{else if eq .Kind "llm.retry"}}sev-medium{{else}}done{{end}}">{{.Kind}}</span></td>
-            <td>{{.Message}}{{if .Fields.dur_ms}} <span class="muted">({{.Fields.in_tok}}→{{.Fields.out_tok}} tok)</span>{{end}}</td>
+            <td>{{if or (eq .Kind "llm.error") (eq .Kind "llm.retry") (eq .Kind "llm.fallback")}}<code class="codecell">{{.Message}}</code>{{else}}{{.Message}}{{if .Fields.dur_ms}} <span class="muted">({{.Fields.in_tok}}→{{.Fields.out_tok}} tok)</span>{{end}}{{end}}</td>
           </tr>
         {{end}}
         </tbody>
