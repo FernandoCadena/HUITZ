@@ -366,8 +366,15 @@
 
   <section class="panel" id="live-console" data-task="{{.Data.Task.ID}}" data-active="{{if .Refresh}}1{{else}}0{{end}}">
     <h2>Live console <span id="live-status" class="badge">connecting…</span></h2>
-    <p class="hint">Real-time command output over a live stream. Without JavaScript this page auto-reloads instead.</p>
-    <div id="live-body" class="live-body"></div>
+    <p class="hint">Real-time command output over a live stream; recent history is preloaded so a refresh keeps it. Without JavaScript this page auto-reloads instead.</p>
+    <div id="live-body" class="live-body">
+      {{range .Data.ConsoleTail}}
+      <div class="live-cmd">$ {{join .Argv " "}}</div>
+      {{if .Stdout}}<pre class="live-out">{{.Stdout}}</pre>{{end}}
+      {{if .Stderr}}<pre class="live-out has-err">{{.Stderr}}</pre>{{end}}
+      <div class="{{if eq .ExitCode 0}}live-ok{{else}}live-bad{{end}}">↳ exit {{.ExitCode}}</div>
+      {{else}}<div class="muted">waiting for activity…</div>{{end}}
+    </div>
   </section>
   <script src="/static/stream.js" defer></script>
 

@@ -28,7 +28,15 @@
     while (body.childNodes.length > MAX_NODES) body.removeChild(body.firstChild);
   }
 
+  // Drop the server-rendered "waiting for activity…" placeholder the first time
+  // live output arrives, so it does not sit above the stream.
+  function dropPlaceholder() {
+    var ph = body.querySelector(".muted");
+    if (ph && /waiting for activity/i.test(ph.textContent)) ph.remove();
+  }
+
   function line(text, cls) {
+    dropPlaceholder();
     var div = document.createElement("div");
     if (cls) div.className = cls;
     div.textContent = text;
@@ -41,6 +49,7 @@
   var current = null; // {argv, pre}
   function ensurePre() {
     if (current && current.pre) return current.pre;
+    dropPlaceholder();
     var pre = document.createElement("pre");
     pre.className = "live-out";
     body.appendChild(pre);

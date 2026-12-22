@@ -627,6 +627,10 @@ type taskData struct {
 	LLMWaiting  bool
 	LLMWaitSecs int
 	LLMLast     string // human summary of the latest LLM event
+	// ConsoleTail is the recent command history, server-rendered into the live
+	// console so a page refresh does not blank it (the SSE stream only carries new
+	// output). Oldest-first so it reads like a terminal.
+	ConsoleTail []domain.Command
 }
 
 // buildLLMActivity extracts the recent model traffic from the audit log and
@@ -733,6 +737,12 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		refresh = 8
 	}
 	llmActs, llmWaiting, llmWaitSecs, llmLast := buildLLMActivity(audit, t.State)
+	// Backfill the live console with the last commands so a refresh keeps history.
+	consoleTail := commands
+	const consoleShown = 15
+	if len(consoleTail) > consoleShown {
+		consoleTail = consoleTail[len(consoleTail)-consoleShown:]
+	}
 	s.render(w, r, "task", view{Title: "Task", Refresh: refresh, Data: taskData{
 		Task: t, Company: company, Intents: intents, Commands: commands,
 		Findings: tf, Approvals: approvals, Audit: audit,
@@ -740,6 +750,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		Coverage: coverage, Questions: questions, OOB: oobs, Directives: directives,
 		Conclusions: conclusions, Transitions: transitions, HasPendingApprovals: hasPending,
 		LLMActivity: llmActs, LLMWaiting: llmWaiting, LLMWaitSecs: llmWaitSecs, LLMLast: llmLast,
+		ConsoleTail: consoleTail,
 	}})
 }
 
