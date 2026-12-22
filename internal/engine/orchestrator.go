@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -89,6 +90,12 @@ func (e *Engine) runPlannerWorker(ctx context.Context, p *planner) error {
 				return e.finish(ctx, p.task, domain.TaskDone, in.Summary)
 			case "assign_worker":
 				workerTCs = append(workerTCs, tc)
+			case "advance_phase":
+				p.messages = append(p.messages, llm.Message{Role: llm.RoleTool, ToolCallID: tc.ID,
+					Content: p.advancePhase(ctx, tc.Input)})
+			case "record_conclusion":
+				p.messages = append(p.messages, llm.Message{Role: llm.RoleTool, ToolCallID: tc.ID,
+					Content: p.recordConclusion(ctx, tc.Input)})
 			default:
 				p.messages = append(p.messages, llm.Message{Role: llm.RoleTool, ToolCallID: tc.ID,
 					Content: "unknown planner tool: " + tc.Name})
@@ -106,7 +113,110 @@ func (e *Engine) runPlannerWorker(ctx context.Context, p *planner) error {
 				p.messages = append(p.messages, llm.Message{Role: llm.RoleTool, ToolCallID: tc.ID, Content: reports[tc.ID]})
 			}
 		}
+
+		// Auto-advance so a planner that never calls advance_phase (common with
+		// weaker models) does not get stuck forever in recon.
+		p.turnsInPhase++
+		if msg := p.maybeAutoAdvance(ctx); msg != "" {
+			p.messages = append(p.messages, llm.Message{Role: llm.RoleUser, Content: msg})
+		}
 	}
+}
+
+// maybeAutoAdvance moves the planner's methodology forward when it has spent too
+// many turns in a phase without calling advance_phase. Mirrors the single
+// agent's auto-advance so planner-worker runs progress past recon.
+func (p *planner) maybeAutoAdvance(ctx context.Context) string {
+	if p.turnsInPhase < autoAdvanceTurns {
+		return ""
+	}
+	cur := p.task.Phase
+	if cur == "" {
+		cur = domain.PhaseRecon
+	}
+	next := domain.NextPhase(cur)
+	if next == "" {
+		return "" // already at the last phase
+	}
+	_, _ = p.eng.Store.AddPhaseTransition(ctx, domain.PhaseTransition{
+		TaskID: p.task.ID, From: cur, To: next,
+		Rationale: fmt.Sprintf("auto-advanced: %d turns in %s without an explicit advance_phase", p.turnsInPhase, cur),
+		Plan:      autoAdvancePlan(next),
+	})
+	_ = p.eng.Store.SetTaskPhase(ctx, p.task.ID, next)
+	p.task.Phase = next
+	p.turnsInPhase = 0
+	p.eng.audit(ctx, p.task, "phase.auto_advance", string(cur)+" → "+string(next),
+		map[string]string{"turns_in_phase": fmt.Sprint(p.turnsInPhase)})
+	return "You spent many turns in the " + string(cur) + " phase. Methodology auto-advanced to " +
+		domain.PhaseLabel(next) + ". " + autoAdvancePlan(next) +
+		" Dispatch workers for this phase; call advance_phase yourself at the next boundary."
+}
+
+// advancePhase handles the planner's advance_phase tool call.
+func (p *planner) advancePhase(ctx context.Context, input json.RawMessage) string {
+	var in struct {
+		To        string `json:"to"`
+		Rationale string `json:"rationale"`
+		Plan      string `json:"plan"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return "invalid input: " + err.Error()
+	}
+	to := domain.Phase(strings.ToLower(strings.TrimSpace(in.To)))
+	if !domain.ValidPhase(to) {
+		return "unknown phase " + in.To + "; valid: recon, vuln-analysis, exploitation, lateral-movement, privesc, reporting"
+	}
+	if strings.TrimSpace(in.Rationale) == "" || strings.TrimSpace(in.Plan) == "" {
+		return "advance_phase needs both a rationale and a plan — this is the decision point between phases."
+	}
+	from := p.task.Phase
+	if from == "" {
+		from = domain.PhaseRecon
+	}
+	_, _ = p.eng.Store.AddPhaseTransition(ctx, domain.PhaseTransition{
+		TaskID: p.task.ID, From: from, To: to, Rationale: in.Rationale, Plan: in.Plan,
+	})
+	_ = p.eng.Store.SetTaskPhase(ctx, p.task.ID, to)
+	p.task.Phase = to
+	p.turnsInPhase = 0
+	p.eng.audit(ctx, p.task, "phase.advance", string(from)+" → "+string(to)+": "+in.Rationale,
+		map[string]string{"from": string(from), "to": string(to), "plan": in.Plan})
+	return "Phase advanced to " + domain.PhaseLabel(to) + ". Dispatch workers for it."
+}
+
+// recordConclusion handles the planner's record_conclusion tool call.
+func (p *planner) recordConclusion(ctx context.Context, input json.RawMessage) string {
+	var in struct {
+		Statement  string `json:"statement"`
+		Confidence string `json:"confidence"`
+		Basis      string `json:"basis"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return "invalid input: " + err.Error()
+	}
+	if strings.TrimSpace(in.Statement) == "" {
+		return "record_conclusion needs a statement (the fact, phrased plainly)"
+	}
+	conf := strings.ToLower(strings.TrimSpace(in.Confidence))
+	switch conf {
+	case "confirmed", "likely", "tentative":
+	default:
+		conf = "likely"
+	}
+	phase := p.task.Phase
+	if phase == "" {
+		phase = domain.PhaseRecon
+	}
+	if _, err := p.eng.Store.AddConclusion(ctx, domain.Conclusion{
+		TaskID: p.task.ID, CompanyID: p.task.CompanyID, Phase: phase,
+		Statement: in.Statement, Confidence: conf, Basis: in.Basis,
+	}); err != nil {
+		return "could not save conclusion: " + err.Error()
+	}
+	p.eng.audit(ctx, p.task, "conclusion.recorded", in.Statement,
+		map[string]string{"confidence": conf, "phase": string(phase)})
+	return "Conclusion saved (" + conf + ")."
 }
 
 // dispatchWorkersParallel runs several worker assignments from one planner turn
@@ -369,6 +479,7 @@ type planner struct {
 	started      time.Time
 	enabled      []string
 	messages     []llm.Message
+	turnsInPhase int // turns spent in the current phase (drives auto-advance)
 }
 
 // drainDirectives injects pending operator steering ("chat") into the planner's

@@ -759,6 +759,37 @@ func TestPlannerDirectivesInjected(t *testing.T) {
 	}
 }
 
+// TestPlannerAutoAdvance guards that the planner-worker loop progresses past
+// recon: advance_phase moves the phase, and auto-advance kicks in after too many
+// turns without it (so weak planners don't get stuck in the first phase).
+func TestPlannerAutoAdvance(t *testing.T) {
+	ctx := context.Background()
+	eng, st, _, task := retestEngine(t, &fakeProvider{})
+	p := &planner{eng: eng, task: task}
+
+	// Explicit advance.
+	out := p.advancePhase(ctx, mustJSONRaw(map[string]string{
+		"to": "vuln-analysis", "rationale": "surface mapped", "plan": "run nuclei"}))
+	if !strings.Contains(out, "Vulnerability") && !strings.Contains(out, "vuln") {
+		t.Fatalf("advancePhase reply: %q", out)
+	}
+	if got, _ := st.GetTaskState(ctx, task.ID); got == "" {
+		_ = got
+	}
+	if p.task.Phase != domain.PhaseVuln {
+		t.Fatalf("phase not advanced, got %q", p.task.Phase)
+	}
+
+	// Auto-advance after the threshold with no explicit call.
+	p.turnsInPhase = autoAdvanceTurns
+	if msg := p.maybeAutoAdvance(ctx); msg == "" {
+		t.Fatal("expected auto-advance to fire")
+	}
+	if p.task.Phase == domain.PhaseVuln {
+		t.Fatal("auto-advance did not change the phase")
+	}
+}
+
 // TestWorkerInterruptedBySteering guards that a running worker stops at its next
 // step when the operator posts a directive, handing control back to the planner
 // (without consuming the directive — the planner does that).

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/fernandocadena/huitz/internal/brand"
+	"github.com/fernandocadena/huitz/internal/domain"
 	"github.com/fernandocadena/huitz/internal/llm"
 )
 
@@ -35,8 +36,26 @@ func buildPlannerToolSpecs() []llm.ToolSpec {
 			}, "objective"),
 		},
 		{
+			Name:        "advance_phase",
+			Description: "Advance the methodology to the next phase (recon → vuln-analysis → exploitation → lateral-movement → privesc → reporting) once this phase's work is done. Call it with your REASONING (what you concluded from this phase) and your PLAN for the next (what it needs, how you will approach it). This is YOUR decision as the planner — workers cannot change phase. Do not stay in recon once the surface is mapped: move to vuln-analysis to test it, then exploitation to prove impact.",
+			Schema: obj(map[string]any{
+				"to":        str,
+				"rationale": str,
+				"plan":      str,
+			}, "to", "rationale", "plan"),
+		},
+		{
+			Name:        "record_conclusion",
+			Description: "Save a validated \"truth\" the engagement should build on (an open port, a confirmed tech/version, a valid credential, a confirmed vulnerability). State it as a fact, set confidence (confirmed|likely|tentative) and the basis. These carry across phases and into the report.",
+			Schema: obj(map[string]any{
+				"statement":  str,
+				"confidence": str,
+				"basis":      str,
+			}, "statement"),
+		},
+		{
 			Name:        "finish",
-			Description: "Conclude the task when the goal is met or no safe further progress is possible across the frontier.",
+			Description: "Conclude the task when the goal is met or no safe further progress is possible across the frontier. Do not finish from recon alone: advance through vuln-analysis and exploitation first unless the goal is truly met.",
 			Schema:      obj(map[string]any{"summary": str}, "summary"),
 		},
 	}
@@ -72,6 +91,16 @@ RULES OF ENGAGEMENT
 `, brand.Name, brand.Descriptor)
 
 	b.WriteString("GOAL: " + p.task.Goal + "\n\n")
+
+	curPhase := p.task.Phase
+	if curPhase == "" {
+		curPhase = domain.PhaseRecon
+	}
+	fmt.Fprintf(&b, "CURRENT PHASE: %s\n", domain.PhaseLabel(curPhase))
+	b.WriteString("METHODOLOGY — you own phase progression (workers cannot):\n")
+	b.WriteString("  recon → vuln-analysis → exploitation → lateral-movement → privesc → reporting.\n")
+	b.WriteString("  Once the surface is mapped in recon, call advance_phase to vuln-analysis and dispatch workers to TEST it (nuclei, manual checks). When a weakness is confirmed, advance to exploitation to prove impact. Do NOT keep re-dispatching recon or finish from recon alone — a finding means it is time to move forward. Record established facts with record_conclusion as you go.\n\n")
+
 	if ls := p.eng.relevantLessons(ctx, p.task, 8); len(ls) > 0 {
 		b.WriteString("LESSONS FROM PAST RUNS (hints, not orders)\n")
 		b.WriteString(lessonsText(ls))
