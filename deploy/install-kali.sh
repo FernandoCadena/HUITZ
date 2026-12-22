@@ -55,6 +55,25 @@ if ! command -v go >/dev/null 2>&1; then
   exit 1
 fi
 
+# HUITZ is pure Go (CGO-free, modernc.org/sqlite), so it builds natively on
+# whatever architecture this machine is — including arm64 (Kali ARM on an Apple
+# Silicon Mac). We just sanity-check that Go's target arch matches the host, so a
+# cross-set GOARCH doesn't silently produce a binary that won't run here.
+HOST_ARCH="$(uname -m)"
+GO_ARCH="$(go env GOARCH)"
+case "${HOST_ARCH}" in
+  aarch64|arm64) HOST_GOARCH="arm64" ;;
+  x86_64|amd64)  HOST_GOARCH="amd64" ;;
+  armv7l|armv6l) HOST_GOARCH="arm" ;;
+  *)             HOST_GOARCH="" ;;
+esac
+echo "    host arch: ${HOST_ARCH} · go builds for: ${GO_ARCH}"
+if [ -n "${HOST_GOARCH}" ] && [ "${GO_ARCH}" != "${HOST_GOARCH}" ]; then
+  echo "warning: Go is set to build for '${GO_ARCH}' but this host is '${HOST_ARCH}' (${HOST_GOARCH})." >&2
+  echo "         The resulting binary may not run here. Unset GOARCH/GOOS to build native, e.g.:" >&2
+  echo "           unset GOARCH GOOS; sudo -E ./deploy/install-kali.sh" >&2
+fi
+
 echo "==> Creating service user '${USER_NAME}'"
 if ! id -u "${USER_NAME}" >/dev/null 2>&1; then
   useradd --system --home-dir "${STATE}" --shell /usr/sbin/nologin "${USER_NAME}"

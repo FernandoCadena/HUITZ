@@ -76,6 +76,23 @@ sudo systemctl start huitz
 journalctl -u huitz -f
 ```
 
+### ARM64 / Apple Silicon (Kali ARM en Mac M1–M4)
+
+HUITZ es **Go puro** (sin CGO, SQLite `modernc.org`), así que compila y corre
+**nativo en arm64** sin cambios — el instalador hace `go build` en la propia
+máquina y detecta la arquitectura. Para una Mac con Apple Silicon:
+
+- Usa la imagen **Kali Linux ARM64** en UTM, Parallels o VMware Fusion (no la
+  amd64, que iría emulada y lenta).
+- Instala **Go para arm64** (`apt install golang` o el tarball oficial arm64);
+  el instalador avisa si `GOARCH` no coincide con el host.
+- Casi toda la suite de Kali tiene build arm64; `huitz doctor` marca lo que
+  falte. Un binario puntual solo-x86 puede no estar disponible.
+- **LLM local:** no corras el modelo *dentro* de la VM. Apunta el `worker` al
+  **Ollama/LM Studio del host Mac** (Apple Silicon rinde muy bien) con
+  `base_url` a la IP del host, o usa un `planner` en la nube (ver pool más
+  abajo).
+
 ### Actualizar / migrar a una versión nueva
 
 El desinstalador por defecto es **seguro para migración**: quita el programa y el
