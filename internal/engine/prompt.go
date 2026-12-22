@@ -120,7 +120,7 @@ METHOD
 	b.WriteString("\nOPSEC (operate like a careful, authorized tester)\n")
 	b.WriteString(opsecGuidance(a.eng.Cfg.UserAgent))
 
-	if a.eng.Cfg.SourceDir != "" {
+	if a.task.SourceDir != "" || a.eng.Cfg.SourceDir != "" {
 		b.WriteString("\nSOURCE CODE AVAILABLE — SAST FIRST\n")
 		b.WriteString("- The operator provided authorized source code. BEFORE dynamic testing, call run_sast once to statically scan it: it reports vulnerable sinks with file:line, CWE and severity, saved as conclusions. Then direct your dynamic tests at those real sinks (e.g. a SQL sink on a login parameter → prove SQLi there) instead of guessing. Do this early, in recon/vuln-analysis.\n")
 	}
@@ -391,8 +391,11 @@ func methodologyGuidance(current domain.Phase) string {
 	}
 	var b strings.Builder
 	b.WriteString("METHODOLOGY (phased)\n")
-	b.WriteString("Work the engagement in ordered phases: recon → vuln-analysis → exploitation → lateral-movement → privesc → reporting.\n")
+	b.WriteString("Work the engagement in ordered phases: code-review (when source is attached) → recon → vuln-analysis → exploitation → lateral-movement → privesc → reporting.\n")
 	b.WriteString("- Current phase: " + domain.PhaseLabel(current) + " (" + string(current) + ").\n")
+	if current == domain.PhaseCodeReview {
+		b.WriteString("- CODE REVIEW (SAST) first: call run_sast to statically scan the authorized source. It saves SAST findings (file:line, CWE). Then VALIDATE them dynamically: for each reachable sink, craft a request on the running target that proves it and record_finding (a dast finding) bound to the proving command. When the SAST findings are triaged/validated, advance_phase to recon and run the normal pentest flow — dynamic testing may surface issues the code review did not.\n")
+	}
 	b.WriteString("- Fastest reliable way to cover a phase: call run_playbook — HUITZ runs the standard, correctly-formed tool sequence for the phase (recon: subfinder/host/nmap/whatweb; vuln-analysis: nuclei/nikto/ffuf) against the in-scope targets and parses the results. Then reason over what came back and fill gaps with run_tool.\n")
 	b.WriteString("- Stay in the current phase until its work is done. At each boundary call advance_phase with your RATIONALE (what you concluded from this phase) and your PLAN (what the next phase needs and how you will approach it). That reasoning is the decision point between phases — never skip straight to a later phase.\n")
 	b.WriteString("- As you establish a fact you are confident enough to build on (an open port, a confirmed tech/version, a valid credential, a reachable internal host, a confirmed vuln), call record_conclusion with the statement, confidence (confirmed|likely|tentative) and basis. These \"truths\" carry across phases and into the report; base later phases on them.\n")

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -787,6 +788,44 @@ func TestPlannerAutoAdvance(t *testing.T) {
 	}
 	if p.task.Phase == domain.PhaseVuln {
 		t.Fatal("auto-advance did not change the phase")
+	}
+}
+
+// TestRunSASTRecordsSASTFindings guards the pre-pentest SAST pass: scanning the
+// task's source tree records kind=sast findings.
+func TestRunSASTRecordsSASTFindings(t *testing.T) {
+	if _, err := os.Stat("../../tools/sast-audit/sast_audit.py"); err != nil {
+		t.Skip("vendored sast tool not present")
+	}
+	ctx := context.Background()
+	eng, st, company, task := retestEngine(t, &fakeProvider{})
+	eng.Cfg.SASTDir = "../../tools/sast-audit"
+
+	dir := t.TempDir()
+	src := "import os\ndef h(req):\n    os.system('ping ' + req.get('c'))\n"
+	if err := os.WriteFile(filepath.Join(dir, "vuln.py"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	task.SourceDir = dir
+	task.Phase = domain.PhaseCodeReview
+	a := &agent{eng: eng, task: task}
+
+	out, ctrl := a.doRunSAST(ctx, []byte(`{}`))
+	if ctrl != ctrlContinue {
+		t.Fatalf("unexpected control %v", ctrl)
+	}
+	if !strings.Contains(out, "SAST scan complete") {
+		t.Fatalf("unexpected run_sast output: %q", out)
+	}
+	fs, _ := st.ListFindings(ctx, company.ID)
+	sastN := 0
+	for _, f := range fs {
+		if f.Kind == domain.FindingSAST {
+			sastN++
+		}
+	}
+	if sastN == 0 {
+		t.Fatalf("expected at least one SAST finding, got %d of %d", sastN, len(fs))
 	}
 }
 

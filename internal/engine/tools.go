@@ -1031,9 +1031,12 @@ func (a *agent) doRunSAST(ctx context.Context, input json.RawMessage) (string, c
 	}
 	_ = json.Unmarshal(input, &in)
 
-	root := strings.TrimSpace(a.eng.Cfg.SourceDir)
+	root := strings.TrimSpace(a.task.SourceDir)
 	if root == "" {
-		return "SAST is not configured: no source directory set. Ask the operator to set HUITZ_SOURCE_DIR to the authorized source code, then retry. Proceed with dynamic testing meanwhile.", ctrlContinue
+		root = strings.TrimSpace(a.eng.Cfg.SourceDir)
+	}
+	if root == "" {
+		return "SAST is not configured: this task has no source directory. Set one when creating the task (or HUITZ_SOURCE_DIR), then retry. Proceed with dynamic testing meanwhile.", ctrlContinue
 	}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
@@ -1064,29 +1067,27 @@ func (a *agent) doRunSAST(ctx context.Context, input json.RawMessage) (string, c
 		return "SAST scan error: " + err.Error(), ctrlContinue
 	}
 
-	// Record the highest-severity findings as conclusions so they persist and
-	// steer the dynamic phase. Keep it bounded.
+	// Record each result as a SAST finding (kind=sast) so it lands in the SAST
+	// findings section and can later be validated dynamically (DAST). Keep bounded.
 	sevRank := map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 	sort.SliceStable(rep.Findings, func(i, j int) bool {
 		return sevRank[rep.Findings[i].Severity] < sevRank[rep.Findings[j].Severity]
 	})
 	recorded := 0
 	for _, f := range rep.Findings {
-		if recorded >= 20 {
+		if recorded >= 50 {
 			break
 		}
-		conf := "likely"
-		if f.Confidence == "high" {
-			conf = "confirmed"
-		} else if f.Confidence == "low" {
-			conf = "tentative"
-		}
 		cwe := strings.Join(f.CWE, "/")
-		stmt := fmt.Sprintf("SAST: %s (%s) at %s:%d — %s", f.Category, cwe, f.File, f.Line, f.Message)
-		_, _ = a.eng.Store.AddConclusion(ctx, domain.Conclusion{
-			TaskID: a.task.ID, CompanyID: a.task.CompanyID, Phase: a.task.Phase,
-			Statement: stmt, Confidence: conf,
-			Basis: "static analysis (sast_audit, " + f.Severity + "/" + f.Confidence + "): " + strings.TrimSpace(f.Code),
+		title := fmt.Sprintf("%s in %s:%d", f.Category, filepath.Base(f.File), f.Line)
+		fp := fmt.Sprintf("sast:%s:%s:%d", f.RuleID, f.File, f.Line)
+		_, _ = a.eng.Store.UpsertFinding(ctx, domain.Finding{
+			TaskID: a.task.ID, CompanyID: a.task.CompanyID,
+			Title: title, Severity: domain.Severity(f.Severity),
+			State: domain.FindingProposed, Kind: domain.FindingSAST,
+			Summary:     fmt.Sprintf("%s (%s, %s). %s", f.Message, cwe, f.OWASP, f.SafeFix),
+			Evidence:    fmt.Sprintf("%s:%d\n%s", f.File, f.Line, strings.TrimSpace(f.Code)),
+			Fingerprint: fp,
 		})
 		recorded++
 	}
@@ -1096,13 +1097,13 @@ func (a *agent) doRunSAST(ctx context.Context, input json.RawMessage) (string, c
 		nil)
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "SAST scan complete: %d findings over %d files (critical %d, high %d, medium %d). Recorded the top %d as conclusions.\n",
+	fmt.Fprintf(&b, "SAST scan complete: %d findings over %d files (critical %d, high %d, medium %d). Saved the top %d as SAST findings.\n",
 		rep.Stats.Total, rep.Stats.Files, rep.Stats.Sev["critical"], rep.Stats.Sev["high"], rep.Stats.Sev["medium"], recorded)
 	if rep.Stats.Total == 0 {
 		b.WriteString("No static findings — proceed with dynamic testing.")
 		return b.String(), ctrlContinue
 	}
-	b.WriteString("Top sinks to target dynamically:\n")
+	b.WriteString("Now VALIDATE these SAST findings dynamically (DAST): for each reachable sink, craft a request that proves it on the running target and record_finding (a dast finding) bound to the command that proves it. Top sinks:\n")
 	shown := 0
 	for _, f := range rep.Findings {
 		if shown >= 12 {

@@ -608,6 +608,14 @@ func (s *Server) postTask(w http.ResponseWriter, r *http.Request) {
 	if v, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("budget_tool_calls"))); err == nil && v > 0 {
 		budget.ToolCalls = v
 	}
+	// Optional source tree for a SAST pre-pass. When given, the task starts in the
+	// code-review phase: scan the code first, validate the findings dynamically,
+	// then run the normal pentest flow.
+	sourceDir := strings.TrimSpace(r.PostFormValue("source_dir"))
+	phase := domain.Phase("")
+	if sourceDir != "" {
+		phase = domain.PhaseCodeReview
+	}
 	task, err := s.Store.CreateTask(ctx, domain.Task{
 		CompanyID:    companyID,
 		Goal:         goal,
@@ -615,6 +623,8 @@ func (s *Server) postTask(w http.ResponseWriter, r *http.Request) {
 		AgentProfile: strings.TrimSpace(r.PostFormValue("agent_profile")),
 		Skills:       selSkills,
 		Budget:       budget,
+		SourceDir:    sourceDir,
+		Phase:        phase,
 		// Start with auto-approve on when the operator ticked the box, so the run
 		// never pauses for sign-off.
 		AutoApprove: r.PostFormValue("auto_approve") == "1",
@@ -644,6 +654,8 @@ type taskData struct {
 	Intents             []domain.Intent
 	Commands            []domain.Command
 	Findings            []domain.Finding
+	FindingsSAST        []domain.Finding
+	FindingsDAST        []domain.Finding
 	Approvals           []domain.Approval
 	Audit               []domain.AuditEvent
 	Evidence            []domain.Evidence
@@ -718,11 +730,16 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	audit, _ := s.Store.ListAudit(ctx, id, 200)
-	// findings for this task only
-	var tf []domain.Finding
+	// findings for this task only, split into SAST (static) and DAST (dynamic).
+	var tf, tfSAST, tfDAST []domain.Finding
 	for _, f := range findings {
 		if f.TaskID == id {
 			tf = append(tf, f)
+			if f.Kind == domain.FindingSAST {
+				tfSAST = append(tfSAST, f)
+			} else {
+				tfDAST = append(tfDAST, f)
+			}
 		}
 	}
 	ev, _ := s.Store.ListEvidence(ctx, id)
@@ -784,7 +801,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, "task", view{Title: "Task", Refresh: refresh, Data: taskData{
 		Task: t, Company: company, Intents: intents, Commands: commands,
-		Findings: tf, Approvals: approvals, Audit: audit,
+		Findings: tf, FindingsSAST: tfSAST, FindingsDAST: tfDAST, Approvals: approvals, Audit: audit,
 		Evidence: ev, EvTotal: evTotal, EvOK: evOK, EvProblem: evProblem, Retests: retests,
 		Coverage: coverage, Questions: questions, OOB: oobs, Directives: directives,
 		Conclusions: conclusions, Transitions: transitions, HasPendingApprovals: hasPending,

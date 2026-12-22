@@ -114,7 +114,10 @@ type Task struct {
 	AutoApprove bool `json:"auto_approve"`
 	// Phase is the current methodology phase (recon → vuln → exploit → lateral →
 	// privesc → reporting). Empty means recon (the start).
-	Phase     Phase     `json:"phase,omitempty"`
+	Phase Phase `json:"phase,omitempty"`
+	// SourceDir is an authorized source-code tree to statically analyze (SAST)
+	// before dynamic testing. When set, the task starts in the code-review phase.
+	SourceDir string    `json:"source_dir,omitempty"`
 	Error     string    `json:"error,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -196,6 +199,14 @@ const (
 )
 
 // FindingState tracks a finding through verification.
+// FindingKind separates static (SAST) findings from dynamic (DAST) ones.
+type FindingKind string
+
+const (
+	FindingSAST FindingKind = "sast"
+	FindingDAST FindingKind = "dast"
+)
+
 type FindingState string
 
 const (
@@ -215,7 +226,10 @@ type Finding struct {
 	Title     string       `json:"title"`
 	Severity  Severity     `json:"severity"`
 	State     FindingState `json:"state"`
-	Summary   string       `json:"summary"`
+	// Kind distinguishes a static (sast) finding from a dynamic (dast) one.
+	// Empty is treated as dast for backward compatibility.
+	Kind    FindingKind `json:"kind,omitempty"`
+	Summary string      `json:"summary"`
 	// Evidence quotes the exact output that justifies the finding.
 	Evidence string `json:"evidence,omitempty"`
 	// Fingerprint deduplicates equivalent findings across retests.
@@ -582,20 +596,25 @@ type Directive struct {
 type Phase string
 
 const (
-	PhaseRecon     Phase = "recon"            // reconnaissance / enumeration
-	PhaseVuln      Phase = "vuln-analysis"    // vulnerability analysis
-	PhaseExploit   Phase = "exploitation"     // exploitation
-	PhaseLateral   Phase = "lateral-movement" // lateral movement
-	PhasePrivesc   Phase = "privesc"          // privilege escalation
-	PhaseReporting Phase = "reporting"        // wrap-up / reporting
+	PhaseCodeReview Phase = "code-review"      // SAST: static source-code review
+	PhaseRecon      Phase = "recon"            // reconnaissance / enumeration
+	PhaseVuln       Phase = "vuln-analysis"    // vulnerability analysis
+	PhaseExploit    Phase = "exploitation"     // exploitation
+	PhaseLateral    Phase = "lateral-movement" // lateral movement
+	PhasePrivesc    Phase = "privesc"          // privilege escalation
+	PhaseReporting  Phase = "reporting"        // wrap-up / reporting
 )
 
-// MethodologyPhases is the ordered pipeline the engine follows.
-var MethodologyPhases = []Phase{PhaseRecon, PhaseVuln, PhaseExploit, PhaseLateral, PhasePrivesc, PhaseReporting}
+// MethodologyPhases is the ordered pipeline the engine follows. Code review runs
+// first when a source tree is attached (SAST), then its findings are validated
+// dynamically before the normal pentest flow.
+var MethodologyPhases = []Phase{PhaseCodeReview, PhaseRecon, PhaseVuln, PhaseExploit, PhaseLateral, PhasePrivesc, PhaseReporting}
 
 // PhaseLabel is a human label for a phase.
 func PhaseLabel(p Phase) string {
 	switch p {
+	case PhaseCodeReview:
+		return "Code review (SAST)"
 	case PhaseRecon:
 		return "Reconnaissance"
 	case PhaseVuln:

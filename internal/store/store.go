@@ -55,6 +55,8 @@ func migrate(db *sql.DB) error {
 		`ALTER TABLE tasks ADD COLUMN auto_approve INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE tasks ADD COLUMN agent_profile TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE tasks ADD COLUMN phase TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE tasks ADD COLUMN source_dir TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE findings ADD COLUMN kind TEXT NOT NULL DEFAULT 'dast'`,
 	}
 	for _, q := range alters {
 		if _, err := db.Exec(q); err != nil && !strings.Contains(err.Error(), "duplicate column") {

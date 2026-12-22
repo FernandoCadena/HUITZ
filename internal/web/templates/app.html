@@ -231,6 +231,8 @@
         </div>
       </fieldset>
       <p class="hint">Leave skills unchecked to enable ALL of them (full methodology).</p>
+      <label>Source code for SAST <span class="muted">(optional; absolute path to an AUTHORIZED source tree on this host)</span><input type="text" name="source_dir" placeholder="/home/op/target-app"></label>
+      <p class="hint">When set, the task starts with a <strong>code review (SAST)</strong>: it scans the source, records SAST findings, validates them dynamically (DAST), then runs the normal pentest flow.</p>
       <div class="row">
         <label>Turn budget <span class="muted">(blank = default)</span><input type="number" name="budget_turns" min="1" placeholder="1000"></label>
         <label>Tool-call budget <span class="muted">(blank = default)</span><input type="number" name="budget_tool_calls" min="1" placeholder="500"></label>
@@ -449,10 +451,24 @@
   {{end}}
 
   <section class="panel">
-    <h2>Findings <span class="muted">({{len .Data.Findings}})</span></h2>
-    {{range .Data.Findings}}
+    <h2>SAST findings <span class="muted">(code · {{len .Data.FindingsSAST}})</span></h2>
+    <p class="hint">Static analysis of the source code. Validate each dynamically (DAST) to confirm it is reachable and exploitable on the running target.</p>
+    {{range .Data.FindingsSAST}}
     <details class="finding">
-      <summary><span class="badge sev-{{.Severity}}">{{.Severity}}</span> {{.Title}} <span class="muted">{{.State}}</span></summary>
+      <summary><span class="badge sev-{{.Severity}}">{{.Severity}}</span> <span class="badge">SAST</span> {{.Title}} <span class="muted">{{.State}}</span></summary>
+      <p>{{.Summary}}</p>
+      {{if .Evidence}}<pre class="evidence">{{.Evidence}}</pre>{{end}}
+      <a class="btn" href="/findings/{{.ID}}">View details →</a>
+    </details>
+    {{else}}<p class="muted">No SAST findings{{if not .Data.Task.SourceDir}} (no source tree set for this task).{{else}} yet — run_sast scans the source.{{end}}</p>{{end}}
+  </section>
+
+  <section class="panel">
+    <h2>DAST findings <span class="muted">(dynamic · {{len .Data.FindingsDAST}})</span></h2>
+    <p class="hint">Proved against the running target, bound to the command and captured traffic that demonstrate them.</p>
+    {{range .Data.FindingsDAST}}
+    <details class="finding">
+      <summary><span class="badge sev-{{.Severity}}">{{.Severity}}</span> <span class="badge sev-info">DAST</span> {{.Title}} <span class="muted">{{.State}}</span></summary>
       <p>{{.Summary}}</p>
       {{if .Evidence}}<pre class="evidence">{{.Evidence}}</pre>{{end}}
       <p class="muted">Evidence commands: {{len .CommandIDs}} · captured flows: {{len .EvidenceIDs}}</p>
@@ -476,7 +492,7 @@
       </table>
       {{end}}
     </details>
-    {{else}}<p class="muted">No findings yet.</p>{{end}}
+    {{else}}<p class="muted">No dynamic findings yet.</p>{{end}}
   </section>
 
   <section class="panel">
@@ -742,11 +758,12 @@
     </p>
     {{if .Data.Findings}}
       <table class="list">
-        <thead><tr><th>Severity</th><th>Title</th><th>Engagement</th><th>State</th><th>Found</th></tr></thead>
+        <thead><tr><th>Severity</th><th>Type</th><th>Title</th><th>Engagement</th><th>State</th><th>Found</th></tr></thead>
         <tbody>
         {{range .Data.Findings}}
           <tr>
             <td><span class="badge sev-{{.Severity}}">{{.Severity}}</span></td>
+            <td>{{if eq (printf "%s" .Kind) "sast"}}<span class="badge">SAST</span>{{else}}<span class="badge sev-info">DAST</span>{{end}}</td>
             <td><a href="/findings/{{.ID}}"><strong>{{.Title}}</strong></a></td>
             <td class="muted">{{.CompanyName}}</td>
             <td>{{.State}}</td>
@@ -770,7 +787,7 @@
       <h1><span class="badge sev-{{.Data.Finding.Severity}}">{{.Data.Finding.Severity}}</span> {{.Data.Finding.Title}}</h1>
       <a class="btn" href="/tasks/{{.Data.Task.ID}}">← Back to task</a>
     </div>
-    <p class="muted">{{.Data.Company.Name}} · state: <strong>{{.Data.Finding.State}}</strong> · found {{fmtTime .Data.Finding.CreatedAt}}</p>
+    <p class="muted">{{if eq (printf "%s" .Data.Finding.Kind) "sast"}}<span class="badge">SAST (static)</span>{{else}}<span class="badge sev-info">DAST (dynamic)</span>{{end}} · {{.Data.Company.Name}} · state: <strong>{{.Data.Finding.State}}</strong> · found {{fmtTime .Data.Finding.CreatedAt}}</p>
     {{if .Data.Finding.Summary}}<p>{{.Data.Finding.Summary}}</p>{{end}}
     {{if .Data.Finding.Evidence}}<h3>Evidence quote</h3><pre class="evidence">{{.Data.Finding.Evidence}}</pre>{{end}}
     <form method="post" action="/findings/{{.Data.Finding.ID}}/retest" class="inline">

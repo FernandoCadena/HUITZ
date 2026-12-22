@@ -98,10 +98,13 @@ RULES OF ENGAGEMENT
 	}
 	fmt.Fprintf(&b, "CURRENT PHASE: %s\n", domain.PhaseLabel(curPhase))
 	b.WriteString("METHODOLOGY — you own phase progression (workers cannot):\n")
-	b.WriteString("  recon → vuln-analysis → exploitation → lateral-movement → privesc → reporting.\n")
+	b.WriteString("  code-review (when source attached) → recon → vuln-analysis → exploitation → lateral-movement → privesc → reporting.\n")
+	if curPhase == domain.PhaseCodeReview {
+		b.WriteString("  CODE REVIEW first: dispatch a worker to run_sast over the source; it records SAST findings. Then dispatch workers to VALIDATE each reachable sink dynamically (prove it on the running target → a DAST finding). When triaged, advance_phase to recon and run the normal flow.\n")
+	}
 	b.WriteString("  Once the surface is mapped in recon, call advance_phase to vuln-analysis and dispatch workers to TEST it (nuclei, manual checks). When a weakness is confirmed, advance to exploitation to prove impact. Do NOT keep re-dispatching recon or finish from recon alone — a finding means it is time to move forward. Record established facts with record_conclusion as you go.\n")
-	if p.eng.Cfg.SourceDir != "" {
-		b.WriteString("  SOURCE CODE is available: dispatch a worker early to run_sast over it; the static sinks (saved as conclusions) tell you exactly where to aim the dynamic tests.\n")
+	if p.task.SourceDir != "" || p.eng.Cfg.SourceDir != "" {
+		b.WriteString("  SOURCE CODE is available: dispatch a worker to run_sast; the SAST findings (file:line/CWE) tell you exactly where to aim the dynamic tests.\n")
 	}
 	b.WriteByte('\n')
 
@@ -194,7 +197,7 @@ RULES OF ENGAGEMENT
 	}
 	b.WriteString("\nOPSEC\n")
 	b.WriteString(opsecGuidance(a.eng.Cfg.UserAgent))
-	if a.eng.Cfg.SourceDir != "" {
+	if a.task.SourceDir != "" || a.eng.Cfg.SourceDir != "" {
 		b.WriteString("\nSOURCE CODE: if your assignment is to review code or map the surface, call run_sast to statically scan the authorized source (reports sinks with file:line/CWE) and target your dynamic checks at them.\n")
 	}
 	if skillsText := a.enabledSkillsText(); skillsText != "" {
