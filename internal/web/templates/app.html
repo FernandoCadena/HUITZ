@@ -66,47 +66,48 @@
   </section>
 
   <section class="panel">
-    <h2>Engagements</h2>
-    <form method="post" action="/companies" class="row">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="text" name="name" placeholder="New engagement name" required>
-      <button type="submit" class="primary">Create</button>
-    </form>
-    <ul class="list">
-      {{range .Data.Companies}}<li>
-        <a href="/companies/{{.ID}}">{{.Name}}</a> <span class="muted">{{fmtTime .CreatedAt}}</span>
-        <details class="confirm inline"><summary>Delete</summary>
-          <form method="post" action="/companies/{{.ID}}/delete" class="inline">
-            <input type="hidden" name="csrf" value="{{$.CSRF}}">
-            <span class="muted">Delete this engagement and all its tasks, findings and evidence?</span>
-            <button type="submit" class="danger">Confirm delete</button>
-          </form>
-        </details>
-      </li>{{else}}<li class="muted">No engagements yet.</li>{{end}}
-    </ul>
-  </section>
-
-  <section class="panel">
-    <h2>Recent tasks</h2>
-    <table>
-      <thead><tr><th>Goal</th><th>State</th><th>Created</th><th></th></tr></thead>
-      <tbody>
-      {{range .Data.Tasks}}<tr>
-        <td><a href="/tasks/{{.ID}}">{{.Goal}}</a></td>
-        <td><span class="badge {{.State}}">{{.State}}</span></td>
-        <td class="muted">{{fmtTime .CreatedAt}}</td>
-        <td>
+    <div class="row space">
+      <h2>Engagements <span class="muted">({{len .Data.Engagements}})</span></h2>
+      <form method="post" action="/companies" class="inline">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <input type="text" name="name" placeholder="New engagement name" required>
+        <button type="submit" class="primary">Create</button>
+      </form>
+    </div>
+    {{range .Data.Engagements}}
+    <div class="engcard">
+      <div class="row space">
+        <div>
+          <a class="engname" href="/companies/{{.Company.ID}}"><strong>{{.Company.Name}}</strong></a>
+          <span class="muted"> · {{.TaskN}} task(s){{if .Running}} · <span class="badge running">{{.Running}} active</span>{{end}}{{if .Findings}} · {{.Findings}} finding(s){{end}}</span>
+        </div>
+        <div class="row">
+          <a class="btn" href="/companies/{{.Company.ID}}">Open →</a>
           <details class="confirm inline"><summary>Delete</summary>
-            <form method="post" action="/tasks/{{.ID}}/delete" class="inline">
+            <form method="post" action="/companies/{{.Company.ID}}/delete" class="inline">
               <input type="hidden" name="csrf" value="{{$.CSRF}}">
-              <input type="hidden" name="company_id" value="{{.CompanyID}}">
-              <button type="submit" class="danger">Confirm</button>
+              <span class="muted">Delete this engagement and all its tasks, findings and evidence?</span>
+              <button type="submit" class="danger">Confirm delete</button>
             </form>
           </details>
-        </td>
-      </tr>{{else}}<tr><td colspan="4" class="muted">No tasks yet.</td></tr>{{end}}
-      </tbody>
-    </table>
+        </div>
+      </div>
+      {{if .Tasks}}
+      <table class="list engtasks">
+        <tbody>
+        {{range .Tasks}}<tr>
+          <td><span class="dot {{.State}}"></span> <a href="/tasks/{{.ID}}">{{.Goal}}</a></td>
+          <td><span class="badge {{.State}}">{{.State}}</span></td>
+          <td class="muted">phase: {{if .Phase}}{{.Phase}}{{else}}recon{{end}}</td>
+          <td class="muted">{{fmtTime .CreatedAt}}</td>
+          <td><a class="sidegraph" href="/tasks/{{.ID}}/graph" title="Plan graph">⤳</a></td>
+        </tr>{{end}}
+        </tbody>
+      </table>
+      {{if gt .TaskN (len .Tasks)}}<p class="muted"><a href="/companies/{{.Company.ID}}">… and {{sub .TaskN (len .Tasks)}} more in this engagement →</a></p>{{end}}
+      {{else}}<p class="muted">No tasks yet. <a href="/companies/{{.Company.ID}}">Open to launch one →</a></p>{{end}}
+    </div>
+    {{else}}<p class="muted">No engagements yet. Create one above to get started.</p>{{end}}
   </section>
 
   <section class="panel">

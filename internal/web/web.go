@@ -306,6 +306,7 @@ func funcs() template.FuncMap {
 		"sortSkills": sortedSkills,
 		"humanNum":   humanNum,
 		"add":        func(a, b int) int { return a + b },
+		"sub":        func(a, b int) int { return a - b },
 		"mul":        func(a, b int) int { return a * b },
 		"hasString": func(xs []string, v string) bool {
 			for _, x := range xs {

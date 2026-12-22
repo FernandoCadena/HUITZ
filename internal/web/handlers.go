@@ -333,6 +333,17 @@ type dashboardData struct {
 	PendingApprovals int
 	Stats            statsData
 	Active           []activeTaskView
+	Engagements      []engagementCard
+}
+
+// engagementCard groups an engagement with its own tasks for the dashboard's
+// engagement-centric layout (tasks nested under the engagement they belong to).
+type engagementCard struct {
+	Company  domain.Company
+	Tasks    []domain.Task // most recent first, capped
+	TaskN    int           // total task count
+	Running  int           // tasks currently running/blocked/paused
+	Findings int           // findings in this engagement
 }
 
 // activeTaskView summarizes a running/blocked/paused task for the dashboard's
@@ -407,6 +418,34 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Engagement-centric layout: nest each engagement's own tasks under it.
+	byCompanyTasks := map[string][]domain.Task{}
+	for _, t := range tasks {
+		byCompanyTasks[t.CompanyID] = append(byCompanyTasks[t.CompanyID], t)
+	}
+	findingsByCompany := map[string]int{}
+	for _, f := range findings {
+		findingsByCompany[f.CompanyID]++
+	}
+	var cards []engagementCard
+	for _, c := range companies {
+		ts := byCompanyTasks[c.ID]
+		sort.Slice(ts, func(i, j int) bool { return ts[i].CreatedAt.After(ts[j].CreatedAt) })
+		running := 0
+		for _, t := range ts {
+			if t.State == domain.TaskRunning || t.State == domain.TaskBlocked || t.State == domain.TaskPaused {
+				running++
+			}
+		}
+		shown := ts
+		if len(shown) > 5 {
+			shown = shown[:5]
+		}
+		cards = append(cards, engagementCard{
+			Company: c, Tasks: shown, TaskN: len(ts), Running: running, Findings: findingsByCompany[c.ID],
+		})
+	}
+
 	if len(tasks) > 10 {
 		tasks = tasks[:10]
 	}
@@ -420,7 +459,7 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "dashboard", view{Title: "Dashboard", Refresh: refresh, Data: dashboardData{
 		Companies: companies, Tasks: tasks, Findings: findings, SevCount: sev,
 		Skills: s.Skills.List(), Agents: agents, Lessons: lessons,
-		PendingApprovals: len(pending), Stats: stats, Active: active,
+		PendingApprovals: len(pending), Stats: stats, Active: active, Engagements: cards,
 	}})
 }
 
