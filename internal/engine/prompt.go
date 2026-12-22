@@ -120,6 +120,11 @@ METHOD
 	b.WriteString("\nOPSEC (operate like a careful, authorized tester)\n")
 	b.WriteString(opsecGuidance(a.eng.Cfg.UserAgent))
 
+	if a.eng.Cfg.SourceDir != "" {
+		b.WriteString("\nSOURCE CODE AVAILABLE — SAST FIRST\n")
+		b.WriteString("- The operator provided authorized source code. BEFORE dynamic testing, call run_sast once to statically scan it: it reports vulnerable sinks with file:line, CWE and severity, saved as conclusions. Then direct your dynamic tests at those real sinks (e.g. a SQL sink on a login parameter → prove SQLi there) instead of guessing. Do this early, in recon/vuln-analysis.\n")
+	}
+
 	b.WriteString("\nTOOL CATALOG (Kali suite; ✓ = installed on this host, prefer these)\n")
 	b.WriteString(toolCatalogText())
 

@@ -99,7 +99,11 @@ RULES OF ENGAGEMENT
 	fmt.Fprintf(&b, "CURRENT PHASE: %s\n", domain.PhaseLabel(curPhase))
 	b.WriteString("METHODOLOGY — you own phase progression (workers cannot):\n")
 	b.WriteString("  recon → vuln-analysis → exploitation → lateral-movement → privesc → reporting.\n")
-	b.WriteString("  Once the surface is mapped in recon, call advance_phase to vuln-analysis and dispatch workers to TEST it (nuclei, manual checks). When a weakness is confirmed, advance to exploitation to prove impact. Do NOT keep re-dispatching recon or finish from recon alone — a finding means it is time to move forward. Record established facts with record_conclusion as you go.\n\n")
+	b.WriteString("  Once the surface is mapped in recon, call advance_phase to vuln-analysis and dispatch workers to TEST it (nuclei, manual checks). When a weakness is confirmed, advance to exploitation to prove impact. Do NOT keep re-dispatching recon or finish from recon alone — a finding means it is time to move forward. Record established facts with record_conclusion as you go.\n")
+	if p.eng.Cfg.SourceDir != "" {
+		b.WriteString("  SOURCE CODE is available: dispatch a worker early to run_sast over it; the static sinks (saved as conclusions) tell you exactly where to aim the dynamic tests.\n")
+	}
+	b.WriteByte('\n')
 
 	if ls := p.eng.relevantLessons(ctx, p.task, 8); len(ls) > 0 {
 		b.WriteString("LESSONS FROM PAST RUNS (hints, not orders)\n")
@@ -190,6 +194,9 @@ RULES OF ENGAGEMENT
 	}
 	b.WriteString("\nOPSEC\n")
 	b.WriteString(opsecGuidance(a.eng.Cfg.UserAgent))
+	if a.eng.Cfg.SourceDir != "" {
+		b.WriteString("\nSOURCE CODE: if your assignment is to review code or map the surface, call run_sast to statically scan the authorized source (reports sinks with file:line/CWE) and target your dynamic checks at them.\n")
+	}
 	if skillsText := a.enabledSkillsText(); skillsText != "" {
 		b.WriteString("\nSKILLS AVAILABLE (load with load_skill before applying)\n")
 		b.WriteString(skillsText)

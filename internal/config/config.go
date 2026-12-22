@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,20 @@ import (
 )
 
 // Config is the effective configuration for a HUITZ process.
+// resolveSASTDir finds the bundled analyzer: an explicit path if set, else the
+// first of the usual install locations that exists, else the dev default.
+func resolveSASTDir(explicit string) string {
+	if explicit != "" {
+		return explicit
+	}
+	for _, c := range []string{"tools/sast-audit", "/opt/huitz/tools/sast-audit"} {
+		if _, err := os.Stat(filepath.Join(c, "sast_audit.py")); err == nil {
+			return c
+		}
+	}
+	return "tools/sast-audit"
+}
+
 // defaultUserAgent is a generic, current desktop-browser User-Agent used for
 // OpSec so all tools present a uniform, realistic identity instead of their
 // tool-default (e.g. "sqlmap/1.x", "Nikto"). Operators override with
@@ -124,6 +139,16 @@ type Config struct {
 	// present one uniform, realistic identity instead of their tool-default. Set
 	// HUITZ_USER_AGENT="" to disable and let each tool send its own.
 	UserAgent string
+
+	// SourceDir is an authorized source-code root the agent may statically analyze
+	// (SAST) before the dynamic pentest. Empty disables SAST. The run_sast tool is
+	// confined to this directory, so the agent cannot scan arbitrary paths.
+	SourceDir string
+	// SASTDir holds the bundled analyzer (sast_audit.py + data). Default resolves
+	// to ./tools/sast-audit or /opt/huitz/tools/sast-audit.
+	SASTDir string
+	// SASTMinSeverity is the lowest severity the SAST pre-scan reports.
+	SASTMinSeverity string
 
 	// Web UI.
 	// WebEnabled serves the browser UI (default true).
@@ -243,6 +268,10 @@ func Load() (Config, error) {
 
 		EvidenceCapture: strings.ToLower(env("HUITZ_EVIDENCE_CAPTURE", "interesting")),
 		UserAgent:       env("HUITZ_USER_AGENT", defaultUserAgent),
+
+		SourceDir:       strings.TrimSpace(os.Getenv("HUITZ_SOURCE_DIR")),
+		SASTDir:         resolveSASTDir(strings.TrimSpace(os.Getenv("HUITZ_SAST_DIR"))),
+		SASTMinSeverity: strings.ToLower(env("HUITZ_SAST_MIN_SEVERITY", "medium")),
 
 		WebEnabled:          envBool("HUITZ_WEB_ENABLED", true),
 		CookieSecure:        envBool("HUITZ_COOKIE_SECURE", false),

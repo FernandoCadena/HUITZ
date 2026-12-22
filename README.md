@@ -200,6 +200,21 @@ huitz report "$CO" --format html --out informe.html   # o desde la CLI
 | `HUITZ_DEFAULT_USER` | `kd3n4` | Operador sembrado en el primer arranque |
 | `HUITZ_DEFAULT_PASS` | `kd3n4` | Contraseña inicial (debe cambiarse al entrar) |
 
+## SAST previo al pentest
+
+Si configuras `HUITZ_SOURCE_DIR` con un **código fuente autorizado**, el agente
+ejecuta un **análisis estático (SAST)** antes de las pruebas dinámicas: HUITZ trae
+un escáner propio (`tools/sast-audit`, Python sin dependencias) que revisa
+Java/JS/TS/Python/PHP/Go buscando *sinks* vulnerables y los reporta con
+`archivo:línea`, CWE y severidad. Esos hallazgos se guardan como conclusiones y
+**dirigen el pentest dinámico** hacia debilidades reales del código (ej. un sink
+SQL en el parámetro de login → probar SQLi ahí). La tool del agente es `run_sast`,
+confinada al directorio autorizado; el escaneo es de solo lectura y sin red.
+`huitz doctor` indica si el escáner y el código están listos.
+
+El escáner se incluye por conveniencia; su KB deriva de **PayloadsAllTheThings**
+(MIT). Ver `tools/sast-audit/NOTICE.md`.
+
 ## Interfaz web
 
 Con `HUITZ_WEB_ENABLED=true` (por defecto) HUITZ sirve una UI server-rendered en

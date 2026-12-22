@@ -87,6 +87,12 @@ install -d -m 0755 "${PREFIX}"
 install -m 0755 "${REPO_ROOT}/huitz" "${PREFIX}/huitz"
 rm -rf "${PREFIX}/skills"
 cp -r "${REPO_ROOT}/skills" "${PREFIX}/skills"
+# Bundled SAST analyzer (pre-pentest static analysis; dependency-free Python).
+rm -rf "${PREFIX}/tools"
+cp -r "${REPO_ROOT}/tools" "${PREFIX}/tools"
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "    note: python3 not found — SAST (run_sast) needs it: apt-get install -y python3"
+fi
 
 echo "==> Creating state dir ${STATE}"
 install -d -o "${USER_NAME}" -g "${USER_NAME}" -m 0750 "${STATE}"

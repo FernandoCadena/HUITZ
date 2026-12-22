@@ -559,7 +559,7 @@ func autoAdvancePlan(next domain.Phase) string {
 // that keeps failing identically so the agent is told to stop retrying it.
 func (a *agent) trackProgress(tc llm.ToolCall, result string) bool {
 	switch tc.Name {
-	case "record_finding", "record_conclusion", "record_asset", "advance_phase", "run_playbook", "add_coverage", "mark_coverage":
+	case "record_finding", "record_conclusion", "record_asset", "advance_phase", "run_playbook", "run_sast", "add_coverage", "mark_coverage":
 		return true
 	case "run_tool":
 		if a.argvFails == nil {

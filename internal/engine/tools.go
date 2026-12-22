@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/guard"
 	"github.com/fernandocadena/huitz/internal/llm"
 	"github.com/fernandocadena/huitz/internal/sandbox"
+	"github.com/fernandocadena/huitz/internal/sast"
 	"github.com/fernandocadena/huitz/internal/stream"
 	"github.com/fernandocadena/huitz/internal/tools"
 )
@@ -113,6 +115,11 @@ func buildToolSpecs() []llm.ToolSpec {
 			Schema:      obj(map[string]any{"phase": str}),
 		},
 		{
+			Name:        "run_sast",
+			Description: "Run static application security testing (SAST) over the authorized SOURCE CODE, when one is configured, BEFORE dynamic testing. HUITZ scans the code (Java/JS/TS/Python/PHP/Go) for vulnerable sinks and reports each with file:line, CWE and severity. Use the results to target the dynamic pentest at real code-level weaknesses (e.g. a SQL sink on a login param → test SQLi there). The scan is read-only and makes no network calls. Optional subdir restricts the scan to a path INSIDE the configured source root. Only works when the operator set a source directory.",
+			Schema:      obj(map[string]any{"subdir": str, "min_severity": str}),
+		},
+		{
 			Name:        "advance_phase",
 			Description: "Advance the methodology to the next phase (recon → vuln-analysis → exploitation → lateral-movement → privesc → reporting). Call this at a phase boundary with your REASONING for advancing (what you concluded from this phase) and your PLAN for the next phase (what it needs and how you will approach it). This is the decision point between phases — do not skip it.",
 			Schema: obj(map[string]any{
@@ -195,6 +202,8 @@ func (a *agent) dispatch(ctx context.Context, tc llm.ToolCall) (string, control)
 		return a.doLoadSkill(ctx, tc.Input)
 	case "run_playbook":
 		return a.doRunPlaybook(ctx, tc.Input)
+	case "run_sast":
+		return a.doRunSAST(ctx, tc.Input)
 	case "advance_phase":
 		return a.doAdvancePhase(ctx, tc.Input)
 	case "record_conclusion":
@@ -1009,4 +1018,99 @@ func (a *agent) doRecordConclusion(ctx context.Context, input json.RawMessage) (
 	a.eng.audit(ctx, a.task, "conclusion.recorded", in.Statement,
 		map[string]string{"confidence": conf, "phase": string(phase), "id": c.ID})
 	return "Conclusion saved (" + conf + "). It will carry across phases and into the report.", ctrlContinue
+}
+
+// doRunSAST runs the bundled static analyzer over the authorized source tree
+// before dynamic testing and records the top results as conclusions so the
+// pentest can target real code-level sinks. The scan is confined to the
+// operator-configured source root (the agent cannot scan arbitrary paths).
+func (a *agent) doRunSAST(ctx context.Context, input json.RawMessage) (string, control) {
+	var in struct {
+		Subdir      string `json:"subdir"`
+		MinSeverity string `json:"min_severity"`
+	}
+	_ = json.Unmarshal(input, &in)
+
+	root := strings.TrimSpace(a.eng.Cfg.SourceDir)
+	if root == "" {
+		return "SAST is not configured: no source directory set. Ask the operator to set HUITZ_SOURCE_DIR to the authorized source code, then retry. Proceed with dynamic testing meanwhile.", ctrlContinue
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "invalid source root: " + err.Error(), ctrlContinue
+	}
+	target := absRoot
+	if sd := strings.TrimSpace(in.Subdir); sd != "" {
+		// Confine the scan to a path inside the root: reject traversal.
+		cand := filepath.Clean(filepath.Join(absRoot, sd))
+		if cand != absRoot && !strings.HasPrefix(cand, absRoot+string(filepath.Separator)) {
+			return "subdir must be inside the authorized source root; refused.", ctrlContinue
+		}
+		target = cand
+	}
+
+	sc := sast.Scanner{ToolDir: a.eng.Cfg.SASTDir}
+	if ok, why := sc.Available(); !ok {
+		return "SAST scanner unavailable: " + why + ". Install python3 and ensure tools/sast-audit is present (the installer copies it). Proceed with dynamic testing.", ctrlContinue
+	}
+	minSev := strings.ToLower(strings.TrimSpace(in.MinSeverity))
+	if minSev == "" {
+		minSev = a.eng.Cfg.SASTMinSeverity
+	}
+	a.eng.audit(ctx, a.task, "sast.run", "static scan of "+target+" (min "+minSev+")", nil)
+
+	rep, err := sc.Scan(ctx, target, minSev)
+	if err != nil {
+		return "SAST scan error: " + err.Error(), ctrlContinue
+	}
+
+	// Record the highest-severity findings as conclusions so they persist and
+	// steer the dynamic phase. Keep it bounded.
+	sevRank := map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+	sort.SliceStable(rep.Findings, func(i, j int) bool {
+		return sevRank[rep.Findings[i].Severity] < sevRank[rep.Findings[j].Severity]
+	})
+	recorded := 0
+	for _, f := range rep.Findings {
+		if recorded >= 20 {
+			break
+		}
+		conf := "likely"
+		if f.Confidence == "high" {
+			conf = "confirmed"
+		} else if f.Confidence == "low" {
+			conf = "tentative"
+		}
+		cwe := strings.Join(f.CWE, "/")
+		stmt := fmt.Sprintf("SAST: %s (%s) at %s:%d — %s", f.Category, cwe, f.File, f.Line, f.Message)
+		_, _ = a.eng.Store.AddConclusion(ctx, domain.Conclusion{
+			TaskID: a.task.ID, CompanyID: a.task.CompanyID, Phase: a.task.Phase,
+			Statement: stmt, Confidence: conf,
+			Basis: "static analysis (sast_audit, " + f.Severity + "/" + f.Confidence + "): " + strings.TrimSpace(f.Code),
+		})
+		recorded++
+	}
+	a.eng.audit(ctx, a.task, "sast.done",
+		fmt.Sprintf("%d findings (crit %d, high %d, med %d) across %d files",
+			rep.Stats.Total, rep.Stats.Sev["critical"], rep.Stats.Sev["high"], rep.Stats.Sev["medium"], rep.Stats.Files),
+		nil)
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "SAST scan complete: %d findings over %d files (critical %d, high %d, medium %d). Recorded the top %d as conclusions.\n",
+		rep.Stats.Total, rep.Stats.Files, rep.Stats.Sev["critical"], rep.Stats.Sev["high"], rep.Stats.Sev["medium"], recorded)
+	if rep.Stats.Total == 0 {
+		b.WriteString("No static findings — proceed with dynamic testing.")
+		return b.String(), ctrlContinue
+	}
+	b.WriteString("Top sinks to target dynamically:\n")
+	shown := 0
+	for _, f := range rep.Findings {
+		if shown >= 12 {
+			break
+		}
+		fmt.Fprintf(&b, "  - [%s] %s %s:%d — %s (%s)\n", f.Severity, f.Category, f.File, f.Line, f.Message, strings.Join(f.CWE, "/"))
+		shown++
+	}
+	b.WriteString("Use these to prioritize the dynamic pentest: confirm each reachable sink against the running target (e.g. a SQL sink on a request parameter → test SQLi on that parameter/endpoint).")
+	return b.String(), ctrlContinue
 }

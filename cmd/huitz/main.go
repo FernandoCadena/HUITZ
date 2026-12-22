@@ -28,6 +28,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/proxy"
 	"github.com/fernandocadena/huitz/internal/report"
 	"github.com/fernandocadena/huitz/internal/sandbox"
+	"github.com/fernandocadena/huitz/internal/sast"
 	"github.com/fernandocadena/huitz/internal/scope"
 	"github.com/fernandocadena/huitz/internal/skills"
 	"github.com/fernandocadena/huitz/internal/store"
@@ -119,6 +120,21 @@ func doctor() {
 	if len(cov.Missing) > 0 {
 		fmt.Println("\n  missing (install on Kali to widen coverage):")
 		fmt.Printf("    %s\n", strings.Join(cov.Missing, ", "))
+	}
+
+	// SAST (pre-pentest static analysis) readiness.
+	cfg, _ := config.Load()
+	sc := sast.Scanner{ToolDir: cfg.SASTDir}
+	fmt.Println("\n  SAST (pre-pentest static analysis):")
+	if ok, why := sc.Available(); ok {
+		fmt.Printf("    ✓ scanner ready (%s)\n", cfg.SASTDir)
+	} else {
+		fmt.Printf("    ✗ %s\n", why)
+	}
+	if cfg.SourceDir == "" {
+		fmt.Println("    source dir: not set (set HUITZ_SOURCE_DIR to enable run_sast before the pentest)")
+	} else {
+		fmt.Printf("    source dir: %s\n", cfg.SourceDir)
 	}
 }
 

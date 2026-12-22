@@ -1,0 +1,821 @@
+{
+  "schema": "1.0",
+  "note": "Reglas SAST ligadas al KB por category_id (CWE/severidad/remediacion vienen de offsec_kb.json). 'sources' son patrones de entrada de usuario que, si aparecen en la misma linea, elevan la confianza (taint-lite). confidence: high|medium|low.",
+  "taint_sources": {
+    "python": [
+      "request\\.",
+      "req\\.",
+      "flask\\.request",
+      "\\binput\\s*\\(",
+      "sys\\.argv",
+      "os\\.environ",
+      "\\.get_json\\(",
+      "\\.args\\b",
+      "\\.form\\b",
+      "\\.values\\b",
+      "\\.cookies\\b",
+      "\\.data\\b",
+      "\\.params\\b"
+    ],
+    "js": [
+      "req\\.",
+      "request\\.",
+      "location\\.",
+      "document\\.URL",
+      "window\\.name",
+      "\\.query\\b",
+      "\\.body\\b",
+      "\\.params\\b",
+      "process\\.argv",
+      "process\\.env",
+      "event\\.data",
+      "searchParams",
+      "\\.cookies\\b"
+    ],
+    "java": [
+      "request\\.getParameter",
+      "request\\.getHeader",
+      "request\\.getQueryString",
+      "request\\.getCookies",
+      "getInputStream",
+      "@RequestParam",
+      "@PathVariable",
+      "@RequestBody",
+      "ServletRequest",
+      "args\\["
+    ],
+    "php": [
+      "\\$_(?:GET|POST|REQUEST|COOKIE|FILES|SERVER|ENV)\\b",
+      "php://input",
+      "getallheaders\\s*\\(",
+      "\\$argv\\b",
+      "->input\\s*\\(",
+      "\\$request->"
+    ],
+    "go": [
+      "\\.URL\\.Query\\(\\)",
+      "\\.FormValue\\s*\\(",
+      "\\.PostFormValue\\s*\\(",
+      "\\.PostForm\\b",
+      "mux\\.Vars\\s*\\(",
+      "\\bc\\.(?:Query|Param|PostForm|DefaultQuery)\\s*\\(",
+      "\\.Header\\.Get\\s*\\(",
+      "os\\.Args",
+      "\\br\\.Body\\b",
+      "\\.Cookie\\s*\\("
+    ]
+  },
+  "rules": [
+    {
+      "id": "py-cmd-os-system",
+      "category_id": "command-injection",
+      "langs": [
+        "python"
+      ],
+      "confidence": "high",
+      "message": "os.system() ejecuta a traves del shell",
+      "pattern": "\\bos\\.system\\s*\\("
+    },
+    {
+      "id": "py-cmd-shell-true",
+      "category_id": "command-injection",
+      "langs": [
+        "python"
+      ],
+      "confidence": "high",
+      "message": "subprocess con shell=True",
+      "pattern": "\\bsubprocess\\.(?:call|run|Popen|check_output|check_call)\\s*\\([^\\n]*shell\\s*=\\s*True"
+    },
+    {
+      "id": "py-cmd-popen",
+      "category_id": "command-injection",
+      "langs": [
+        "python"
+      ],
+      "confidence": "medium",
+      "message": "os.popen() ejecuta a traves del shell",
+      "pattern": "\\bos\\.popen\\s*\\("
+    },
+    {
+      "id": "py-code-eval",
+      "category_id": "command-injection",
+      "langs": [
+        "python"
+      ],
+      "confidence": "high",
+      "message": "eval()/exec() sobre datos dinamicos permite ejecucion de codigo",
+      "pattern": "(?<![\\w.])(?:eval|exec)\\s*\\("
+    },
+    {
+      "id": "py-deser-pickle",
+      "category_id": "insecure-deserialization",
+      "langs": [
+        "python"
+      ],
+      "confidence": "high",
+      "message": "pickle.load(s) sobre datos no confiables = RCE",
+      "pattern": "\\bpickle\\.loads?\\s*\\("
+    },
+    {
+      "id": "py-deser-yaml",
+      "category_id": "insecure-deserialization",
+      "langs": [
+        "python"
+      ],
+      "confidence": "high",
+      "message": "yaml.load sin SafeLoader permite instanciar objetos arbitrarios",
+      "pattern": "\\byaml\\.load\\s*\\((?![^\\n)]*Safe)"
+    },
+    {
+      "id": "py-deser-marshal",
+      "category_id": "insecure-deserialization",
+      "langs": [
+        "python"
+      ],
+      "confidence": "medium",
+      "message": "marshal.loads sobre datos no confiables",
+      "pattern": "\\bmarshal\\.loads?\\s*\\("
+    },
+    {
+      "id": "py-sqli-fstring",
+      "category_id": "sql-injection",
+      "langs": [
+        "python"
+      ],
+      "confidence": "high",
+      "message": "Query SQL construida con f-string/concat/format dentro de execute()",
+      "pattern": "\\.execute(?:many)?\\s*\\(\\s*(?:f[\"']|[\"'][^\"']*[\"']\\s*(?:%|\\+|\\.format)|[^)]*%\\s*\\()"
+    },
+    {
+      "id": "py-sqli-raw",
+      "category_id": "sql-injection",
+      "langs": [
+        "python"
+      ],
+      "confidence": "medium",
+      "message": "Django .raw()/.extra() o SQLAlchemy text() con interpolacion",
+      "pattern": "\\.(?:raw|extra)\\s*\\(\\s*f?[\"']|\\btext\\s*\\(\\s*f[\"']"
+    },
+    {
+      "id": "py-ssti-render-string",
+      "category_id": "server-side-template-injection",
+      "langs": [
+        "python"
+      ],
+      "confidence": "high",
+      "message": "render_template_string / Template().render con entrada de usuario",
+      "pattern": "\\brender_template_string\\s*\\(|\\bTemplate\\s*\\([^\\n)]*\\)\\s*\\.render\\s*\\("
+    },
+    {
+      "id": "py-xxe",
+      "category_id": "xxe-injection",
+      "langs": [
+        "python"
+      ],
+      "confidence": "medium",
+      "message": "Parser XML estandar sin proteccion XXE (usar defusedxml)",
+      "pattern": "\\b(?:etree\\.(?:parse|fromstring)|parseString|minidom\\.parse|sax\\.(?:parse|make_parser))\\s*\\("
+    },
+    {
+      "id": "py-ssrf",
+      "category_id": "server-side-request-forgery",
+      "langs": [
+        "python"
+      ],
+      "confidence": "low",
+      "message": "Peticion HTTP saliente; verificar que el destino no sea controlado por el usuario",
+      "pattern": "\\b(?:requests\\.(?:get|post|put|delete|head|patch)|urllib\\.request\\.urlopen|urlopen|httpx\\.(?:get|post))\\s*\\(",
+      "sources": true
+    },
+    {
+      "id": "py-path-open",
+      "category_id": "directory-traversal",
+      "langs": [
+        "python"
+      ],
+      "confidence": "low",
+      "message": "open()/send_file con ruta posiblemente controlada por el usuario",
+      "pattern": "\\b(?:open|send_file|send_from_directory)\\s*\\(",
+      "sources": true
+    },
+    {
+      "id": "py-weak-hash",
+      "category_id": "insecure-randomness",
+      "langs": [
+        "python"
+      ],
+      "confidence": "medium",
+      "message": "Hash debil (MD5/SHA1) - inseguro para contrasenas/firmas",
+      "pattern": "\\bhashlib\\.(?:md5|sha1)\\s*\\("
+    },
+    {
+      "id": "py-weak-random",
+      "category_id": "insecure-randomness",
+      "langs": [
+        "python"
+      ],
+      "confidence": "low",
+      "message": "random no criptografico; usar secrets para tokens/OTP",
+      "pattern": "\\brandom\\.(?:random|randint|choice|randrange|getrandbits|sample)\\s*\\("
+    },
+    {
+      "id": "py-flask-debug",
+      "category_id": "api-key-leaks",
+      "langs": [
+        "python"
+      ],
+      "confidence": "medium",
+      "message": "Flask debug=True expone consola interactiva en produccion",
+      "pattern": "\\bdebug\\s*=\\s*True"
+    },
+    {
+      "id": "py-ssl-verify",
+      "category_id": "server-side-request-forgery",
+      "langs": [
+        "python"
+      ],
+      "confidence": "medium",
+      "message": "Verificacion TLS deshabilitada",
+      "pattern": "verify\\s*=\\s*False"
+    },
+    {
+      "id": "py-secret-hardcoded",
+      "category_id": "api-key-leaks",
+      "langs": [
+        "python"
+      ],
+      "confidence": "low",
+      "message": "Posible secreto embebido en el codigo",
+      "pattern": "(?i)(?:password|passwd|secret|api_?key|token|aws_secret)\\s*=\\s*[\"'][^\"']{6,}[\"']"
+    },
+    {
+      "id": "js-cmd-exec",
+      "category_id": "command-injection",
+      "langs": [
+        "js"
+      ],
+      "confidence": "high",
+      "message": "child_process.exec/execSync pasa por el shell",
+      "pattern": "\\bchild_process\\.(?:exec|execSync)\\s*\\(|\\b(?:exec|execSync)\\s*\\(",
+      "sources": true
+    },
+    {
+      "id": "js-code-eval",
+      "category_id": "xss-injection",
+      "langs": [
+        "js"
+      ],
+      "confidence": "high",
+      "message": "eval()/new Function() ejecuta codigo dinamico",
+      "pattern": "(?<![\\w.$])(?:eval|Function)\\s*\\(|new\\s+Function\\s*\\("
+    },
+    {
+      "id": "js-settimeout-string",
+      "category_id": "xss-injection",
+      "langs": [
+        "js"
+      ],
+      "confidence": "medium",
+      "message": "setTimeout/setInterval con string = eval implicito",
+      "pattern": "\\bset(?:Timeout|Interval)\\s*\\(\\s*[\"'`]"
+    },
+    {
+      "id": "js-xss-innerhtml",
+      "category_id": "xss-injection",
+      "langs": [
+        "js"
+      ],
+      "confidence": "high",
+      "message": "Escritura a innerHTML/outerHTML sin sanitizar = DOM XSS",
+      "pattern": "\\.(?:innerHTML|outerHTML)\\s*(?:=|\\+=)|insertAdjacentHTML\\s*\\("
+    },
+    {
+      "id": "js-xss-docwrite",
+      "category_id": "xss-injection",
+      "langs": [
+        "js"
+      ],
+      "confidence": "high",
+      "message": "document.write con datos dinamicos = XSS",
+      "pattern": "\\bdocument\\.write(?:ln)?\\s*\\("
+    },
+    {
+      "id": "js-xss-jquery",
+      "category_id": "xss-injection",
+      "langs": [
+        "js"
+      ],
+      "confidence": "medium",
+      "message": "jQuery .html() sin sanitizar",
+      "pattern": "\\$\\([^\\n)]*\\)\\s*\\.html\\s*\\(|\\.html\\s*\\(\\s*[^)'\"`]"
+    },
+    {
+      "id": "js-xss-react",
+      "category_id": "xss-injection",
+      "langs": [
+        "js"
+      ],
+      "confidence": "high",
+      "message": "dangerouslySetInnerHTML debe ir con DOMPurify",
+      "pattern": "dangerouslySetInnerHTML"
+    },
+    {
+      "id": "js-sqli-template",
+      "category_id": "sql-injection",
+      "langs": [
+        "js"
+      ],
+      "confidence": "high",
+      "message": "Query SQL con template literal interpolado o concat",
+      "pattern": "\\.(?:query|execute)\\s*\\(\\s*(?:`[^`]*\\$\\{|[\"'][^\"']*[\"']\\s*\\+)"
+    },
+    {
+      "id": "js-nosqli",
+      "category_id": "nosql-injection",
+      "langs": [
+        "js"
+      ],
+      "confidence": "medium",
+      "message": "Operador NoSQL o objeto de request pasado directo a la query",
+      "pattern": "\\$where\\b|\\.(?:find|findOne|update|remove)\\s*\\(\\s*(?:req\\.|request\\.)"
+    },
+    {
+      "id": "js-proto-pollution",
+      "category_id": "prototype-pollution",
+      "langs": [
+        "js"
+      ],
+      "confidence": "medium",
+      "message": "Acceso a __proto__/constructor.prototype en escritura",
+      "pattern": "__proto__|constructor\\s*\\[\\s*[\"']prototype"
+    },
+    {
+      "id": "js-ssrf",
+      "category_id": "server-side-request-forgery",
+      "langs": [
+        "js"
+      ],
+      "confidence": "low",
+      "message": "Peticion HTTP saliente; verificar destino",
+      "pattern": "\\b(?:axios\\.(?:get|post|put|delete)|fetch|http\\.request|https\\.request|got|request)\\s*\\(",
+      "sources": true
+    },
+    {
+      "id": "js-open-redirect",
+      "category_id": "open-redirect",
+      "langs": [
+        "js"
+      ],
+      "confidence": "high",
+      "message": "res.redirect con valor del request = open redirect",
+      "pattern": "\\.redirect\\s*\\(\\s*(?:req\\.|request\\.)"
+    },
+    {
+      "id": "js-jwt-none",
+      "category_id": "json-web-token",
+      "langs": [
+        "js"
+      ],
+      "confidence": "high",
+      "message": "JWT acepta alg 'none' o no fija algoritmos",
+      "pattern": "algorithms?\\s*:\\s*\\[\\s*[\"']none[\"']|jwt\\.decode\\s*\\([^\\n)]*\\)(?![^\\n]*verify)"
+    },
+    {
+      "id": "js-weak-random",
+      "category_id": "insecure-randomness",
+      "langs": [
+        "js"
+      ],
+      "confidence": "low",
+      "message": "Math.random() no es seguro para tokens; usar crypto.randomBytes",
+      "pattern": "\\bMath\\.random\\s*\\("
+    },
+    {
+      "id": "js-secret-hardcoded",
+      "category_id": "api-key-leaks",
+      "langs": [
+        "js"
+      ],
+      "confidence": "low",
+      "message": "Posible secreto embebido en el codigo",
+      "pattern": "(?i)(?:password|secret|api_?key|token|private_?key)\\s*[:=]\\s*[\"'][^\"']{6,}[\"']"
+    },
+    {
+      "id": "java-cmd-runtime",
+      "category_id": "command-injection",
+      "langs": [
+        "java"
+      ],
+      "confidence": "high",
+      "message": "Runtime.exec() con comando construido",
+      "pattern": "Runtime\\.getRuntime\\(\\)\\.exec\\s*\\(|new\\s+ProcessBuilder\\s*\\("
+    },
+    {
+      "id": "java-sqli-statement",
+      "category_id": "sql-injection",
+      "langs": [
+        "java"
+      ],
+      "confidence": "high",
+      "message": "Statement con query concatenada (usar PreparedStatement)",
+      "pattern": "(?:executeQuery|executeUpdate|execute)\\s*\\(\\s*[\"'][^\"']*[\"']\\s*\\+|createStatement\\s*\\(\\s*\\)"
+    },
+    {
+      "id": "java-deser",
+      "category_id": "insecure-deserialization",
+      "langs": [
+        "java"
+      ],
+      "confidence": "high",
+      "message": "Deserializacion nativa de datos no confiables = RCE",
+      "pattern": "\\.readObject\\s*\\(|new\\s+ObjectInputStream\\s*\\(|XMLDecoder\\s*\\(|\\.readUnshared\\s*\\("
+    },
+    {
+      "id": "java-xxe",
+      "category_id": "xxe-injection",
+      "langs": [
+        "java"
+      ],
+      "confidence": "medium",
+      "message": "Factory XML sin deshabilitar DTD/entidades externas",
+      "pattern": "\\b(?:DocumentBuilderFactory|SAXParserFactory|XMLInputFactory|SAXReader|TransformerFactory)\\b"
+    },
+    {
+      "id": "java-weak-crypto",
+      "category_id": "insecure-randomness",
+      "langs": [
+        "java"
+      ],
+      "confidence": "medium",
+      "message": "Algoritmo criptografico debil (MD5/SHA-1/DES/ECB)",
+      "pattern": "getInstance\\s*\\(\\s*[\"'](?:MD5|SHA-1|DES|DESede|RC4|AES/ECB)[\"']"
+    },
+    {
+      "id": "java-weak-random",
+      "category_id": "insecure-randomness",
+      "langs": [
+        "java"
+      ],
+      "confidence": "low",
+      "message": "java.util.Random no es CSPRNG; usar SecureRandom",
+      "pattern": "new\\s+Random\\s*\\(|\\bMath\\.random\\s*\\("
+    },
+    {
+      "id": "java-path-traversal",
+      "category_id": "directory-traversal",
+      "langs": [
+        "java"
+      ],
+      "confidence": "medium",
+      "message": "Ruta de archivo construida con entrada del request",
+      "pattern": "new\\s+File\\s*\\([^\\n)]*(?:request\\.getParameter|getHeader)",
+      "sources": true
+    },
+    {
+      "id": "java-xss",
+      "category_id": "xss-injection",
+      "langs": [
+        "java"
+      ],
+      "confidence": "medium",
+      "message": "Escritura directa de datos del request a la respuesta",
+      "pattern": "getWriter\\(\\)\\.(?:print|write|println)\\s*\\([^\\n)]*request\\."
+    },
+    {
+      "id": "java-ldap",
+      "category_id": "ldap-injection",
+      "langs": [
+        "java"
+      ],
+      "confidence": "medium",
+      "message": "Filtro LDAP construido por concatenacion",
+      "pattern": "\\.search\\s*\\(\\s*[^,]*,\\s*[\"'][^\"']*[\"']\\s*\\+"
+    },
+    {
+      "id": "java-ssrf",
+      "category_id": "server-side-request-forgery",
+      "langs": [
+        "java"
+      ],
+      "confidence": "low",
+      "message": "Peticion HTTP saliente; verificar destino",
+      "pattern": "new\\s+URL\\s*\\(|\\.openConnection\\s*\\(|RestTemplate|HttpClient|WebClient",
+      "sources": true
+    },
+    {
+      "id": "java-trust-all",
+      "category_id": "server-side-request-forgery",
+      "langs": [
+        "java"
+      ],
+      "confidence": "high",
+      "message": "TrustManager que acepta cualquier certificado TLS",
+      "pattern": "TrustAllCerts|X509TrustManager\\s*\\(\\s*\\)\\s*\\{|checkServerTrusted\\s*\\([^)]*\\)\\s*\\{\\s*\\}"
+    },
+    {
+      "id": "java-secret-hardcoded",
+      "category_id": "api-key-leaks",
+      "langs": [
+        "java"
+      ],
+      "confidence": "low",
+      "message": "Posible secreto embebido en el codigo",
+      "pattern": "(?i)(?:String\\s+)?(?:password|secret|apiKey|api_key|token)\\s*=\\s*[\"'][^\"']{6,}[\"']"
+    },
+    {
+      "id": "php-cmd-exec",
+      "category_id": "command-injection",
+      "langs": [
+        "php"
+      ],
+      "confidence": "high",
+      "message": "Funcion de ejecucion de comandos del sistema",
+      "pattern": "(?<![\\w>$])(?:system|exec|shell_exec|passthru|popen|proc_open|pcntl_exec)\\s*\\("
+    },
+    {
+      "id": "php-cmd-backtick",
+      "category_id": "command-injection",
+      "langs": [
+        "php"
+      ],
+      "confidence": "medium",
+      "message": "Operador backtick ejecuta comandos con variables interpoladas",
+      "pattern": "`[^`\\n]*\\$[^`\\n]*`"
+    },
+    {
+      "id": "php-code-eval",
+      "category_id": "command-injection",
+      "langs": [
+        "php"
+      ],
+      "confidence": "high",
+      "message": "eval()/assert()/create_function() ejecuta codigo PHP dinamico",
+      "pattern": "(?<![\\w>$])(?:eval|assert|create_function)\\s*\\(\\s*[^)'\\\"]*\\$|preg_replace\\s*\\(\\s*['\\\"][^'\\\"]*/[a-z]*e[a-z]*['\\\"]"
+    },
+    {
+      "id": "php-sqli-concat",
+      "category_id": "sql-injection",
+      "langs": [
+        "php"
+      ],
+      "confidence": "high",
+      "message": "Query SQL con variable interpolada/concatenada (usar sentencias preparadas)",
+      "pattern": "(?:mysqli?_query|pg_query|sqlite_query|->query|->exec|->prepare)\\s*\\([^;\\n]*(?:\\\"[^\\\"\\n]*\\$|\\.\\s*\\$)"
+    },
+    {
+      "id": "php-file-inclusion",
+      "category_id": "file-inclusion",
+      "langs": [
+        "php"
+      ],
+      "confidence": "high",
+      "message": "include/require con ruta variable = LFI/RFI",
+      "pattern": "(?<![\\w>$])(?:include|include_once|require|require_once)\\b\\s*\\(?[^;\\n]*\\$"
+    },
+    {
+      "id": "php-deser",
+      "category_id": "insecure-deserialization",
+      "langs": [
+        "php"
+      ],
+      "confidence": "high",
+      "message": "unserialize() sobre datos no confiables = inyeccion de objetos (POP chains)",
+      "pattern": "(?<![\\w>$])unserialize\\s*\\("
+    },
+    {
+      "id": "php-xxe",
+      "category_id": "xxe-injection",
+      "langs": [
+        "php"
+      ],
+      "confidence": "medium",
+      "message": "Parseo XML; verificar que no se use LIBXML_NOENT / entidades externas",
+      "pattern": "\\b(?:simplexml_load_(?:string|file)|xml_parse)\\s*\\(|->loadXML\\s*\\(|LIBXML_NOENT"
+    },
+    {
+      "id": "php-xss-echo",
+      "category_id": "xss-injection",
+      "langs": [
+        "php"
+      ],
+      "confidence": "high",
+      "message": "Salida directa de entrada de usuario sin htmlspecialchars()",
+      "pattern": "\\b(?:echo|print|printf)\\b(?![^;\\n]*htmlspecialchars)(?![^;\\n]*htmlentities)[^;\\n]*\\$_(?:GET|POST|REQUEST|COOKIE)"
+    },
+    {
+      "id": "php-path",
+      "category_id": "directory-traversal",
+      "langs": [
+        "php"
+      ],
+      "confidence": "low",
+      "message": "Acceso a archivo con ruta posiblemente controlada por el usuario",
+      "pattern": "(?<![\\w>$])(?:fopen|file_get_contents|readfile|file|unlink|file_put_contents)\\s*\\(",
+      "sources": true
+    },
+    {
+      "id": "php-open-redirect",
+      "category_id": "open-redirect",
+      "langs": [
+        "php"
+      ],
+      "confidence": "medium",
+      "message": "Cabecera Location construida con una variable",
+      "pattern": "\\bheader\\s*\\(\\s*['\\\"]Location:\\s*['\\\"]?\\s*\\.?\\s*[^)]*\\$"
+    },
+    {
+      "id": "php-ssrf",
+      "category_id": "server-side-request-forgery",
+      "langs": [
+        "php"
+      ],
+      "confidence": "low",
+      "message": "Peticion saliente; verificar que el destino no sea controlado por el usuario",
+      "pattern": "CURLOPT_URL|\\bcurl_init\\s*\\(\\s*\\$|\\bfsockopen\\s*\\(",
+      "sources": true
+    },
+    {
+      "id": "php-upload",
+      "category_id": "upload-insecure-files",
+      "langs": [
+        "php"
+      ],
+      "confidence": "medium",
+      "message": "move_uploaded_file: validar tipo por magic bytes y renombrar en servidor",
+      "pattern": "\\bmove_uploaded_file\\s*\\("
+    },
+    {
+      "id": "php-type-juggling",
+      "category_id": "type-juggling",
+      "langs": [
+        "php"
+      ],
+      "confidence": "medium",
+      "message": "Comparacion debil (==) sobre hash/token/password; usar hash_equals/===",
+      "pattern": "(?i)(?:md5|sha1|hash|password|token|hmac)[\\w\\[\\]'\\\"$>()-]*\\s*[!=]=\\s*(?!=)|(?<![=!<>])[!=]=\\s*(?!=)\\s*\\$?(?:\\w*(?:hash|token|password|hmac)\\w*)"
+    },
+    {
+      "id": "php-weak-hash",
+      "category_id": "insecure-randomness",
+      "langs": [
+        "php"
+      ],
+      "confidence": "medium",
+      "message": "Hash debil (md5/sha1); para contrasenas usar password_hash()",
+      "pattern": "(?<![\\w>$])(?:md5|sha1)\\s*\\("
+    },
+    {
+      "id": "php-weak-random",
+      "category_id": "insecure-randomness",
+      "langs": [
+        "php"
+      ],
+      "confidence": "low",
+      "message": "PRNG no criptografico; usar random_bytes()/random_int()",
+      "pattern": "(?<![\\w>$])(?:rand|mt_rand|uniqid|lcg_value)\\s*\\("
+    },
+    {
+      "id": "php-secret-hardcoded",
+      "category_id": "api-key-leaks",
+      "langs": [
+        "php"
+      ],
+      "confidence": "low",
+      "message": "Posible secreto embebido en el codigo",
+      "pattern": "(?i)\\$\\w*(?:password|passwd|secret|api_?key|token)\\w*\\s*=\\s*['\\\"][^'\\\"]{6,}['\\\"]"
+    },
+    {
+      "id": "go-cmd-shell",
+      "category_id": "command-injection",
+      "langs": [
+        "go"
+      ],
+      "confidence": "high",
+      "message": "exec.Command invocando un shell con -c",
+      "pattern": "exec\\.Command(?:Context)?\\s*\\([^\\n]*\\\"(?:/bin/)?(?:sh|bash|zsh|cmd(?:\\.exe)?|powershell)\\\"\\s*,\\s*\\\"(?:-c|/[cC])\\\""
+    },
+    {
+      "id": "go-cmd-var",
+      "category_id": "command-injection",
+      "langs": [
+        "go"
+      ],
+      "confidence": "low",
+      "message": "exec.Command con binario/argumentos variables; verificar origen",
+      "pattern": "exec\\.Command(?:Context)?\\s*\\(\\s*(?:ctx\\s*,\\s*)?[a-zA-Z_]",
+      "sources": true
+    },
+    {
+      "id": "go-sqli",
+      "category_id": "sql-injection",
+      "langs": [
+        "go"
+      ],
+      "confidence": "high",
+      "message": "Query SQL construida con concatenacion o fmt.Sprintf (usar placeholders)",
+      "pattern": "\\.(?:Query|QueryRow|Exec|QueryContext|ExecContext|QueryRowContext|Raw)\\s*\\(\\s*(?:ctx\\s*,\\s*)?(?:fmt\\.Sprintf\\s*\\(|\\\"[^\\\"\\n]*\\\"\\s*\\+)"
+    },
+    {
+      "id": "go-sqli-sprintf",
+      "category_id": "sql-injection",
+      "langs": [
+        "go"
+      ],
+      "confidence": "medium",
+      "message": "Sentencia SQL formateada con fmt.Sprintf",
+      "pattern": "(?i)fmt\\.Sprintf\\s*\\(\\s*\\\"\\s*(?:select|insert|update|delete)\\b[^\\\"\\n]*%[svdq]"
+    },
+    {
+      "id": "go-ssrf",
+      "category_id": "server-side-request-forgery",
+      "langs": [
+        "go"
+      ],
+      "confidence": "low",
+      "message": "Peticion HTTP saliente; verificar destino",
+      "pattern": "\\bhttp\\.(?:Get|Post|Head|PostForm|NewRequest(?:WithContext)?)\\s*\\(",
+      "sources": true
+    },
+    {
+      "id": "go-path",
+      "category_id": "directory-traversal",
+      "langs": [
+        "go"
+      ],
+      "confidence": "low",
+      "message": "Acceso a archivo con ruta posiblemente controlada por el usuario",
+      "pattern": "\\b(?:os\\.(?:Open|OpenFile|ReadFile|Create|Remove)|ioutil\\.ReadFile|http\\.ServeFile)\\s*\\(",
+      "sources": true
+    },
+    {
+      "id": "go-xss-template",
+      "category_id": "xss-injection",
+      "langs": [
+        "go"
+      ],
+      "confidence": "medium",
+      "message": "template.HTML/JS/URL desactiva el auto-escape; o se usa text/template para HTML",
+      "pattern": "\\btemplate\\.(?:HTML|JS|URL|HTMLAttr|CSS)\\s*\\(|\\\"text/template\\\""
+    },
+    {
+      "id": "go-xss-write",
+      "category_id": "xss-injection",
+      "langs": [
+        "go"
+      ],
+      "confidence": "medium",
+      "message": "Entrada de usuario escrita directamente en la respuesta",
+      "pattern": "\\b(?:fmt\\.Fprintf?|io\\.WriteString)\\s*\\(\\s*w\\s*,[^\\n]*(?:FormValue|URL\\.Query|Header\\.Get)"
+    },
+    {
+      "id": "go-open-redirect",
+      "category_id": "open-redirect",
+      "langs": [
+        "go"
+      ],
+      "confidence": "medium",
+      "message": "http.Redirect con destino tomado del request",
+      "pattern": "\\bhttp\\.Redirect\\s*\\([^\\n]*(?:FormValue|URL\\.Query|Header\\.Get)"
+    },
+    {
+      "id": "go-tls-skip",
+      "category_id": "server-side-request-forgery",
+      "langs": [
+        "go"
+      ],
+      "confidence": "high",
+      "message": "InsecureSkipVerify deshabilita la validacion TLS",
+      "pattern": "InsecureSkipVerify\\s*:\\s*true"
+    },
+    {
+      "id": "go-weak-crypto",
+      "category_id": "insecure-randomness",
+      "langs": [
+        "go"
+      ],
+      "confidence": "medium",
+      "message": "Primitiva criptografica debil (MD5/SHA1/DES/RC4)",
+      "pattern": "\\b(?:md5|sha1)\\.(?:New|Sum)\\s*\\(|\\b(?:des|rc4)\\.New\\w*\\s*\\(|\\\"crypto/(?:md5|sha1|des|rc4)\\\""
+    },
+    {
+      "id": "go-weak-random",
+      "category_id": "insecure-randomness",
+      "langs": [
+        "go"
+      ],
+      "confidence": "low",
+      "message": "math/rand no es CSPRNG; usar crypto/rand",
+      "pattern": "\\\"math/rand\\\"|\\brand\\.(?:Intn|Int|Int63|Float64|Seed|Perm)\\s*\\("
+    },
+    {
+      "id": "go-secret-hardcoded",
+      "category_id": "api-key-leaks",
+      "langs": [
+        "go"
+      ],
+      "confidence": "low",
+      "message": "Posible secreto embebido en el codigo",
+      "pattern": "(?i)\\b\\w*(?:password|passwd|secret|apikey|api_key|token)\\w*\\s*(?::=|=)\\s*\\\"[^\\\"]{6,}\\\""
+    }
+  ]
+}
