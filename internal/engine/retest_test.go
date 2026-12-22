@@ -758,3 +758,30 @@ func TestPlannerDirectivesInjected(t *testing.T) {
 		t.Fatalf("planner directives not marked consumed: %d pending", len(pend))
 	}
 }
+
+// TestWorkerInterruptedBySteering guards that a running worker stops at its next
+// step when the operator posts a directive, handing control back to the planner
+// (without consuming the directive — the planner does that).
+func TestWorkerInterruptedBySteering(t *testing.T) {
+	ctx := context.Background()
+	// The fake provider returns an empty response; if the worker reached it the
+	// loop would end without the "Interrupted" report, failing the assertion
+	// below — so the directive must short-circuit first.
+	fp := &fakeProvider{}
+	eng, st, _, task := retestEngine(t, fp)
+	st.AddDirective(ctx, domain.Directive{TaskID: task.ID, Text: "switch to the admin panel", By: "op"})
+	a := &agent{eng: eng, task: task, provider: fp, providerName: "x",
+		objective: "scan ports", started: time.Now()}
+
+	report, err := a.workerLoop(ctx)
+	if err != nil {
+		t.Fatalf("workerLoop: %v", err)
+	}
+	if !strings.Contains(report, "Interrupted") {
+		t.Fatalf("expected interrupted report, got %q", report)
+	}
+	// The directive stays pending for the planner to consume.
+	if pend, _ := st.ListDirectives(ctx, task.ID, true); len(pend) != 1 {
+		t.Fatalf("worker should not consume the directive; pending=%d", len(pend))
+	}
+}

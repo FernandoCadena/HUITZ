@@ -299,6 +299,18 @@ func (a *agent) workerLoop(ctx context.Context) (string, error) {
 		if st := guard.CheckBudget(a.task.Budget, a.task.Spent, time.Since(a.started)); !st.OK {
 			return "stopped (task budget): " + st.Reason, nil
 		}
+		// Operator steering lands immediately: if the human posted a directive
+		// while this worker was running, stop and hand control back so the planner
+		// drains the directive and re-plans with it. We only peek (not consume);
+		// the planner consumes.
+		if pend, _ := e.Store.ListDirectives(ctx, a.task.ID, true); len(pend) > 0 {
+			e.audit(ctx, a.task, "worker.interrupted", "stopped for operator steering", nil)
+			return "Interrupted: the operator sent new steering. Returning to the planner so it can apply the directive before continuing.", nil
+		}
+		// A cooperative stop also applies mid-worker (pause/cancel).
+		if s, _ := e.Store.GetTaskState(ctx, a.task.ID); s == domain.TaskPaused || s == domain.TaskCanceled {
+			return "stopped by operator", nil
+		}
 		wrole := "worker"
 		if a.profileName != "" {
 			wrole = "worker:" + a.profileName
