@@ -13,8 +13,12 @@ import "time"
 // exactly one company, which keeps one authorized engagement isolated from the
 // next.
 type Company struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// SourceDir is the engagement's authorized source-code tree. When set, tasks
+	// in this engagement may run a SAST (code-review) pass over it; the task's
+	// create form offers a toggle to enable that pass.
+	SourceDir string    `json:"source_dir,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 

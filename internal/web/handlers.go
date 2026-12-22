@@ -477,6 +477,18 @@ func (s *Server) postCompany(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/companies/"+c.ID)
 }
 
+// postCompanySource sets (or clears) an engagement's authorized source tree for
+// the optional SAST code-review pass.
+func (s *Server) postCompanySource(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	dir := strings.TrimSpace(r.PostFormValue("source_dir"))
+	if err := s.Store.SetCompanySourceDir(r.Context(), id, dir); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not save the source directory.")
+		return
+	}
+	redirect(w, r, "/companies/"+id)
+}
+
 type companyData struct {
 	Company  domain.Company
 	Scope    []domain.ScopeRule
@@ -608,13 +620,17 @@ func (s *Server) postTask(w http.ResponseWriter, r *http.Request) {
 	if v, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("budget_tool_calls"))); err == nil && v > 0 {
 		budget.ToolCalls = v
 	}
-	// Optional source tree for a SAST pre-pass. When given, the task starts in the
-	// code-review phase: scan the code first, validate the findings dynamically,
-	// then run the normal pentest flow.
-	sourceDir := strings.TrimSpace(r.PostFormValue("source_dir"))
+	// Optional SAST pre-pass. The source tree belongs to the ENGAGEMENT; the task
+	// form offers a toggle to enable the code review for this task. When enabled
+	// (and the engagement has a source dir), the task starts in the code-review
+	// phase: scan the code, validate findings dynamically, then the normal flow.
+	sourceDir := ""
 	phase := domain.Phase("")
-	if sourceDir != "" {
-		phase = domain.PhaseCodeReview
+	if r.PostFormValue("run_sast") == "1" {
+		if company, _ := s.Store.GetCompany(ctx, companyID); company.SourceDir != "" {
+			sourceDir = company.SourceDir
+			phase = domain.PhaseCodeReview
+		}
 	}
 	task, err := s.Store.CreateTask(ctx, domain.Task{
 		CompanyID:    companyID,

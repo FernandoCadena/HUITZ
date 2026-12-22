@@ -212,6 +212,17 @@
   </section>
 
   <section class="panel">
+    <h2>Source code (SAST) <span class="muted">optional</span></h2>
+    <p class="hint">Path to an AUTHORIZED source tree on this host. When set, each new task can enable a <strong>code review (SAST)</strong> that scans the code first, then validates the findings dynamically before the normal pentest.</p>
+    <form method="post" action="/companies/{{.Data.Company.ID}}/source" class="row">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="text" name="source_dir" value="{{.Data.Company.SourceDir}}" placeholder="/home/op/target-app">
+      <button type="submit" class="primary">Save</button>
+    </form>
+    {{if .Data.Company.SourceDir}}<p class="muted">Current: <code>{{.Data.Company.SourceDir}}</code> — SAST can be enabled per task below. Clear the field and save to disable.</p>{{end}}
+  </section>
+
+  <section class="panel">
     <h2>Launch autonomous task</h2>
     <form method="post" action="/tasks">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -231,8 +242,17 @@
         </div>
       </fieldset>
       <p class="hint">Leave skills unchecked to enable ALL of them (full methodology).</p>
-      <label>Source code for SAST <span class="muted">(optional; absolute path to an AUTHORIZED source tree on this host)</span><input type="text" name="source_dir" placeholder="/home/op/target-app"></label>
-      <p class="hint">When set, the task starts with a <strong>code review (SAST)</strong>: it scans the source, records SAST findings, validates them dynamically (DAST), then runs the normal pentest flow.</p>
+      {{if .Data.Company.SourceDir}}
+      <label>SAST code review
+        <select name="run_sast">
+          <option value="0">Disabled — dynamic pentest only</option>
+          <option value="1">Enabled — review code first, then validate dynamically</option>
+        </select>
+      </label>
+      <p class="hint">Enabled: the task starts with a <strong>code review (SAST)</strong> over the engagement's source (<code>{{.Data.Company.SourceDir}}</code>), records SAST findings, validates them dynamically (DAST), then runs the normal pentest flow.</p>
+      {{else}}
+      <p class="hint">SAST code review is unavailable: set the engagement's source code below to enable it per task.</p>
+      {{end}}
       <div class="row">
         <label>Turn budget <span class="muted">(blank = default)</span><input type="number" name="budget_turns" min="1" placeholder="1000"></label>
         <label>Tool-call budget <span class="muted">(blank = default)</span><input type="number" name="budget_tool_calls" min="1" placeholder="500"></label>

@@ -57,6 +57,7 @@ func migrate(db *sql.DB) error {
 		`ALTER TABLE tasks ADD COLUMN phase TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE tasks ADD COLUMN source_dir TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE findings ADD COLUMN kind TEXT NOT NULL DEFAULT 'dast'`,
+		`ALTER TABLE companies ADD COLUMN source_dir TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, q := range alters {
 		if _, err := db.Exec(q); err != nil && !strings.Contains(err.Error(), "duplicate column") {
@@ -104,14 +105,21 @@ func (s *Store) CreateCompany(ctx context.Context, name string) (domain.Company,
 func (s *Store) GetCompany(ctx context.Context, id string) (domain.Company, error) {
 	var c domain.Company
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id,name,created_at FROM companies WHERE id=?`, id).
-		Scan(&c.ID, &c.Name, &c.CreatedAt)
+		`SELECT id,name,source_dir,created_at FROM companies WHERE id=?`, id).
+		Scan(&c.ID, &c.Name, &c.SourceDir, &c.CreatedAt)
 	return c, err
+}
+
+// SetCompanySourceDir sets (or clears) an engagement's authorized source tree.
+func (s *Store) SetCompanySourceDir(ctx context.Context, id, dir string) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE companies SET source_dir=? WHERE id=?`, dir, id)
+	return err
 }
 
 func (s *Store) ListCompanies(ctx context.Context) ([]domain.Company, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id,name,created_at FROM companies ORDER BY created_at DESC`)
+		`SELECT id,name,source_dir,created_at FROM companies ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +127,7 @@ func (s *Store) ListCompanies(ctx context.Context) ([]domain.Company, error) {
 	var out []domain.Company
 	for rows.Next() {
 		var c domain.Company
-		if err := rows.Scan(&c.ID, &c.Name, &c.CreatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.SourceDir, &c.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
