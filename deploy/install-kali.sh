@@ -215,22 +215,49 @@ fi
 
 if [[ $ARSENAL -eq 1 ]]; then
   echo "==> Installing arsenal tools (AD / internal / code-audit; best-effort)"
-  # apt packages present in Kali's repos. Failures are non-fatal.
-  apt-get update -qq >/dev/null 2>&1 || true
-  for pkg in netexec crackmapexec python3-impacket impacket-scripts bloodhound.py \
-             responder kerbrute ldap-utils smbclient enum4linux-ng evil-winrm \
-             seclists radare2 gdb apktool jadx; do
-    apt-get install -y "$pkg" >/dev/null 2>&1 && echo "    apt: $pkg" || true
+  echo "    (checking what is already present first — nothing reinstalled)"
+  updated=0
+  # apt packages present in Kali's repos, each paired with the binary that proves
+  # it is already installed ("pkg:binary"). If the binary is on PATH we skip the
+  # package entirely so apt is only run for what is genuinely missing. Some
+  # packages (ldap-utils, seclists) are wordlist/util bundles — a representative
+  # file/binary stands in.
+  for entry in netexec:netexec crackmapexec:crackmapexec python3-impacket:impacket \
+               impacket-scripts:impacket-smbserver bloodhound.py:bloodhound-python \
+               responder:responder kerbrute:kerbrute ldap-utils:ldapsearch \
+               smbclient:smbclient enum4linux-ng:enum4linux-ng evil-winrm:evil-winrm \
+               seclists:seclists radare2:radare2 gdb:gdb apktool:apktool jadx:jadx; do
+    pkg="${entry%%:*}"; bin="${entry##*:}"
+    if command -v "$bin" >/dev/null 2>&1; then
+      echo "    found: $bin ($(command -v "$bin")) — skip $pkg"
+      continue
+    fi
+    # seclists has no binary; check the common wordlist path before installing.
+    if [ "$pkg" = "seclists" ] && [ -d /usr/share/seclists ]; then
+      echo "    found: /usr/share/seclists — skip seclists"
+      continue
+    fi
+    if [ "$updated" -eq 0 ]; then apt-get update -qq >/dev/null 2>&1 || true; updated=1; fi
+    apt-get install -y "$pkg" >/dev/null 2>&1 && echo "    apt: installed $pkg" || echo "    (apt: $pkg not available)"
   done
-  # pipx tools (isolated, global so the service user can run them).
-  if command -v pipx >/dev/null 2>&1 || apt-get install -y pipx >/dev/null 2>&1; then
-    for t in certipy-ad semgrep; do
-      pipx install --global "$t" >/dev/null 2>&1 && echo "    pipx: $t" || true
-    done
+  # pipx tools (isolated, global so the service user can run them). "tool:binary".
+  for entry in certipy-ad:certipy semgrep:semgrep; do
+    t="${entry%%:*}"; bin="${entry##*:}"
+    if command -v "$bin" >/dev/null 2>&1; then
+      echo "    found: $bin ($(command -v "$bin")) — skip $t"
+      continue
+    fi
+    if command -v pipx >/dev/null 2>&1 || apt-get install -y pipx >/dev/null 2>&1; then
+      pipx install --global "$t" >/dev/null 2>&1 && echo "    pipx: installed $t" || echo "    (pipx: $t failed)"
+    fi
+  done
+  # trufflehog (official installer) — only if missing.
+  if command -v trufflehog >/dev/null 2>&1; then
+    echo "    found: trufflehog ($(command -v trufflehog)) — skip"
+  else
+    curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/main/scripts/install.sh 2>/dev/null | sh -s -- -b /usr/local/bin >/dev/null 2>&1 \
+      && echo "    installed trufflehog" || echo "    (trufflehog install skipped)"
   fi
-  # trufflehog (official installer) — best effort.
-  command -v trufflehog >/dev/null 2>&1 || \
-    curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/main/scripts/install.sh 2>/dev/null | sh -s -- -b /usr/local/bin >/dev/null 2>&1 || true
   echo "    (heavy tools — ghidra, sliver, frida — install manually if needed)"
 fi
 
