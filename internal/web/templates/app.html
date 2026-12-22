@@ -313,6 +313,33 @@
     </details>
   </p>
 
+  <section class="panel">
+    <h2>LLM activity <span class="muted">({{len .Data.LLMActivity}})</span></h2>
+    <p class="hint">What the engine is sending to and getting back from the model, newest first. If a request sits here without a reply while the task is running, the model call is stuck.</p>
+    {{if .Data.LLMWaiting}}
+      <div class="flash {{if gt .Data.LLMWaitSecs 90}}err{{else}}ok{{end}}">
+        {{if gt .Data.LLMWaitSecs 90}}⚠ Posible atasco:{{else}}⏳ En curso:{{end}}
+        esperando respuesta del modelo desde hace <strong>{{.Data.LLMWaitSecs}}s</strong> — {{.Data.LLMLast}}
+        {{if gt .Data.LLMWaitSecs 90}}<br><span class="muted">Si no avanza: revisa que el endpoint LLM responde (Settings → Test), baja el modelo si es local, o pausa y reintenta la task.</span>{{end}}
+      </div>
+    {{else if .Data.LLMLast}}
+      <p>Último: <strong>{{.Data.LLMLast}}</strong></p>
+    {{end}}
+    {{if .Data.LLMActivity}}
+      <table class="audit">
+        <tbody>
+        {{range .Data.LLMActivity}}
+          <tr>
+            <td class="muted">{{fmtTime .At}}</td>
+            <td><span class="badge {{if eq .Kind "llm.request"}}sev-info{{else if eq .Kind "llm.error"}}sev-high{{else if eq .Kind "llm.fallback"}}sev-medium{{else if eq .Kind "llm.retry"}}sev-medium{{else}}done{{end}}">{{.Kind}}</span></td>
+            <td>{{.Message}}{{if .Fields.dur_ms}} <span class="muted">({{.Fields.in_tok}}→{{.Fields.out_tok}} tok)</span>{{end}}</td>
+          </tr>
+        {{end}}
+        </tbody>
+      </table>
+    {{else}}<p class="muted">No model activity recorded yet for this task.</p>{{end}}
+  </section>
+
   <section class="panel" id="live-console" data-task="{{.Data.Task.ID}}" data-active="{{if .Refresh}}1{{else}}0{{end}}">
     <h2>Live console <span id="live-status" class="badge">connecting…</span></h2>
     <p class="hint">Real-time command output over a live stream. Without JavaScript this page auto-reloads instead.</p>

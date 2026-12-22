@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -428,7 +429,7 @@ func (a *agent) loop(ctx context.Context) error {
 		// inject them into the context so the run can be redirected live.
 		a.drainDirectives(ctx)
 
-		resp, prov, pname, err := e.chatWithFallback(ctx, a.task, a.providerName, a.provider, llm.Request{
+		resp, prov, pname, err := e.chatWithFallback(ctx, a.task, "agent", a.providerName, a.provider, llm.Request{
 			System:    system,
 			Messages:  a.messages,
 			Tools:     agentTools(),
@@ -769,13 +770,16 @@ func (a *agent) drainDirectives(ctx context.Context) {
 // provider before giving up — so one dead model in the pool does not kill the
 // task. It reports health and returns the provider/name actually used so the
 // caller can keep using it.
-func (e *Engine) chatWithFallback(ctx context.Context, task domain.Task, provName string, prov llm.Provider, req llm.Request) (llm.Response, llm.Provider, string, error) {
+func (e *Engine) chatWithFallback(ctx context.Context, task domain.Task, role, provName string, prov llm.Provider, req llm.Request) (llm.Response, llm.Provider, string, error) {
 	onRetry := func(n int, err error) {
 		e.audit(ctx, task, "llm.retry", fmt.Sprintf("transient LLM error (attempt %d): %s", n, err.Error()), nil)
 	}
+	e.auditLLMReq(ctx, task, role, prov.Model(), len(req.Tools))
+	start := time.Now()
 	resp, err := chatWithRetry(ctx, prov, req, onRetry)
 	if err == nil {
 		e.reportLLM(provName, true)
+		e.auditLLMResp(ctx, task, role, prov.Model(), time.Since(start), resp, nil)
 		return resp, prov, provName, nil
 	}
 	e.reportLLM(provName, false)
@@ -783,10 +787,48 @@ func (e *Engine) chatWithFallback(ctx context.Context, task domain.Task, provNam
 		e.audit(ctx, task, "llm.fallback", "provider failed, falling back to "+altName+": "+err.Error(), map[string]string{"from": prov.Model(), "to": alt.Model()})
 		if r2, e2 := chatWithRetry(ctx, alt, req, onRetry); e2 == nil {
 			e.reportLLM(altName, true)
+			e.auditLLMResp(ctx, task, role, alt.Model(), time.Since(start), r2, nil)
 			return r2, alt, altName, nil
 		}
 	}
+	e.auditLLMResp(ctx, task, role, prov.Model(), time.Since(start), llm.Response{}, err)
 	return resp, prov, provName, err
+}
+
+// auditLLMReq records that a request was sent to the model, so the LLM-activity
+// panel can show what is in flight and flag a call that never came back (a
+// stall). Keep this cheap: it is on the hot path of every turn.
+func (e *Engine) auditLLMReq(ctx context.Context, task domain.Task, role, model string, nTools int) {
+	e.audit(ctx, task, "llm.request", "→ "+role+" asking "+model, map[string]string{
+		"role": role, "model": model, "tools": strconv.Itoa(nTools),
+	})
+}
+
+// auditLLMResp records the model's reply (or the failure), with timing, tokens,
+// stop reason and the tools it asked to run — the signal for "is it progressing
+// or stuck".
+func (e *Engine) auditLLMResp(ctx context.Context, task domain.Task, role, model string, dur time.Duration, resp llm.Response, callErr error) {
+	if callErr != nil {
+		e.audit(ctx, task, "llm.response", "✗ "+role+" call failed after "+dur.Round(time.Millisecond).String()+": "+callErr.Error(),
+			map[string]string{"role": role, "model": model, "dur_ms": strconv.FormatInt(dur.Milliseconds(), 10), "error": "1"})
+		return
+	}
+	var tools []string
+	for _, tc := range resp.ToolCalls {
+		tools = append(tools, tc.Name)
+	}
+	note := "← " + role + " replied in " + dur.Round(time.Millisecond).String()
+	if len(tools) > 0 {
+		note += " · wants: " + strings.Join(tools, ", ")
+	} else if resp.StopReason != "" {
+		note += " · " + resp.StopReason
+	}
+	e.audit(ctx, task, "llm.response", note, map[string]string{
+		"role": role, "model": model,
+		"dur_ms": strconv.FormatInt(dur.Milliseconds(), 10),
+		"in_tok": strconv.Itoa(resp.Usage.InputTokens), "out_tok": strconv.Itoa(resp.Usage.OutputTokens),
+		"stop": resp.StopReason, "tools": strings.Join(tools, ","),
+	})
 }
 
 // fallbackProvider returns a pool/override provider whose model differs from

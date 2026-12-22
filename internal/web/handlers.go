@@ -570,6 +570,39 @@ type taskData struct {
 	Conclusions         []domain.Conclusion
 	Transitions         []domain.PhaseTransition
 	HasPendingApprovals bool
+	// LLMActivity is the recent model traffic (llm.* events), newest first, so the
+	// operator can watch what the engine is sending/receiving and spot a stall.
+	LLMActivity []domain.AuditEvent
+	// LLMWaiting is set when the newest LLM event is a request with no reply yet
+	// (a call in flight); LLMWaitSecs is how long it has been waiting.
+	LLMWaiting  bool
+	LLMWaitSecs int
+	LLMLast     string // human summary of the latest LLM event
+}
+
+// buildLLMActivity extracts the recent model traffic from the audit log and
+// decides whether a call looks stuck (a request with no response while the task
+// is still running).
+func buildLLMActivity(audit []domain.AuditEvent, taskState domain.TaskState) (acts []domain.AuditEvent, waiting bool, waitSecs int, last string) {
+	for _, a := range audit {
+		if strings.HasPrefix(a.Kind, "llm.") {
+			acts = append(acts, a)
+		}
+	}
+	// audit comes newest-first from the store; the first llm.* is the latest.
+	if len(acts) == 0 {
+		return acts, false, 0, ""
+	}
+	latest := acts[0]
+	last = latest.Message
+	if len(acts) > 40 {
+		acts = acts[:40]
+	}
+	if latest.Kind == "llm.request" && taskState == domain.TaskRunning {
+		waiting = true
+		waitSecs = int(time.Since(latest.At).Seconds())
+	}
+	return acts, waiting, waitSecs, last
 }
 
 func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
@@ -650,12 +683,14 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	case domain.TaskBlocked:
 		refresh = 8
 	}
+	llmActs, llmWaiting, llmWaitSecs, llmLast := buildLLMActivity(audit, t.State)
 	s.render(w, r, "task", view{Title: "Task", Refresh: refresh, Data: taskData{
 		Task: t, Company: company, Intents: intents, Commands: commands,
 		Findings: tf, Approvals: approvals, Audit: audit,
 		Evidence: ev, EvTotal: evTotal, EvOK: evOK, EvProblem: evProblem, Retests: retests,
 		Coverage: coverage, Questions: questions, OOB: oobs, Directives: directives,
 		Conclusions: conclusions, Transitions: transitions, HasPendingApprovals: hasPending,
+		LLMActivity: llmActs, LLMWaiting: llmWaiting, LLMWaitSecs: llmWaitSecs, LLMLast: llmLast,
 	}})
 }
 

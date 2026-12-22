@@ -38,7 +38,7 @@ func (e *Engine) runPlannerWorker(ctx context.Context, p *planner) error {
 			return nil
 		}
 
-		resp, prov, pname, err := e.chatWithFallback(ctx, p.task, p.providerName, p.provider, llm.Request{
+		resp, prov, pname, err := e.chatWithFallback(ctx, p.task, "planner", p.providerName, p.provider, llm.Request{
 			System:    p.systemPrompt(ctx),
 			Messages:  p.messages,
 			Tools:     plannerToolSpecs,
@@ -289,6 +289,12 @@ func (a *agent) workerLoop(ctx context.Context) (string, error) {
 		if st := guard.CheckBudget(a.task.Budget, a.task.Spent, time.Since(a.started)); !st.OK {
 			return "stopped (task budget): " + st.Reason, nil
 		}
+		wrole := "worker"
+		if a.profileName != "" {
+			wrole = "worker:" + a.profileName
+		}
+		e.auditLLMReq(ctx, a.task, wrole, a.provider.Model(), len(workerToolSpecs))
+		wstart := time.Now()
 		resp, err := a.provider.Chat(ctx, llm.Request{
 			System:    a.workerSystemPrompt(ctx),
 			Messages:  a.messages,
@@ -297,9 +303,11 @@ func (a *agent) workerLoop(ctx context.Context) (string, error) {
 		})
 		if err != nil {
 			e.reportLLM(a.providerName, false)
+			e.auditLLMResp(ctx, a.task, wrole, a.provider.Model(), time.Since(wstart), llm.Response{}, err)
 			return "", err
 		}
 		e.reportLLM(a.providerName, true)
+		e.auditLLMResp(ctx, a.task, wrole, a.provider.Model(), time.Since(wstart), resp, nil)
 		a.task.Spent.Turns++
 		a.task.Spent.Tokens += resp.Usage.Total()
 		// A parallel worker must not write the shared task's spend concurrently;

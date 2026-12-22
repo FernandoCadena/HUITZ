@@ -689,7 +689,7 @@ func TestChatWithFallback(t *testing.T) {
 	e.Provider = func(string) (llm.Provider, error) { return good, nil } // used as the fallback via providerFor
 	bad := &errProvider{model: "bad-model"}
 
-	resp, prov, name, err := e.chatWithFallback(ctx, task, "bad", bad, llm.Request{})
+	resp, prov, name, err := e.chatWithFallback(ctx, task, "agent", "bad", bad, llm.Request{})
 	if err != nil {
 		t.Fatalf("fallback should succeed via the pool, got err %v", err)
 	}
