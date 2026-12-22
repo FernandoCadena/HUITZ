@@ -202,10 +202,17 @@ summary{cursor:pointer}
 /* Overflow safety: long unbroken strings (URLs, hashes, argv, JSON) must wrap
    inside their section rather than spill out of it. */
 .panel{overflow:hidden}
-table td, table th{overflow-wrap:anywhere; word-break:break-word}
+/* overflow-wrap:anywhere breaks a token only when it would otherwise overflow;
+   word-break:break-word is too aggressive and shatters short keys/timestamps in
+   narrow columns, so it is NOT used globally. */
+table td, table th{overflow-wrap:anywhere}
 .live-cmd, .transition, .legend, p, li, blockquote, summary{overflow-wrap:anywhere}
 blockquote{word-break:break-word}
 .badge{white-space:nowrap}
+/* Short machine keys and timestamps keep to one line so they claim their natural
+   column width (only the message/value columns wrap). Code boxes still wrap. */
+table.audit td:first-child{white-space:nowrap}
+table td code:not(.codecell){white-space:nowrap}
 /* A monospace box for code-like text (commands, JSON, errors, hashes) shown in a
    table cell or inline — keeps "code" in a code box instead of raw prose. */
 .codecell{font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace; font-size:.85em;
