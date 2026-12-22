@@ -332,6 +332,20 @@ type dashboardData struct {
 	Lessons          []domain.Lesson
 	PendingApprovals int
 	Stats            statsData
+	Active           []activeTaskView
+}
+
+// activeTaskView summarizes a running/blocked/paused task for the dashboard's
+// engine-health strip: its latest model activity and whether it looks stuck.
+type activeTaskView struct {
+	ID      string
+	Goal    string
+	Company string
+	State   string
+	Phase   string
+	LastLLM string
+	AgoSecs int
+	Stuck   bool
 }
 
 // statsData aggregates engagement activity for the dashboard.
@@ -362,16 +376,51 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
 		stats.Turns += t.Spent.Turns
 		stats.TaskStates[string(t.State)]++
 	}
+	// Engine-health strip: for each active task, surface its latest model activity
+	// and flag a stall — so the operator spots a stuck run without opening it.
+	cname := map[string]string{}
+	for _, c := range companies {
+		cname[c.ID] = c.Name
+	}
+	var active []activeTaskView
+	for _, t := range tasks {
+		if t.State != domain.TaskRunning && t.State != domain.TaskBlocked && t.State != domain.TaskPaused {
+			continue
+		}
+		au, _ := s.Store.ListAudit(ctx, t.ID, 60)
+		_, waiting, waitSecs, last := buildLLMActivity(au, t.State)
+		ago := waitSecs
+		if !waiting {
+			for _, a := range au {
+				if strings.HasPrefix(a.Kind, "llm.") {
+					ago = int(time.Since(a.At).Seconds())
+					break
+				}
+			}
+		}
+		active = append(active, activeTaskView{
+			ID: t.ID, Goal: t.Goal, Company: cname[t.CompanyID], State: string(t.State),
+			Phase: string(t.Phase), LastLLM: last, AgoSecs: ago, Stuck: waiting && waitSecs > 90,
+		})
+		if len(active) >= 12 {
+			break
+		}
+	}
+
 	if len(tasks) > 10 {
 		tasks = tasks[:10]
 	}
 	agents, _ := s.Store.ListAgents(ctx)
 	lessons, _ := s.Store.ListLessons(ctx, false)
 	pending, _ := s.Store.ListApprovals(ctx, "", true)
-	s.render(w, r, "dashboard", view{Title: "Dashboard", Data: dashboardData{
+	refresh := 0
+	if len(active) > 0 {
+		refresh = 10 // keep the health strip fresh while work is in flight
+	}
+	s.render(w, r, "dashboard", view{Title: "Dashboard", Refresh: refresh, Data: dashboardData{
 		Companies: companies, Tasks: tasks, Findings: findings, SevCount: sev,
 		Skills: s.Skills.List(), Agents: agents, Lessons: lessons,
-		PendingApprovals: len(pending), Stats: stats,
+		PendingApprovals: len(pending), Stats: stats, Active: active,
 	}})
 }
 

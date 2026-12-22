@@ -16,6 +16,30 @@
   </section>
   {{end}}
 
+  {{if .Data.Active}}
+  <section class="panel">
+    <h2>Active tasks &amp; engine health <span class="muted">({{len .Data.Active}})</span></h2>
+    <p class="hint">Tasks in flight and their latest model activity. ⚠ marks a task whose LLM call has been waiting too long (likely stuck).</p>
+    <table class="list">
+      <thead><tr><th>State</th><th>Task</th><th>Engagement</th><th>Phase</th><th>Last LLM activity</th></tr></thead>
+      <tbody>
+      {{range .Data.Active}}
+        <tr{{if .Stuck}} class="rowoff"{{end}}>
+          <td><span class="badge {{.State}}">{{.State}}</span></td>
+          <td><a href="/tasks/{{.ID}}"><strong>{{.Goal}}</strong></a></td>
+          <td class="muted">{{.Company}}</td>
+          <td>{{if .Phase}}{{.Phase}}{{else}}recon{{end}}</td>
+          <td>
+            {{if .Stuck}}<span class="badge sev-high">⚠ stuck {{.AgoSecs}}s</span> {{else if .LastLLM}}<span class="muted">{{.AgoSecs}}s ago</span> {{end}}
+            {{if .LastLLM}}{{.LastLLM}}{{else}}<span class="muted">no model activity yet</span>{{end}}
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </section>
+  {{end}}
+
   <section class="grid">
     <div class="tile"><span class="num">{{len .Data.Companies}}</span><span class="lbl">Engagements</span></div>
     <div class="tile"><span class="num">{{.Data.Stats.Tasks}}</span><span class="lbl">Tasks</span></div>
