@@ -159,6 +159,8 @@ RULES OF ENGAGEMENT
 	for _, s := range a.scopeRulesText(ctx) {
 		b.WriteString("  - " + s + "\n")
 	}
+	b.WriteString("\nOPSEC\n")
+	b.WriteString(opsecGuidance(a.eng.Cfg.UserAgent))
 	if skillsText := a.enabledSkillsText(); skillsText != "" {
 		b.WriteString("\nSKILLS AVAILABLE (load with load_skill before applying)\n")
 		b.WriteString(skillsText)

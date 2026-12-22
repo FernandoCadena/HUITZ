@@ -117,6 +117,9 @@ METHOD
 	b.WriteString("\nWEB TARGETS — SCHEME, HOST, PORT\n")
 	b.WriteString(webTargetGuidance())
 
+	b.WriteString("\nOPSEC (operate like a careful, authorized tester)\n")
+	b.WriteString(opsecGuidance(a.eng.Cfg.UserAgent))
+
 	b.WriteString("\nTOOL CATALOG (Kali suite; ✓ = installed on this host, prefer these)\n")
 	b.WriteString(toolCatalogText())
 
@@ -416,6 +419,23 @@ func pathsGuidance(execMode string, privileged bool) string {
 	} else {
 		b.WriteString("- No standard wordlist directory was found; if a tool needs a wordlist, ask the operator for its path (ask_operator) instead of guessing.\n")
 	}
+	return b.String()
+}
+
+// opsecGuidance tells the agent to operate like a careful authorized tester:
+// blend in, send targeted payloads, and adapt them when blocked — instead of
+// hammering tool-default traffic. It is OpSec for an authorized engagement, not
+// evasion for its own sake; the scope/approval guardrails still apply.
+func opsecGuidance(ua string) string {
+	var b strings.Builder
+	if ua != "" {
+		b.WriteString("- Traffic blends in: the egress proxy already rewrites the User-Agent on every request to a generic browser value (\"" + clip(ua, 60) + "\"), so you do NOT need to set -A/--user-agent yourself for proxied HTTP. If a tool bypasses the proxy, still pass a generic UA.\n")
+	} else {
+		b.WriteString("- Set a generic, realistic User-Agent on web tools (curl -A, ffuf -H, nikto -useragent, sqlmap --random-agent) instead of leaving the tool default, which announces a scanner.\n")
+	}
+	b.WriteString("- Prefer specific, targeted payloads over broad noisy sweeps: craft a request for the exact parameter/endpoint you are testing, confirm with a single probe, then expand only if it is promising. Reserve full fuzzers/brute-forcers for when a surface clearly warrants them.\n")
+	b.WriteString("- Adapt when blocked: on a WAF/403/406/429 or an obvious filter, do NOT repeat the same payload. Mutate it — change encoding (URL, double-URL, unicode, HTML-entity), alter case, swap keywords for equivalents, break tokens with comments, or move it to another parameter/header/verb — and slow down. Escalate payload complexity only as the target's responses justify. The offensive-waf-bypass skill has concrete techniques.\n")
+	b.WriteString("- Pace yourself: avoid the most aggressive tool defaults (very high threads/rates) unless the engagement calls for it; a slower, precise pass is quieter and easier to reason about. Stay strictly within the authorized scope and approval gates at all times.\n")
 	return b.String()
 }
 

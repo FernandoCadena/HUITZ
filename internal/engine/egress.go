@@ -26,6 +26,7 @@ func (e *Engine) startEgress(ctx context.Context, task domain.Task, policy *scop
 		TaskID:    task.ID,
 		CompanyID: task.CompanyID,
 		LogStatus: evidenceCaptureFilter(e.Cfg.EvidenceCapture),
+		UserAgent: e.Cfg.UserAgent,
 	})
 	if err := p.Start(); err != nil {
 		slog.Warn("egress proxy failed to start; falling back to argv scope pre-check only",

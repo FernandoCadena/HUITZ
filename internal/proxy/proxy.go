@@ -53,6 +53,16 @@ type Options struct {
 	// the evidence ledger. Nil logs every flow. The engine uses it to drop the
 	// flood of 404s a content brute-forcer generates while keeping real hits.
 	LogStatus func(status int) bool
+	// UserAgent, when set, replaces the User-Agent header on every forwarded
+	// request. This is an OpSec control for authorized engagements: tools like
+	// sqlmap/nikto/ffuf otherwise announce themselves with a tool-specific
+	// User-Agent; a single generic value makes the traffic look uniform and
+	// realistic instead of screaming "automated scanner".
+	UserAgent string
+	// ExtraHeaders are applied to every forwarded request (e.g. an engagement
+	// marker header some rules of engagement require). They override existing
+	// values of the same name.
+	ExtraHeaders map[string]string
 }
 
 // Proxy is a running egress proxy bound to a local port.
@@ -250,6 +260,14 @@ func (p *Proxy) forward(client io.Writer, req *http.Request, host string) bool {
 	}
 	copyHeaders(outReq.Header, req.Header)
 	outReq.Header.Del("Accept-Encoding") // request plaintext for readable evidence
+	// OpSec: normalize the User-Agent (and any required engagement headers) across
+	// every tool so the traffic looks uniform rather than tool-fingerprinted.
+	if p.opt.UserAgent != "" {
+		outReq.Header.Set("User-Agent", p.opt.UserAgent)
+	}
+	for k, v := range p.opt.ExtraHeaders {
+		outReq.Header.Set(k, v)
+	}
 	outReq.ContentLength = req.ContentLength
 
 	resp, err := p.transport.RoundTrip(outReq)

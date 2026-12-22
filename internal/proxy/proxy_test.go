@@ -164,6 +164,41 @@ func TestProxyPlainHTTPAllowed(t *testing.T) {
 	waitEvidence(t, st, "task1", 1)
 }
 
+// TestProxyRewritesUserAgent verifies the OpSec control: a configured UserAgent
+// replaces whatever the tool sent, uniformly.
+func TestProxyRewritesUserAgent(t *testing.T) {
+	st, led, ca := setup(t)
+	var gotUA string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUA = r.Header.Get("User-Agent")
+		io.WriteString(w, "ok")
+	}))
+	defer upstream.Close()
+
+	pol, _ := scope.Compile([]domain.ScopeRule{{Kind: "domain", Value: "plain.test"}}, nil)
+	p := New(Options{Policy: pol, CA: ca, Evidence: led, Store: st, TaskID: "t", CompanyID: "c",
+		UserAgent: "Mozilla/5.0 (generic)"})
+	p.transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return net.Dial(network, upstream.Listener.Addr().String())
+	}
+	if err := p.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	client := clientThroughProxy(p.Addr(), ca.CertPEM())
+	req, _ := http.NewRequest("GET", "http://plain.test/x", nil)
+	req.Header.Set("User-Agent", "sqlmap/1.8") // tool default that must be overridden
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	resp.Body.Close()
+	if gotUA != "Mozilla/5.0 (generic)" {
+		t.Fatalf("User-Agent not rewritten: upstream saw %q", gotUA)
+	}
+}
+
 // waitEvidence polls for at least n ledger records (the proxy logs evidence just
 // after returning the response to the client, so it can lag the HTTP call).
 func waitEvidence(t *testing.T, st *store.Store, taskID string, n int) []domain.Evidence {

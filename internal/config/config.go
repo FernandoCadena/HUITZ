@@ -16,6 +16,12 @@ import (
 )
 
 // Config is the effective configuration for a HUITZ process.
+// defaultUserAgent is a generic, current desktop-browser User-Agent used for
+// OpSec so all tools present a uniform, realistic identity instead of their
+// tool-default (e.g. "sqlmap/1.x", "Nikto"). Operators override with
+// HUITZ_USER_AGENT, or set it empty to let each tool send its own.
+const defaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
 type Config struct {
 	// Addr is the HTTP listen address, e.g. "127.0.0.1:8799".
 	Addr string
@@ -112,6 +118,12 @@ type Config struct {
 	// evidence ledger: "interesting" (default — skip the 404 flood a content
 	// brute-forcer makes), "all", or "2xx" (only successful responses).
 	EvidenceCapture string
+
+	// UserAgent is an OpSec control: when non-empty the egress proxy rewrites the
+	// User-Agent header on every forwarded request to this value, so all tools
+	// present one uniform, realistic identity instead of their tool-default. Set
+	// HUITZ_USER_AGENT="" to disable and let each tool send its own.
+	UserAgent string
 
 	// Web UI.
 	// WebEnabled serves the browser UI (default true).
@@ -230,6 +242,7 @@ func Load() (Config, error) {
 		SearchURL:      strings.TrimSpace(os.Getenv("HUITZ_SEARCH_URL")),
 
 		EvidenceCapture: strings.ToLower(env("HUITZ_EVIDENCE_CAPTURE", "interesting")),
+		UserAgent:       env("HUITZ_USER_AGENT", defaultUserAgent),
 
 		WebEnabled:          envBool("HUITZ_WEB_ENABLED", true),
 		CookieSecure:        envBool("HUITZ_COOKIE_SECURE", false),
