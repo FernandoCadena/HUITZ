@@ -26,6 +26,13 @@ func (e *Engine) runPlannerWorker(ctx context.Context, p *planner) error {
 	e.audit(ctx, p.task, "task.running", "planner-worker orchestrator started",
 		map[string]string{"provider": p.provider.Name(), "model": p.provider.Model()})
 
+	// Seed the first user turn: some providers (Anthropic) reject a request with
+	// an empty messages array, so the planner must open the conversation. The
+	// goal, scope, known assets and frontier are already in the system prompt.
+	if len(p.messages) == 0 {
+		p.messages = []llm.Message{{Role: llm.RoleUser, Content: "Begin the engagement. Review the goal, authorized scope, known assets and coverage frontier in your instructions, then dispatch the first worker to the most valuable pending surface."}}
+	}
+
 	for {
 		if st := guard.CheckBudget(p.task.Budget, p.task.Spent, time.Since(p.started)); !st.OK {
 			e.audit(ctx, p.task, "task.budget", st.Reason, nil)

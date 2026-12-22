@@ -44,10 +44,16 @@ func (c *anthropicClient) Name() string  { return "anthropic" }
 func (c *anthropicClient) Model() string { return c.model }
 
 func (c *anthropicClient) Chat(ctx context.Context, req Request) (Response, error) {
+	msgs := anthropicMessages(req.Messages)
+	if len(msgs) == 0 {
+		// Anthropic rejects an empty/null messages array; open with a minimal
+		// user turn so a caller that forgot to seed one still works.
+		msgs = []map[string]any{{"role": "user", "content": []map[string]any{{"type": "text", "text": "Begin."}}}}
+	}
 	body := map[string]any{
 		"model":      c.model,
 		"max_tokens": orDefault(req.MaxTokens, c.maxTokens),
-		"messages":   anthropicMessages(req.Messages),
+		"messages":   msgs,
 	}
 	if req.System != "" {
 		body["system"] = req.System
@@ -122,7 +128,7 @@ func (c *anthropicClient) Chat(ctx context.Context, req Request) (Response, erro
 // anthropicMessages converts flat messages to Anthropic's block format,
 // grouping a run of tool-result messages into one user turn.
 func anthropicMessages(msgs []Message) []map[string]any {
-	var out []map[string]any
+	out := []map[string]any{} // never nil: a nil slice JSON-encodes to null
 	var pendingToolResults []map[string]any
 	flush := func() {
 		if len(pendingToolResults) > 0 {
