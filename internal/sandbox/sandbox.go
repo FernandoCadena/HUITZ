@@ -180,6 +180,51 @@ func (r *LocalRunner) Run(ctx context.Context, req Request) (Result, error) {
 // ExtractTargets pulls candidate host names and IPs out of an argv so the scope
 // pre-check can vet them. It recognizes bare hosts/IPs and URLs; it is
 // deliberately conservative (flags and non-host tokens are ignored).
+// shellStaticHost reduces a host token that embeds a shell variable to the
+// static domain suffix the scope pre-check can actually evaluate. In session
+// mode the agent writes loops like `curl http://${sub}.achemex.com`; the literal
+// token "${sub}.achemex.com" is not a host, so the pre-check would reject every
+// iteration even when the engagement authorizes *.achemex.com. We drop the
+// variable part and keep the static suffix ("achemex.com"), which a wildcard or
+// apex rule admits. This is only a PRE-check: the scope-enforcing egress proxy
+// still validates each real connection at runtime once the shell expands the
+// variable, so reducing here never widens what can actually be reached. A token
+// with no static suffix (e.g. "${host}") reduces to "" and is skipped (nothing
+// to verify ahead of time; the proxy remains the backstop).
+func shellStaticHost(h string) string {
+	if !strings.Contains(h, "$") {
+		return h
+	}
+	// Keep the text after the last shell variable: ${name} or $name.
+	last := 0
+	for i := 0; i < len(h); i++ {
+		if h[i] != '$' {
+			continue
+		}
+		if i+1 < len(h) && h[i+1] == '{' {
+			if end := strings.IndexByte(h[i:], '}'); end >= 0 {
+				last = i + end + 1
+				i = last - 1
+				continue
+			}
+		}
+		// $name: skip the variable-name run.
+		j := i + 1
+		for j < len(h) && (h[j] == '_' || (h[j] >= 'a' && h[j] <= 'z') || (h[j] >= 'A' && h[j] <= 'Z') || (h[j] >= '0' && h[j] <= '9')) {
+			j++
+		}
+		last = j
+		i = j - 1
+	}
+	rest := strings.TrimPrefix(h[last:], ".")
+	// If anything static remains before a '$' too (e.g. "achemex.com${x}"), the
+	// suffix is empty; refuse to guess and return "" so the pre-check skips it.
+	if strings.Contains(rest, "$") || rest == "" {
+		return ""
+	}
+	return rest
+}
+
 func ExtractTargets(argv []string) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -219,9 +264,10 @@ func ExtractTargets(argv []string) []string {
 				if h, _, err := splitHostMaybePort(host); err == nil {
 					host = h
 				}
-				add(host)
+				add(shellStaticHost(host))
 				continue
 			}
+			tok = shellStaticHost(tok)
 			if looksLikeHost(tok) {
 				h := tok
 				if hh, _, err := splitHostMaybePort(tok); err == nil {

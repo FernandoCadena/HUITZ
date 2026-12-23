@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/fernandocadena/huitz/internal/domain"
@@ -83,5 +84,40 @@ func TestExtractTargetsCommaSeparatedURLs(t *testing.T) {
 	g2 := ExtractTargets([]string{"nmap", "-sT", "a.example.com b.example.com"})
 	if len(g2) != 2 || g2[0] != "a.example.com" || g2[1] != "b.example.com" {
 		t.Fatalf("space-split = %v, want two hosts", g2)
+	}
+}
+
+func TestShellStaticHost(t *testing.T) {
+	cases := map[string]string{
+		"${sub}.achemex.com": "achemex.com",
+		"$sub.achemex.com":   "achemex.com",
+		"${a}${b}.ex.com":    "ex.com",
+		"achemex.com":        "achemex.com",
+		"${host}":            "",
+		"api.ex.com${x}":     "",
+	}
+	for in, want := range cases {
+		if got := shellStaticHost(in); got != want {
+			t.Errorf("shellStaticHost(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestExtractTargetsShellLoop(t *testing.T) {
+	// A session-mode loop templating the host must pre-check against the static
+	// suffix, not the literal "${sub}.achemex.com".
+	argv := []string{"bash", "-c", "curl", "http://${sub}.achemex.com", "https://${sub}.achemex.com/x"}
+	got := ExtractTargets(argv)
+	found := false
+	for _, h := range got {
+		if h == "achemex.com" {
+			found = true
+		}
+		if strings.Contains(h, "$") {
+			t.Fatalf("extracted a non-static host %q", h)
+		}
+	}
+	if !found {
+		t.Fatalf("expected achemex.com among %v", got)
 	}
 }

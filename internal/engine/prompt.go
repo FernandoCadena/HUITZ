@@ -111,6 +111,7 @@ METHOD
 		b.WriteString("  - " + s + "\n")
 	}
 	b.WriteString("  A rule like `*.example.com` (or `.example.com`) means example.com AND every subdomain are in scope. The `*.` is scope notation, NOT a literal argument: never pass `*.example.com` to a tool. For subdomain enumeration (subfinder -d, amass -d, dnsrecon -d) pass the bare registrable domain `example.com`. For a specific host use its full name, e.g. `www.example.com`.\n")
+	b.WriteString("  Only reach hosts inside the authorized scope. Do NOT curl third-party OSINT sources (crt.sh, virustotal, shodan, etc.) directly — they are out of scope and the sandbox/proxy will refuse them. subfinder/amass already query those sources for you; use them instead.\n")
 	b.WriteString("\nPATHS & INVOCATION\n")
 	b.WriteString(pathsGuidance(a.eng.Cfg.ExecMode, a.eng.Cfg.Privileged))
 
