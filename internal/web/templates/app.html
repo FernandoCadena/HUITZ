@@ -258,6 +258,7 @@
         <label>Tool-call budget <span class="muted">(blank = default)</span><input type="number" name="budget_tool_calls" min="1" placeholder="500"></label>
       </div>
       <label class="chk"><input type="checkbox" name="auto_approve" value="1"> <span>Auto-approve intrusive steps <em class="muted">(run without pausing for sign-off; scope + hard denies still enforced)</em></span></label>
+      <label class="chk"><input type="checkbox" name="skip_scope_precheck" value="1"> <span>Skip sandbox scope pre-check <em class="muted">(stops false "host not in scope" refusals from templated args / headers; the egress proxy still enforces scope at the network layer)</em></span></label>
       <button type="submit" class="primary">Launch</button>
     </form>
   </section>

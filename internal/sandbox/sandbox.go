@@ -31,6 +31,9 @@ type Request struct {
 	// runs ("stdout" or "stderr"). It enables real-time streaming to the UI. The
 	// full output is still captured into the recorded Command regardless.
 	OnOutput func(stream string, chunk []byte)
+	// SkipScopeCheck turns off the argv scope pre-check for this request (the
+	// operator opted out per task). The egress proxy still enforces scope.
+	SkipScopeCheck bool
 }
 
 // Result is the captured outcome.
@@ -107,7 +110,7 @@ func (r *LocalRunner) Run(ctx context.Context, req Request) (Result, error) {
 
 	// Scope pre-check on any host/URL token in the argv (best-effort; the egress
 	// proxy is the authoritative runtime check). Skippable when it misfires.
-	if r.Policy != nil && r.ScopePrecheck {
+	if r.Policy != nil && r.ScopePrecheck && !req.SkipScopeCheck {
 		for _, host := range ExtractTargets(req.Argv) {
 			if d := r.Policy.AllowHost(host); !d.Allowed {
 				cmd.Stderr = "sandbox refused: " + d.Reason

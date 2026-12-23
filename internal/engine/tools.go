@@ -394,7 +394,8 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 func (a *agent) runAllowed(ctx context.Context, in runToolInput, fields map[string]string) (string, control) {
 	argvStr := strings.Join(in.Argv, " ")
 	a.publishStream(stream.Event{Type: "command_start", Argv: argvStr})
-	req := sandbox.Request{TaskID: a.task.ID, IntentID: in.IntentID, Argv: in.Argv}
+	req := sandbox.Request{TaskID: a.task.ID, IntentID: in.IntentID, Argv: in.Argv,
+		SkipScopeCheck: a.task.SkipScopePrecheck}
 	// Only tee live output when someone is watching this task's stream.
 	if a.eng.Stream != nil && a.eng.Stream.HasSubscribers(a.task.ID) {
 		req.OnOutput = func(s string, chunk []byte) {

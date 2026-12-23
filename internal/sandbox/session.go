@@ -107,7 +107,7 @@ func (r *sessionRunner) Run(ctx context.Context, req Request) (Result, error) {
 
 	// Same brakes as one-shot mode: scope pre-check on argv targets, then the
 	// execution switch.
-	if r.policy != nil && r.scopePrecheck {
+	if r.policy != nil && r.scopePrecheck && !req.SkipScopeCheck {
 		for _, host := range ExtractTargets(req.Argv) {
 			if d := r.policy.AllowHost(host); !d.Allowed {
 				cmd.Stderr = "sandbox refused: " + d.Reason

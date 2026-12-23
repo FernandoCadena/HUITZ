@@ -162,3 +162,13 @@ func TestExtractTargetsIgnoresHeaderAndFlagValues(t *testing.T) {
 		t.Fatalf("real host crt.sh missing from %v", got)
 	}
 }
+
+func TestRequestSkipScopeCheck(t *testing.T) {
+	pol, _ := scope.Compile([]domain.ScopeRule{{Kind: "domain", Value: "example.com"}}, nil)
+	r := &LocalRunner{AllowExec: false, Policy: pol, ScopePrecheck: true}
+	// Per-task opt-out on the request skips the pre-check even with it enabled.
+	req := Request{TaskID: "t", Argv: []string{"curl", "https://not-in-scope.test/"}, SkipScopeCheck: true}
+	if res, _ := r.Run(context.Background(), req); strings.Contains(res.Refused, "not in scope") {
+		t.Fatalf("SkipScopeCheck should bypass the scope pre-check, got %q", res.Refused)
+	}
+}

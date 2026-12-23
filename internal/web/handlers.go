@@ -643,7 +643,8 @@ func (s *Server) postTask(w http.ResponseWriter, r *http.Request) {
 		Phase:        phase,
 		// Start with auto-approve on when the operator ticked the box, so the run
 		// never pauses for sign-off.
-		AutoApprove: r.PostFormValue("auto_approve") == "1",
+		AutoApprove:       r.PostFormValue("auto_approve") == "1",
+		SkipScopePrecheck: r.PostFormValue("skip_scope_precheck") == "1",
 	})
 	if err != nil {
 		s.renderError(w, r, http.StatusInternalServerError, err.Error())

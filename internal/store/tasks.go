@@ -22,19 +22,19 @@ func (s *Store) CreateTask(ctx context.Context, t domain.Task) (domain.Task, err
 	}
 	t.CreatedAt, t.UpdatedAt = now, now
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO tasks(id,company_id,goal,state,llm_profile,skills,budget,spent,auto_approve,agent_profile,phase,source_dir,error,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		INSERT INTO tasks(id,company_id,goal,state,llm_profile,skills,budget,spent,auto_approve,agent_profile,phase,source_dir,skip_scope_precheck,error,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		t.ID, t.CompanyID, t.Goal, t.State, t.LLMProfile, mustJSON(t.Skills),
-		mustJSON(t.Budget), mustJSON(t.Spent), boolToInt(t.AutoApprove), t.AgentProfile, string(t.Phase), t.SourceDir, t.Error, t.CreatedAt, t.UpdatedAt)
+		mustJSON(t.Budget), mustJSON(t.Spent), boolToInt(t.AutoApprove), t.AgentProfile, string(t.Phase), t.SourceDir, boolToInt(t.SkipScopePrecheck), t.Error, t.CreatedAt, t.UpdatedAt)
 	return t, err
 }
 
 func scanTask(sc interface{ Scan(...any) error }) (domain.Task, error) {
 	var t domain.Task
 	var skills, budget, spent, phase string
-	var autoApprove int
+	var autoApprove, skipScope int
 	err := sc.Scan(&t.ID, &t.CompanyID, &t.Goal, &t.State, &t.LLMProfile, &skills,
-		&budget, &spent, &autoApprove, &t.AgentProfile, &phase, &t.SourceDir, &t.Error, &t.CreatedAt, &t.UpdatedAt)
+		&budget, &spent, &autoApprove, &t.AgentProfile, &phase, &t.SourceDir, &skipScope, &t.Error, &t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
 		return t, err
 	}
@@ -42,11 +42,12 @@ func scanTask(sc interface{ Scan(...any) error }) (domain.Task, error) {
 	fromJSON(budget, &t.Budget)
 	fromJSON(spent, &t.Spent)
 	t.AutoApprove = autoApprove != 0
+	t.SkipScopePrecheck = skipScope != 0
 	t.Phase = domain.Phase(phase)
 	return t, nil
 }
 
-const taskCols = `id,company_id,goal,state,llm_profile,skills,budget,spent,auto_approve,agent_profile,phase,source_dir,error,created_at,updated_at`
+const taskCols = `id,company_id,goal,state,llm_profile,skills,budget,spent,auto_approve,agent_profile,phase,source_dir,skip_scope_precheck,error,created_at,updated_at`
 
 // SetTaskPhase updates a task's methodology phase.
 func (s *Store) SetTaskPhase(ctx context.Context, id string, phase domain.Phase) error {

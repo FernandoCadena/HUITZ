@@ -121,10 +121,14 @@ type Task struct {
 	Phase Phase `json:"phase,omitempty"`
 	// SourceDir is an authorized source-code tree to statically analyze (SAST)
 	// before dynamic testing. When set, the task starts in the code-review phase.
-	SourceDir string    `json:"source_dir,omitempty"`
-	Error     string    `json:"error,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	SourceDir string `json:"source_dir,omitempty"`
+	// SkipScopePrecheck turns off the sandbox's best-effort argv scope pre-check
+	// for this task (it misfires on templated args / flag values). The egress
+	// proxy still enforces scope at connection time.
+	SkipScopePrecheck bool      `json:"skip_scope_precheck,omitempty"`
+	Error             string    `json:"error,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
 }
 
 // Budget bounds a task's autonomous activity.
