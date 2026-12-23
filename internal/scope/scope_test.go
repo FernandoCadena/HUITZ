@@ -147,3 +147,23 @@ func TestWildcardScopeCoversApexAndSubdomains(t *testing.T) {
 		t.Error(".example.com should cover apex and subdomains")
 	}
 }
+
+func TestUtilityReconHostsAllowed(t *testing.T) {
+	rules := []domain.ScopeRule{{Kind: "domain", Value: "*.example.com"}}
+	p, err := CompileWithUtility(rules, nil, []string{"crt.sh", "archive.org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{"crt.sh", "web.archive.org", "archive.org"} {
+		if d := p.AllowHost(h); !d.Allowed {
+			t.Errorf("utility host %q should be allowed: %s", h, d.Reason)
+		}
+	}
+	// A non-utility third party stays refused; the target is still in scope.
+	if d := p.AllowHost("evil.com"); d.Allowed {
+		t.Error("evil.com should not be allowed")
+	}
+	if d := p.AllowHost("api.example.com"); !d.Allowed {
+		t.Error("in-scope target should be allowed")
+	}
+}

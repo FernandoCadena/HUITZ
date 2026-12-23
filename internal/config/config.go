@@ -17,6 +17,30 @@ import (
 )
 
 // Config is the effective configuration for a HUITZ process.
+// defaultReconHosts are well-known read-only OSINT/recon sources the agent may
+// query during recon (certificate transparency, archive, DoH, passive DNS).
+var defaultReconHosts = []string{
+	"crt.sh", "web.archive.org", "archive.org",
+	"otx.alienvault.com", "api.certspotter.com", "certspotter.com",
+	"dns.google", "cloudflare-dns.com", "rdap.org",
+	"hackertarget.com", "rapiddns.io", "urlscan.io",
+}
+
+// parseReconHosts reads HUITZ_RECON_HOSTS (comma-separated). Unset uses the
+// default list; an explicit empty value ("") allows none.
+func parseReconHosts(v string) []string {
+	if _, set := os.LookupEnv("HUITZ_RECON_HOSTS"); !set {
+		return defaultReconHosts
+	}
+	var out []string
+	for _, h := range strings.Split(v, ",") {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
 // resolveSASTDir finds the bundled analyzer: an explicit path if set, else the
 // first of the usual install locations that exists, else the dev default.
 func resolveSASTDir(explicit string) string {
@@ -150,6 +174,12 @@ type Config struct {
 	// SASTMinSeverity is the lowest severity the SAST pre-scan reports.
 	SASTMinSeverity string
 
+	// ReconHosts are read-only OSINT/recon sources (crt.sh, the Wayback Machine,
+	// CT/DoH endpoints, ...) the agent may query even though they are not the
+	// engagement target. They are reachable for lookups, never scanned. Override
+	// with HUITZ_RECON_HOSTS (comma-separated); set empty to allow none.
+	ReconHosts []string
+
 	// Web UI.
 	// WebEnabled serves the browser UI (default true).
 	WebEnabled bool
@@ -272,6 +302,7 @@ func Load() (Config, error) {
 		SourceDir:       strings.TrimSpace(os.Getenv("HUITZ_SOURCE_DIR")),
 		SASTDir:         resolveSASTDir(strings.TrimSpace(os.Getenv("HUITZ_SAST_DIR"))),
 		SASTMinSeverity: strings.ToLower(env("HUITZ_SAST_MIN_SEVERITY", "medium")),
+		ReconHosts:      parseReconHosts(os.Getenv("HUITZ_RECON_HOSTS")),
 
 		WebEnabled:          envBool("HUITZ_WEB_ENABLED", true),
 		CookieSecure:        envBool("HUITZ_COOKIE_SECURE", false),

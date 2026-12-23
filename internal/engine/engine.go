@@ -282,7 +282,7 @@ func (e *Engine) Run(ctx context.Context, taskID string, enabledSkills []string)
 		_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskFailed, "scope: "+err.Error())
 		return err
 	}
-	policy, err := scope.Compile(rules, nil)
+	policy, err := scope.CompileWithUtility(rules, nil, e.Cfg.ReconHosts)
 	if err != nil {
 		_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskFailed, "compile scope: "+err.Error())
 		return fmt.Errorf("compile scope: %w", err)

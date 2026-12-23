@@ -21,6 +21,10 @@ type Policy struct {
 	domains []domainRule
 	cidrs   []netip.Prefix
 	never   []netip.Prefix
+	// utility holds read-only recon/OSINT sources (crt.sh, the Wayback Machine,
+	// CT/DoH endpoints, ...) that the agent may QUERY even though they are not the
+	// engagement target. They are reachable, not scanned.
+	utility []domainRule
 }
 
 type domainRule struct {
@@ -43,7 +47,21 @@ var DefaultNever = []string{
 // Compile builds a Policy from a company's scope rules plus the never-list.
 // extraNever lets the operator add site-specific forbidden ranges.
 func Compile(rules []domain.ScopeRule, extraNever []string) (*Policy, error) {
+	return CompileWithUtility(rules, extraNever, nil)
+}
+
+// CompileWithUtility is Compile plus a list of read-only recon/OSINT hostnames
+// that are always reachable for queries (not targets). Each entry matches the
+// host and its subdomains (archive.org covers web.archive.org).
+func CompileWithUtility(rules []domain.ScopeRule, extraNever, utility []string) (*Policy, error) {
 	p := &Policy{}
+	for _, u := range utility {
+		u = strings.ToLower(strings.TrimSpace(u))
+		if u == "" {
+			continue
+		}
+		p.utility = append(p.utility, domainRule{suffix: strings.TrimPrefix(u, "*."), wildcard: true})
+	}
 	for _, r := range rules {
 		switch r.Kind {
 		case "domain":
@@ -123,6 +141,12 @@ func (p *Policy) AllowHost(host string) Decision {
 		}
 		// A wildcard rule (*.example.com) covers the apex AND every subdomain.
 		if d.wildcard && strings.HasSuffix(host, "."+d.suffix) {
+			return Decision{Allowed: true}
+		}
+	}
+	// Read-only recon/OSINT sources are reachable for queries even out of scope.
+	for _, u := range p.utility {
+		if host == u.suffix || strings.HasSuffix(host, "."+u.suffix) {
 			return Decision{Allowed: true}
 		}
 	}

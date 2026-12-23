@@ -36,7 +36,7 @@ func (e *Engine) Decide(ctx context.Context, approvalID string, approved bool, b
 	if approved {
 		// Build the scope policy and execute the blessed command now.
 		rules, _ := e.Store.ListScopeRules(ctx, task.CompanyID)
-		policy, perr := scope.Compile(rules, nil)
+		policy, perr := scope.CompileWithUtility(rules, nil, e.Cfg.ReconHosts)
 		if perr != nil {
 			return perr
 		}
