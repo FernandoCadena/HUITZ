@@ -50,7 +50,7 @@ func TestExecDisabledRefuses(t *testing.T) {
 
 func TestScopePrecheckRefusesOutOfScope(t *testing.T) {
 	pol, _ := scope.Compile([]domain.ScopeRule{{ID: "1", Kind: "domain", Value: "example.com"}}, nil)
-	r := &LocalRunner{AllowExec: true, Policy: pol}
+	r := &LocalRunner{AllowExec: true, Policy: pol, ScopePrecheck: true}
 	res, _ := r.Run(context.Background(), Request{TaskID: "t", Argv: []string{"nmap", "evil.test"}})
 	if res.Refused == "" {
 		t.Fatal("out-of-scope target should be refused before exec")
@@ -119,5 +119,22 @@ func TestExtractTargetsShellLoop(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected achemex.com among %v", got)
+	}
+}
+
+func TestScopePrecheckToggle(t *testing.T) {
+	pol, _ := scope.Compile([]domain.ScopeRule{{Kind: "domain", Value: "example.com"}}, nil)
+	req := Request{TaskID: "t", Argv: []string{"curl", "https://not-in-scope.test/"}}
+
+	// With the pre-check ON, an out-of-scope host is refused before exec.
+	on := &LocalRunner{AllowExec: false, Policy: pol, ScopePrecheck: true}
+	if r, _ := on.Run(context.Background(), req); r.Refused == "" || !strings.Contains(r.Refused, "not in scope") {
+		t.Fatalf("precheck on should refuse out-of-scope host, got %q", r.Refused)
+	}
+	// With it OFF, the pre-check is skipped (here exec is disabled, so it stops at
+	// the exec gate instead of the scope refusal).
+	off := &LocalRunner{AllowExec: false, Policy: pol, ScopePrecheck: false}
+	if r, _ := off.Run(context.Background(), req); strings.Contains(r.Refused, "not in scope") {
+		t.Fatalf("precheck off should NOT refuse on scope, got %q", r.Refused)
 	}
 }

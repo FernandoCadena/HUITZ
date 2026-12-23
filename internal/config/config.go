@@ -174,6 +174,14 @@ type Config struct {
 	// SASTMinSeverity is the lowest severity the SAST pre-scan reports.
 	SASTMinSeverity string
 
+	// SandboxScopePrecheck gates the sandbox's best-effort argv scope pre-check.
+	// It is a heuristic (it guesses hosts from the command line) and misfires on
+	// templated args and tool-specific flags. Set HUITZ_SANDBOX_SCOPE_PRECHECK=0
+	// to skip it; the scope-enforcing egress proxy then remains the real guard,
+	// checking each actual connection at runtime. With BOTH this and the proxy
+	// off there is NO scope enforcement.
+	SandboxScopePrecheck bool
+
 	// ReconHosts are read-only OSINT/recon sources (crt.sh, the Wayback Machine,
 	// CT/DoH endpoints, ...) the agent may query even though they are not the
 	// engagement target. They are reachable for lookups, never scanned. Override
@@ -299,10 +307,11 @@ func Load() (Config, error) {
 		EvidenceCapture: strings.ToLower(env("HUITZ_EVIDENCE_CAPTURE", "interesting")),
 		UserAgent:       env("HUITZ_USER_AGENT", defaultUserAgent),
 
-		SourceDir:       strings.TrimSpace(os.Getenv("HUITZ_SOURCE_DIR")),
-		SASTDir:         resolveSASTDir(strings.TrimSpace(os.Getenv("HUITZ_SAST_DIR"))),
-		SASTMinSeverity: strings.ToLower(env("HUITZ_SAST_MIN_SEVERITY", "medium")),
-		ReconHosts:      parseReconHosts(os.Getenv("HUITZ_RECON_HOSTS")),
+		SourceDir:            strings.TrimSpace(os.Getenv("HUITZ_SOURCE_DIR")),
+		SASTDir:              resolveSASTDir(strings.TrimSpace(os.Getenv("HUITZ_SAST_DIR"))),
+		SASTMinSeverity:      strings.ToLower(env("HUITZ_SAST_MIN_SEVERITY", "medium")),
+		SandboxScopePrecheck: envBool("HUITZ_SANDBOX_SCOPE_PRECHECK", true),
+		ReconHosts:           parseReconHosts(os.Getenv("HUITZ_RECON_HOSTS")),
 
 		WebEnabled:          envBool("HUITZ_WEB_ENABLED", true),
 		CookieSecure:        envBool("HUITZ_COOKIE_SECURE", false),

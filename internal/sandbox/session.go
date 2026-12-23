@@ -25,11 +25,14 @@ import (
 type SessionManager struct {
 	mu       sync.Mutex
 	sessions map[string]*session
+	// ScopePrecheck gates the best-effort argv scope pre-check for session runs
+	// (the egress proxy remains the runtime guard). Default true.
+	ScopePrecheck bool
 }
 
 // NewSessionManager builds an empty manager.
 func NewSessionManager() *SessionManager {
-	return &SessionManager{sessions: map[string]*session{}}
+	return &SessionManager{sessions: map[string]*session{}, ScopePrecheck: true}
 }
 
 // Runner returns a Runner bound to a scope policy and the per-run extra
@@ -37,7 +40,7 @@ func NewSessionManager() *SessionManager {
 // manager's persistent sessions.
 func (m *SessionManager) Runner(allowExec bool, policy *scope.Policy, dataDir, runUser string, extraEnv []string) Runner {
 	return &sessionRunner{
-		mgr: m, allowExec: allowExec, policy: policy,
+		mgr: m, allowExec: allowExec, policy: policy, scopePrecheck: m.ScopePrecheck,
 		dataDir: dataDir, runUser: runUser, extraEnv: extraEnv,
 	}
 }
@@ -81,12 +84,13 @@ func (m *SessionManager) getOrCreate(taskID, workdir string, env []string) (*ses
 
 // sessionRunner is a Runner that executes in the task's persistent shell.
 type sessionRunner struct {
-	mgr       *SessionManager
-	allowExec bool
-	policy    *scope.Policy
-	dataDir   string
-	runUser   string
-	extraEnv  []string
+	mgr           *SessionManager
+	allowExec     bool
+	policy        *scope.Policy
+	scopePrecheck bool
+	dataDir       string
+	runUser       string
+	extraEnv      []string
 }
 
 func (r *sessionRunner) Run(ctx context.Context, req Request) (Result, error) {
@@ -103,7 +107,7 @@ func (r *sessionRunner) Run(ctx context.Context, req Request) (Result, error) {
 
 	// Same brakes as one-shot mode: scope pre-check on argv targets, then the
 	// execution switch.
-	if r.policy != nil {
+	if r.policy != nil && r.scopePrecheck {
 		for _, host := range ExtractTargets(req.Argv) {
 			if d := r.policy.AllowHost(host); !d.Allowed {
 				cmd.Stderr = "sandbox refused: " + d.Reason

@@ -67,6 +67,10 @@ type LocalRunner struct {
 	// Policy is the scope policy for the owning company; argv targets are
 	// checked against it. Nil disables the pre-check (not recommended).
 	Policy *scope.Policy
+	// ScopePrecheck gates the best-effort argv scope pre-check. When false it is
+	// skipped (the heuristic misfires on templated args / odd flags); the egress
+	// proxy still enforces scope at connection time.
+	ScopePrecheck bool
 	// DataDir is the base for per-task working directories. Empty uses a
 	// temp dir per run.
 	DataDir string
@@ -100,8 +104,9 @@ func (r *LocalRunner) Run(ctx context.Context, req Request) (Result, error) {
 		return Result{Command: cmd, Refused: "empty argv"}, nil
 	}
 
-	// Scope pre-check on any host/URL token in the argv.
-	if r.Policy != nil {
+	// Scope pre-check on any host/URL token in the argv (best-effort; the egress
+	// proxy is the authoritative runtime check). Skippable when it misfires.
+	if r.Policy != nil && r.ScopePrecheck {
 		for _, host := range ExtractTargets(req.Argv) {
 			if d := r.Policy.AllowHost(host); !d.Allowed {
 				cmd.Stderr = "sandbox refused: " + d.Reason

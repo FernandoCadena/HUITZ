@@ -182,9 +182,17 @@ func buildEngine(cfg config.Config, st *store.Store, reg *skills.Registry) (*eng
 	// and scope pre-check still vet each command first. Default is one-shot.
 	if cfg.ExecMode == "session" {
 		mgr := sandbox.NewSessionManager()
+		mgr.ScopePrecheck = cfg.SandboxScopePrecheck
 		eng.Sessions = mgr
 		eng.Runner = func(policy *scope.Policy, extraEnv []string) sandbox.Runner {
 			return mgr.Runner(cfg.AllowToolExec, policy, cfg.DataDir, cfg.RunUser, extraEnv)
+		}
+	}
+	if !cfg.SandboxScopePrecheck {
+		if cfg.EgressProxy {
+			slog.Warn("sandbox argv scope pre-check is OFF; scope is enforced by the egress proxy at connection time")
+		} else {
+			slog.Warn("NO SCOPE ENFORCEMENT: both the sandbox scope pre-check and the egress proxy are off — tools can reach any host")
 		}
 	}
 	return eng, nil
