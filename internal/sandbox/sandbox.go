@@ -11,6 +11,7 @@ package sandbox
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"os/exec"
 	"strings"
 	"time"
@@ -230,12 +231,54 @@ func shellStaticHost(h string) string {
 	return rest
 }
 
+// isPlausibleHost is the final gate before a token is treated as a scope target.
+// A real host is an IP, or a dotted domain that is not a filename. This rejects
+// the flood of non-host tokens the heuristic would otherwise pick up from flag
+// values — header names/values (-H "User-Agent: ..."), user:pass (-u), form data
+// (-d), UA fragments ("rv:11.0"), etc. — which produced bogus
+// "host not in scope: user-agent" refusals. The egress proxy is the
+// authoritative runtime check, so skipping an ambiguous token here is safe.
+func isPlausibleHost(h string) bool {
+	if _, err := netip.ParseAddr(h); err == nil {
+		return true
+	}
+	// A domain: dotted labels of [a-z0-9-] with an alphabetic TLD. This rejects
+	// version numbers ("5.0", "537.36"), punctuation fragments ("10.0;") and
+	// non-host flag values, while admitting real hosts like crt.sh or
+	// sub.example.co.uk. (Bare tokens are additionally filename-filtered by
+	// looksLikeHost; URL authorities are not, so crt.sh is kept.)
+	labels := strings.Split(h, ".")
+	if len(labels) < 2 {
+		return false
+	}
+	tld := labels[len(labels)-1]
+	if len(tld) < 2 {
+		return false
+	}
+	for _, r := range tld {
+		if !(r >= 'a' && r <= 'z') {
+			return false
+		}
+	}
+	for _, l := range labels {
+		if l == "" {
+			return false
+		}
+		for _, r := range l {
+			if !(r == '-' || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func ExtractTargets(argv []string) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(h string) {
 		h = strings.ToLower(strings.TrimSpace(h))
-		if h == "" || seen[h] {
+		if h == "" || seen[h] || !isPlausibleHost(h) {
 			return
 		}
 		seen[h] = true

@@ -138,3 +138,27 @@ func TestScopePrecheckToggle(t *testing.T) {
 		t.Fatalf("precheck off should NOT refuse on scope, got %q", r.Refused)
 	}
 }
+
+func TestExtractTargetsIgnoresHeaderAndFlagValues(t *testing.T) {
+	// The real-world bug: curl's -H "User-Agent: ...Chrome/120.0" was parsed as a
+	// host ("user-agent"). Flag values must not become scope targets.
+	argv := []string{"curl", "-s", "https://crt.sh/?q=%.achemex.com&output=json",
+		"-H", "User-Agent: Mozilla/5.0 (Windows NT 10.0; rv:11.0) Chrome/120.0 Safari/537.36",
+		"-u", "admin:secret", "-d", "a=b&c=d"}
+	got := ExtractTargets(argv)
+	for _, h := range got {
+		if h == "user-agent" || h == "rv" || h == "admin" || h == "mozilla" || h == "chrome" {
+			t.Fatalf("flag/header value leaked as host: %v", got)
+		}
+	}
+	// The real target host is still extracted.
+	found := false
+	for _, h := range got {
+		if h == "crt.sh" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("real host crt.sh missing from %v", got)
+	}
+}
