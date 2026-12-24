@@ -896,3 +896,24 @@ func TestPauseResumeTask(t *testing.T) {
 		t.Fatal("resuming a done task should error")
 	}
 }
+
+// TestFindingEffectSatisfiesProof: a stated effect predicate is accepted as proof
+// for a high/critical finding and is persisted with its verify command.
+func TestFindingEffectSatisfiesProof(t *testing.T) {
+	st := mustStore(t)
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	task, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "g"})
+	a := &agent{eng: &Engine{Store: st}, task: task}
+
+	msg, _ := a.doRecordFinding(ctx, mustJSONRaw(map[string]any{
+		"title": "RCE", "severity": "critical", "summary": "cmd exec",
+		"effect": "file /tmp/pwn exists on target", "verify_cmd": "stat -c%s /tmp/pwn"}))
+	if !strings.Contains(msg, "finding recorded") {
+		t.Fatalf("effect should satisfy the proof gate, got %q", msg)
+	}
+	fs, _ := st.ListFindings(ctx, co.ID)
+	if len(fs) != 1 || fs[0].Effect == "" || fs[0].VerifyCmd == "" {
+		t.Fatalf("effect/verify_cmd not persisted: %+v", fs)
+	}
+}

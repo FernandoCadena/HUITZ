@@ -239,14 +239,14 @@ func (s *Store) UpsertFinding(ctx context.Context, f domain.Finding) (domain.Fin
 	}
 	f.CreatedAt, f.UpdatedAt = now, now
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO findings(id,company_id,task_id,title,severity,state,kind,summary,evidence,fingerprint,asset_ids,command_ids,evidence_ids,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		INSERT INTO findings(id,company_id,task_id,title,severity,state,kind,summary,evidence,effect,verify_cmd,fingerprint,asset_ids,command_ids,evidence_ids,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(company_id,fingerprint) DO UPDATE SET
 			title=excluded.title, severity=excluded.severity, kind=excluded.kind, summary=excluded.summary,
-			evidence=excluded.evidence, asset_ids=excluded.asset_ids,
+			evidence=excluded.evidence, effect=excluded.effect, verify_cmd=excluded.verify_cmd, asset_ids=excluded.asset_ids,
 			command_ids=excluded.command_ids, evidence_ids=excluded.evidence_ids,
 			updated_at=excluded.updated_at`,
-		f.ID, f.CompanyID, f.TaskID, f.Title, f.Severity, f.State, string(f.Kind), f.Summary, f.Evidence,
+		f.ID, f.CompanyID, f.TaskID, f.Title, f.Severity, f.State, string(f.Kind), f.Summary, f.Evidence, f.Effect, f.VerifyCmd,
 		f.Fingerprint, mustJSON(f.AssetIDs), mustJSON(f.CommandIDs), mustJSON(f.EvidenceIDs), f.CreatedAt, f.UpdatedAt)
 	if err != nil {
 		return domain.Finding{}, err
@@ -259,13 +259,13 @@ func (s *Store) getFindingByFingerprint(ctx context.Context, companyID, fp strin
 		`SELECT `+findingCols+` FROM findings WHERE company_id=? AND fingerprint=?`, companyID, fp))
 }
 
-const findingCols = `id,company_id,task_id,title,severity,state,kind,summary,evidence,fingerprint,asset_ids,command_ids,evidence_ids,created_at,updated_at`
+const findingCols = `id,company_id,task_id,title,severity,state,kind,summary,evidence,effect,verify_cmd,fingerprint,asset_ids,command_ids,evidence_ids,created_at,updated_at`
 
 func scanFinding(sc interface{ Scan(...any) error }) (domain.Finding, error) {
 	var f domain.Finding
 	var assetIDs, cmdIDs, evIDs, kind string
 	err := sc.Scan(&f.ID, &f.CompanyID, &f.TaskID, &f.Title, &f.Severity, &f.State, &kind,
-		&f.Summary, &f.Evidence, &f.Fingerprint, &assetIDs, &cmdIDs, &evIDs, &f.CreatedAt, &f.UpdatedAt)
+		&f.Summary, &f.Evidence, &f.Effect, &f.VerifyCmd, &f.Fingerprint, &assetIDs, &cmdIDs, &evIDs, &f.CreatedAt, &f.UpdatedAt)
 	if err != nil {
 		return f, err
 	}

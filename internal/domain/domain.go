@@ -240,6 +240,14 @@ type Finding struct {
 	Summary string      `json:"summary"`
 	// Evidence quotes the exact output that justifies the finding.
 	Evidence string `json:"evidence,omitempty"`
+	// Effect is the observable predicate on the target that proves the finding is
+	// real — impact, not an exit code ("a 500 with the file written is success; a
+	// 200 with no effect is not"). E.g. "file /tmp/pwn exists (stat)", "DB name
+	// leaked in response", "OOB DNS callback received".
+	Effect string `json:"effect,omitempty"`
+	// VerifyCmd is the command that checks the Effect predicate, so the finding
+	// can be re-proved independently of the exploit that produced it.
+	VerifyCmd string `json:"verify_cmd,omitempty"`
 	// Fingerprint deduplicates equivalent findings across retests.
 	Fingerprint string   `json:"fingerprint"`
 	AssetIDs    []string `json:"asset_ids,omitempty"`

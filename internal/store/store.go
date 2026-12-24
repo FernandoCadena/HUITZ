@@ -59,6 +59,8 @@ func migrate(db *sql.DB) error {
 		`ALTER TABLE findings ADD COLUMN kind TEXT NOT NULL DEFAULT 'dast'`,
 		`ALTER TABLE companies ADD COLUMN source_dir TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE tasks ADD COLUMN skip_scope_precheck INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE findings ADD COLUMN effect TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE findings ADD COLUMN verify_cmd TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, q := range alters {
 		if _, err := db.Exec(q); err != nil && !strings.Contains(err.Error(), "duplicate column") {

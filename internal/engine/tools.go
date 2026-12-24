@@ -94,12 +94,14 @@ func buildToolSpecs() []llm.ToolSpec {
 		},
 		{
 			Name:        "record_finding",
-			Description: "Propose a finding bound to the commands that prove it. Severity is one of info, low, medium, high, critical.",
+			Description: "Propose a finding bound to the commands that prove it. Severity is one of info, low, medium, high, critical. Success is an EFFECT on the target, not an exit code: a 500 with the file written is success; a 200 with no effect is not. State `effect` as the observable predicate that proves impact (a file that now exists, a leaked DB name/row, an OOB callback, a changed mtime/size/hash) and, when you can, `verify_cmd`, the command that checks that predicate independently of the exploit.",
 			Schema: obj(map[string]any{
 				"title":       str,
 				"severity":    str,
 				"summary":     str,
 				"evidence":    str,
+				"effect":      str,
+				"verify_cmd":  str,
 				"command_ids": strArr,
 				"asset_ids":   strArr,
 			}, "title", "severity", "summary"),
@@ -588,6 +590,8 @@ func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (str
 		Severity   string   `json:"severity"`
 		Summary    string   `json:"summary"`
 		Evidence   string   `json:"evidence"`
+		Effect     string   `json:"effect"`
+		VerifyCmd  string   `json:"verify_cmd"`
 		CommandIDs []string `json:"command_ids"`
 		AssetIDs   []string `json:"asset_ids"`
 	}
@@ -595,16 +599,19 @@ func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (str
 		return "invalid input: " + err.Error(), ctrlContinue
 	}
 	sev := normalizeSeverity(in.Severity)
-	// Anti-false-positive gate: a high/critical finding must rest on proof — a
-	// command that produced it, bound evidence, or a cited OOB/receipt in the
-	// summary. A weak model otherwise over-claims severe bugs from thin signals.
+	// Evidence-by-effect proof gate: a high/critical finding must rest on proof of
+	// IMPACT, not an exit code. It is satisfied by a stated `effect` predicate (the
+	// preferred form — an observable change on the target), the command_ids that
+	// produced it, bound traffic/OOB evidence, or an OOB/receipt cited in the text.
+	// A weak model otherwise over-claims severe bugs from thin signals.
 	evIDs := a.recentEvidence(ctx, 10, domain.EvidenceTraffic, domain.EvidenceOOB)
 	if sev == domain.SevHigh || sev == domain.SevCritical {
-		hasProof := len(in.CommandIDs) > 0 || len(evIDs) > 0 ||
+		hasProof := strings.TrimSpace(in.Effect) != "" ||
+			len(in.CommandIDs) > 0 || len(evIDs) > 0 ||
 			strings.Contains(strings.ToLower(in.Evidence+in.Summary), "oob") ||
 			len(strings.TrimSpace(in.Evidence)) >= 40
 		if !hasProof {
-			return "A " + string(sev) + " finding needs proof before it is recorded: pass the command_ids that produced it (run the tool that demonstrates it first), or cite concrete evidence (a specific request/response, an OOB callback). Re-run the proof, then record it — or lower the severity if you cannot demonstrate impact.", ctrlContinue
+			return "A " + string(sev) + " finding needs proof of IMPACT before it is recorded. Success is an effect on the target, not an exit code (a 500 with the file written is success; a 200 with no effect is not). State `effect` — the observable predicate that proves it (a file that now exists, a leaked DB name/row, an OOB callback, a changed size/hash/mtime) — and ideally `verify_cmd`; or pass the command_ids / cite the request-response that demonstrates it. Otherwise lower the severity.", ctrlContinue
 		}
 	}
 	// Bind the finding to the evidence captured for this task so it keeps its
@@ -612,7 +619,8 @@ func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (str
 	// proxy plus any out-of-band callbacks that proved a blind vulnerability.
 	f, err := a.eng.Store.UpsertFinding(ctx, domain.Finding{
 		CompanyID: a.task.CompanyID, TaskID: a.task.ID, Title: in.Title, Severity: sev,
-		Summary: in.Summary, Evidence: in.Evidence, AssetIDs: in.AssetIDs, CommandIDs: in.CommandIDs,
+		Summary: in.Summary, Evidence: in.Evidence, Effect: in.Effect, VerifyCmd: in.VerifyCmd,
+		AssetIDs: in.AssetIDs, CommandIDs: in.CommandIDs,
 		EvidenceIDs: evIDs,
 		Fingerprint: fingerprint(a.task.CompanyID, in.Title, sev, in.AssetIDs),
 	})
