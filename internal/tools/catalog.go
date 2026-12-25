@@ -128,10 +128,39 @@ var catalog = []Tool{
 	{Name: "frida", Phase: PhasePost, Summary: "dynamic instrumentation (mobile/native)", Offensive: true},
 	{Name: "objection", Phase: PhasePost, Summary: "runtime mobile exploration (Frida)", Offensive: true},
 
-	// ---- reverse engineering ----
+	// ---- reverse engineering / binary ----
 	{Name: "radare2", Phase: PhaseUtility, Summary: "binary analysis/disassembly", SafePrefixes: [][]string{{"radare2"}, {"r2"}}},
 	{Name: "ghidra", Phase: PhaseUtility, Summary: "decompiler (analyzeHeadless)", SafePrefixes: [][]string{{"analyzeHeadless"}}},
 	{Name: "gdb", Phase: PhaseUtility, Summary: "debugger", SafePrefixes: [][]string{{"gdb"}}},
+	{Name: "checksec", Phase: PhaseUtility, Summary: "binary hardening flags (RELRO/NX/PIE/canary)", SafePrefixes: [][]string{{"checksec"}}},
+	{Name: "ropgadget", Phase: PhaseUtility, Summary: "ROP gadget finder", SafePrefixes: [][]string{{"ROPgadget"}}},
+	{Name: "ropper", Phase: PhaseUtility, Summary: "ROP gadget finder / binary info", SafePrefixes: [][]string{{"ropper"}}},
+	{Name: "pwntools", Phase: PhaseExploit, Summary: "exploit-dev toolkit (python pwn)", Offensive: true},
+	{Name: "angr", Phase: PhaseUtility, Summary: "symbolic execution / binary analysis", SafePrefixes: [][]string{{"angr"}}},
+	{Name: "one_gadget", Phase: PhaseUtility, Summary: "libc one-gadget RCE finder", SafePrefixes: [][]string{{"one_gadget"}}},
+
+	// ---- forensics / stego / CTF ----
+	{Name: "binwalk", Phase: PhaseUtility, Summary: "firmware/file carving + extraction", SafePrefixes: [][]string{{"binwalk"}}},
+	{Name: "foremost", Phase: PhaseUtility, Summary: "file carving/recovery", SafePrefixes: [][]string{{"foremost"}}},
+	{Name: "exiftool", Phase: PhaseUtility, Summary: "metadata read/strip", SafePrefixes: [][]string{{"exiftool"}}},
+	{Name: "steghide", Phase: PhaseUtility, Summary: "steganography (JPEG/BMP/WAV)", SafePrefixes: [][]string{{"steghide", "info"}}},
+	{Name: "zsteg", Phase: PhaseUtility, Summary: "PNG/BMP stego detection", SafePrefixes: [][]string{{"zsteg"}}},
+	{Name: "volatility3", Phase: PhaseUtility, Summary: "memory forensics", SafePrefixes: [][]string{{"vol"}, {"vol.py"}}},
+	{Name: "strings", Phase: PhaseUtility, Summary: "printable strings in a file", SafePrefixes: [][]string{{"strings"}}},
+
+	// ---- cloud / container ----
+	{Name: "prowler", Phase: PhaseScan, Summary: "AWS/Azure/GCP security assessment", Offensive: true},
+	{Name: "scout-suite", Phase: PhaseScan, Summary: "multi-cloud security auditing", SafePrefixes: [][]string{{"scout"}}},
+	{Name: "trivy", Phase: PhaseScan, Summary: "container/IaC/secret vuln scanner", SafePrefixes: [][]string{{"trivy"}}},
+	{Name: "kube-hunter", Phase: PhaseScan, Summary: "Kubernetes attack-surface hunting", Offensive: true},
+	{Name: "kube-bench", Phase: PhaseScan, Summary: "Kubernetes CIS benchmark", SafePrefixes: [][]string{{"kube-bench"}}},
+	{Name: "pacu", Phase: PhaseExploit, Summary: "AWS exploitation framework", Offensive: true},
+	{Name: "checkov", Phase: PhaseScan, Summary: "IaC misconfiguration scanner", SafePrefixes: [][]string{{"checkov"}}},
+
+	// ---- OSINT ----
+	{Name: "spiderfoot", Phase: PhaseRecon, Summary: "OSINT automation", SafePrefixes: [][]string{{"spiderfoot"}}},
+	{Name: "recon-ng", Phase: PhaseRecon, Summary: "OSINT reconnaissance framework", SafePrefixes: [][]string{{"recon-ng"}}},
+	{Name: "sherlock", Phase: PhaseRecon, Summary: "username hunting across sites", SafePrefixes: [][]string{{"sherlock"}}},
 
 	// ---- C2 / adversary simulation ----
 	{Name: "sliver", Phase: PhaseExploit, Summary: "Sliver C2 client", Offensive: true},
