@@ -27,12 +27,19 @@ func newAnthropic(p config.LLMProfile, hc *http.Client) (Provider, error) {
 	if strings.TrimSpace(p.APIKey) == "" {
 		return nil, errNoKey
 	}
-	base := p.BaseURL
+	base := strings.TrimSpace(p.BaseURL)
 	if base == "" {
 		base = anthropicDefaultBase
 	}
+	// The client always appends "/v1/messages". Operators often paste the full
+	// API URL ("https://api.anthropic.com/v1" or ".../v1/"), which would produce
+	// "/v1/v1/messages" → 404. Normalize: drop trailing slashes and a trailing
+	// "/v1" so both the host and the full-URL form work.
+	base = strings.TrimRight(base, "/")
+	base = strings.TrimSuffix(base, "/v1")
+	base = strings.TrimRight(base, "/")
 	return &anthropicClient{
-		base:      strings.TrimRight(base, "/"),
+		base:      base,
 		key:       p.APIKey,
 		model:     p.Model,
 		maxTokens: defaultMaxTokens(p),
