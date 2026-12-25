@@ -32,7 +32,8 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size
   padding:14px 22px; background:var(--panel); border-bottom:1px solid var(--line)}
 .brand{display:flex; align-items:baseline; gap:10px; color:var(--ink)}
 .brand:hover{text-decoration:none}
-.mark{color:var(--jade); font-size:20px}
+.mark{width:34px; height:34px; display:block}
+.cardlogo{display:block; margin:0 auto 6px; width:56px; height:56px}
 .brandname{font-weight:700; letter-spacing:.14em}
 .brandsub{color:var(--smoke); font-size:.72em; text-transform:uppercase; letter-spacing:.1em}
 .mainnav{display:flex; align-items:center; gap:18px}

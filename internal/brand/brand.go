@@ -5,8 +5,8 @@ package brand
 // Identity.
 const (
 	Name       = "HUITZ"
-	Descriptor = "AI Offensive Security"
-	Tagline    = "Plataforma mexicana de automatización de pentesting con IA."
+	Descriptor = "Autonomous AI Pentesting"
+	Tagline    = "Encadena recon, explotación y prueba en un motor ofensivo autónomo con IA."
 )
 
 // Palette holds the brand colors as hex strings (no leading '#').

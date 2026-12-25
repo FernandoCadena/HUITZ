@@ -4,12 +4,13 @@
 <meta name="referrer" content="no-referrer">
 {{if .Refresh}}<noscript><meta http-equiv="refresh" content="{{.Refresh}}"></noscript>{{end}}
 <title>{{.Title}} · {{.BrandName}}</title>
+<link rel="icon" type="image/svg+xml" href="/static/logo.svg">
 <link rel="stylesheet" href="/static/huitz.css">
 </head>{{end}}
 
 {{define "nav"}}<aside class="sidebar">
   <a class="brand" href="/">
-    <span class="mark">⟡</span>
+    <img class="mark" src="/static/logo.svg" alt="" width="34" height="34">
     <span class="brandname">{{.BrandName}}</span>
     <span class="brandsub">{{.Tagline}}</span>
   </a>

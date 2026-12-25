@@ -1,5 +1,6 @@
 {{define "login"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body class="centered">
 <main class="card">
+  <img class="cardlogo" src="/static/logo.svg" alt="" width="56" height="56">
   <h1 class="logo">{{.BrandName}}</h1>
   <p class="sub">{{.Tagline}}</p>
   {{template "flash" .}}
@@ -15,6 +16,7 @@
 
 {{define "mfa"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body class="centered">
 <main class="card">
+  <img class="cardlogo" src="/static/logo.svg" alt="" width="56" height="56">
   <h1 class="logo">{{.BrandName}}</h1>
   <p class="sub">Two-factor verification</p>
   {{template "flash" .}}
@@ -33,6 +35,7 @@
 
 {{define "change_password"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body class="centered">
 <main class="card">
+  <img class="cardlogo" src="/static/logo.svg" alt="" width="56" height="56">
   <h1 class="logo">{{.BrandName}}</h1>
   <p class="sub">Set a new password</p>
   <p class="hint">{{$.T "auth.defwarn"}}</p>
