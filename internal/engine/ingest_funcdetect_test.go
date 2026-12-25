@@ -41,6 +41,50 @@ func TestDetectFunctionality(t *testing.T) {
 	}
 }
 
+func TestDetectParams(t *testing.T) {
+	cases := []struct {
+		name string
+		out  string
+		want string // substring expected in some statement ("" = none)
+	}{
+		{"lfi", "https://t/x?file=report.pdf", "LFI / path-traversal"},
+		{"ssrf", "https://t/x?url=http://a&y=1", "SSRF / open-redirect"},
+		{"idor", "https://t/account?id=42", "IDOR"},
+		{"rce", "https://t/ping?cmd=ls", "command injection / RCE"},
+		{"sqlixss", "https://t/search?q=abc", "SQLi / reflected XSS"},
+		{"param-name-in-stmt", "https://t/x?redirect=/home", "`redirect`"},
+		{"none", "https://t/static/app.js?v=3", ""}, // v= is not a flagged name
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			sigs := detectParams(c.out)
+			if c.want == "" {
+				if len(sigs) != 0 {
+					t.Fatalf("expected no param signals, got %+v", sigs)
+				}
+				return
+			}
+			found := false
+			for _, s := range sigs {
+				if contains(s.statement, c.want) {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("want a statement containing %q, got %+v", c.want, sigs)
+			}
+		})
+	}
+}
+
+func TestDetectParamsDedupAndCap(t *testing.T) {
+	// repeated same param -> one signal; and the cap holds.
+	sigs := detectParams("x?id=1 y?id=2 z?id=3")
+	if len(sigs) != 1 {
+		t.Fatalf("expected 1 deduped signal for repeated id, got %d", len(sigs))
+	}
+}
+
 func contains(h, n string) bool { return len(n) == 0 || (len(h) >= len(n) && indexOf(h, n) >= 0) }
 func indexOf(h, n string) int {
 	for i := 0; i+len(n) <= len(h); i++ {

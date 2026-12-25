@@ -157,7 +157,75 @@ var (
 	reDotNetBF    = regexp.MustCompile(`AAEAAAD/////`)
 	reGraphQL     = regexp.MustCompile(`(?i)/graphql\b|["']__schema["']|["']__typename["']`)
 	reGraphQLPath = regexp.MustCompile(`(?i)\bgraphql\b`)
+	reQueryParam  = regexp.MustCompile(`[?&]([A-Za-z0-9_.\-]{1,40})=`)
 )
+
+// paramClass maps a vuln class to the parameter names that commonly expose it and
+// the guidance for testing it. First match wins per parameter (priority order).
+type paramClass struct {
+	label string // conclusion phrasing
+	skill string // offensive-* skill to load
+	names map[string]struct{}
+}
+
+func pset(ss ...string) map[string]struct{} {
+	m := make(map[string]struct{}, len(ss))
+	for _, s := range ss {
+		m[s] = struct{}{}
+	}
+	return m
+}
+
+var paramClasses = []paramClass{
+	{"LFI / path-traversal / SSTI", "offensive-ssti", pset(
+		"file", "path", "template", "tpl", "include", "inc", "page", "pg", "doc", "document",
+		"folder", "dir", "download", "load", "read", "view", "cat", "detail", "conf", "config", "lang", "locale")},
+	{"SSRF / open-redirect", "offensive-ssrf", pset(
+		"url", "uri", "dest", "destination", "redirect", "redir", "next", "returnurl", "return_url",
+		"continue", "callback", "cb", "feed", "host", "site", "proxy", "link", "out", "to", "domain",
+		"fetch", "open", "target", "window", "reference", "ref", "image_url", "imageurl")},
+	{"IDOR / broken object-level authz", "offensive-idor", pset(
+		"id", "uid", "userid", "user_id", "user", "account", "acct", "order", "orderid", "order_id",
+		"invoice", "num", "number", "pid", "gid", "doc_id", "record", "customer", "cid", "profile")},
+	{"command injection / RCE", "offensive-rce", pset(
+		"cmd", "exec", "command", "run", "ping", "exe", "code", "func", "process", "query_cmd")},
+	{"SQLi / reflected XSS", "offensive-sqli", pset(
+		"q", "s", "search", "query", "keyword", "term", "name", "msg", "message", "comment",
+		"title", "content", "subject", "filter", "sort", "order_by", "email")},
+}
+
+// detectParams scans tool output (crawled/discovered URLs) for query parameters
+// whose names commonly expose a vuln class, and returns one hint per (class,param)
+// so the brain knows exactly where to aim LFI/SSRF/IDOR/RCE/SQLi tests. Tentative
+// by nature — the name is a hint, not proof.
+func detectParams(out string) []funcSignal {
+	ms := reQueryParam.FindAllStringSubmatch(out, -1)
+	if len(ms) == 0 {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	var sigs []funcSignal
+	for _, m := range ms {
+		name := strings.ToLower(m[1])
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		for _, pc := range paramClasses {
+			if _, ok := pc.names[name]; ok {
+				sigs = append(sigs, funcSignal{
+					statement:  "Parameter `" + name + "` observed — " + pc.label + " candidate; test it (see " + pc.skill + ")",
+					confidence: "tentative",
+				})
+				break // first (highest-priority) class wins for this name
+			}
+		}
+		if len(sigs) >= 15 { // cap to avoid flooding the truth list from one crawl
+			break
+		}
+	}
+	return sigs
+}
 
 // detectFunctionality scans a tool's output for application-functionality signals
 // and returns the vuln-surface facts they imply. Pure + table-driven so it is
@@ -196,7 +264,7 @@ func (e *Engine) ingestFunctionality(ctx context.Context, companyID, taskID stri
 	if len(hay) > 1<<20 { // cap the scan at 1 MiB of output
 		hay = hay[:1<<20]
 	}
-	sigs := detectFunctionality(hay)
+	sigs := append(detectFunctionality(hay), detectParams(hay)...)
 	if len(sigs) == 0 {
 		return ""
 	}
