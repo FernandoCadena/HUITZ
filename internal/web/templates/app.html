@@ -739,6 +739,7 @@
           <td class="muted">{{if .BaseURL}}{{.BaseURL}}{{else}}—{{end}}</td>
           <td>{{if .KeySet}}✓{{else}}—{{end}}</td>
           <td>
+            <a class="btnlink" href="/settings?edit={{.Name}}#addprofile">{{$.T "act.edit"}}</a>
             <form method="post" action="/settings/llm/profiles/{{.Name}}/toggle" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">{{if .Disabled}}Enable{{else}}Disable{{end}}</button></form>
             <form method="post" action="/settings/llm/profiles/{{.Name}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="danger">Delete</button></form>
           </td>
@@ -750,7 +751,8 @@
     <p class="muted">No profiles yet. Add one below — add two (a <code>planner</code> and a <code>worker</code>) to run on two models.</p>
     {{end}}
 
-    <h3>➕ Add a new profile <span class="muted">(or update an existing one by using the same name)</span></h3>
+    <h3 id="addprofile">{{if .Data.Edit}}✎ {{$.T "act.editprofile"}}: <code>{{.Data.Edit.Name}}</code>{{else}}➕ Add a new profile <span class="muted">(or update an existing one by using the same name)</span>{{end}}</h3>
+    {{if .Data.Edit}}<p class="hint">Editando el perfil <strong>{{.Data.Edit.Name}}</strong>. Cambia lo que quieras y guarda; deja la API key en blanco para conservar la actual. <a href="/settings#addprofile">Cancelar edición</a>.</p>{{end}}
     <p class="hint">Pick the provider first — each needs different fields:
       <br>• <strong>anthropic</strong>: Model + API key (no Base URL).
       <br>• <strong>openai</strong> (LM Studio · Ollama OpenAI mode · NVIDIA NIM · any OpenAI-compatible gateway): Model + Base URL; API key only if the gateway needs one.
@@ -758,30 +760,30 @@
     </p>
     <form method="post" action="/settings/llm/profiles" autocomplete="off">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label>{{$.T "f.name"}} <span class="muted">(a label, e.g. "planner" or "worker"; reusing a name updates that profile)</span><input type="text" name="name" placeholder="planner" required></label>
+      <label>{{$.T "f.name"}} <span class="muted">(a label, e.g. "planner" or "worker"; reusing a name updates that profile)</span><input type="text" name="name" placeholder="planner" value="{{with .Data.Edit}}{{.Name}}{{end}}" {{if .Data.Edit}}readonly{{end}} required></label>
       <label>Provider
         <select name="provider">
-          <option value="anthropic">anthropic (cloud — Claude)</option>
-          <option value="openai">openai-compatible (LM Studio · NVIDIA NIM · gateways)</option>
-          <option value="ollama">ollama (local)</option>
+          <option value="anthropic" {{with .Data.Edit}}{{if eq .Provider "anthropic"}}selected{{end}}{{end}}>anthropic (cloud — Claude)</option>
+          <option value="openai" {{with .Data.Edit}}{{if eq .Provider "openai"}}selected{{end}}{{end}}>openai-compatible (LM Studio · NVIDIA NIM · gateways)</option>
+          <option value="ollama" {{with .Data.Edit}}{{if eq .Provider "ollama"}}selected{{end}}{{end}}>ollama (local)</option>
         </select>
       </label>
-      <label>{{$.T "f.model"}} <span class="muted">(exact id)</span><input type="text" name="model" placeholder="claude-sonnet-4-5 · qwen2.5-14b-instruct · llama3.3" required></label>
-      <label>{{$.T "f.baseurl"}} <span class="muted">(openai/ollama only; blank for anthropic. LM Studio: http://127.0.0.1:1234)</span><input type="text" name="base_url" placeholder="http://127.0.0.1:1234"></label>
+      <label>{{$.T "f.model"}} <span class="muted">(exact id)</span><input type="text" name="model" placeholder="claude-sonnet-4-5 · qwen2.5-14b-instruct · llama3.3" value="{{with .Data.Edit}}{{.Model}}{{end}}" required></label>
+      <label>{{$.T "f.baseurl"}} <span class="muted">(openai/ollama only; blank for anthropic. LM Studio: http://127.0.0.1:1234)</span><input type="text" name="base_url" placeholder="http://127.0.0.1:1234" value="{{with .Data.Edit}}{{.BaseURL}}{{end}}"></label>
       <label>{{$.T "f.apikey"}} <span class="muted">(anthropic/NVIDIA need it; local LM Studio/Ollama usually don't. Blank keeps the stored key when updating.)</span><input type="password" name="api_key" autocomplete="off" placeholder="paste key or leave blank"></label>
       <label class="chk"><input type="checkbox" name="no_auth" value="1"> <span>No API key — unauthenticated endpoint <em class="muted">(no Authorization header; for local LM Studio/Ollama/vLLM. Check this to CLEAR a stored key. Not valid for anthropic.)</em></span></label>
       <fieldset class="roles">
         <legend>Roles <span class="muted">(what this model is used for)</span></legend>
-        <label class="inline"><input type="checkbox" name="roles" value="planner"> planner</label>
-        <label class="inline"><input type="checkbox" name="roles" value="worker"> worker</label>
-        <label class="inline"><input type="checkbox" name="roles" value="judge"> judge</label>
-        <label class="inline"><input type="checkbox" name="roles" value="any"> any</label>
+        <label class="inline"><input type="checkbox" name="roles" value="planner" {{with .Data.Edit}}{{if contains .Roles "planner"}}checked{{end}}{{end}}> planner</label>
+        <label class="inline"><input type="checkbox" name="roles" value="worker" {{with .Data.Edit}}{{if contains .Roles "worker"}}checked{{end}}{{end}}> worker</label>
+        <label class="inline"><input type="checkbox" name="roles" value="judge" {{with .Data.Edit}}{{if contains .Roles "judge"}}checked{{end}}{{end}}> judge</label>
+        <label class="inline"><input type="checkbox" name="roles" value="any" {{with .Data.Edit}}{{if contains .Roles "any"}}checked{{end}}{{end}}> any</label>
       </fieldset>
       <div class="row">
-        <label>{{$.T "f.priority"}} <span class="muted">(lower = preferred)</span><input type="number" name="priority" min="0" value="0"></label>
-        <label>{{$.T "f.maxtokens"}} <span class="muted">(optional)</span><input type="number" name="max_tokens" min="0" placeholder="4096"></label>
+        <label>{{$.T "f.priority"}} <span class="muted">(lower = preferred)</span><input type="number" name="priority" min="0" value="{{with .Data.Edit}}{{.Priority}}{{else}}0{{end}}"></label>
+        <label>{{$.T "f.maxtokens"}} <span class="muted">(optional)</span><input type="number" name="max_tokens" min="0" placeholder="4096" value="{{with .Data.Edit}}{{if .MaxTokens}}{{.MaxTokens}}{{end}}{{end}}"></label>
       </div>
-      <button type="submit" class="primary">{{$.T "b.addprofile"}}</button>
+      <button type="submit" class="primary">{{if .Data.Edit}}{{$.T "b.saveprofile"}}{{else}}{{$.T "b.addprofile"}}{{end}}</button>
     </form>
 
     <h3>Orchestrator</h3>

@@ -22,13 +22,16 @@ var i18n = map[string][2]string{
 	"nav.lang":        {"Language", "Idioma"},
 
 	// common actions
-	"act.save":     {"Save", "Guardar"},
-	"act.launch":   {"Launch", "Lanzar"},
-	"act.cancel":   {"Cancel", "Cancelar"},
-	"act.retest":   {"Retest", "Reprobar"},
-	"act.report":   {"Report", "Reporte"},
-	"act.approve":  {"Approve", "Aprobar"},
-	"act.optional": {"optional", "opcional"},
+	"act.save":        {"Save", "Guardar"},
+	"act.launch":      {"Launch", "Lanzar"},
+	"act.cancel":      {"Cancel", "Cancelar"},
+	"act.retest":      {"Retest", "Reprobar"},
+	"act.report":      {"Report", "Reporte"},
+	"act.approve":     {"Approve", "Aprobar"},
+	"act.optional":    {"optional", "opcional"},
+	"act.edit":        {"Edit", "Editar"},
+	"act.editprofile": {"Edit profile", "Editar perfil"},
+	"b.saveprofile":   {"Save changes", "Guardar cambios"},
 
 	// dashboard
 	"dash.title":         {"Dashboard", "Panel"},

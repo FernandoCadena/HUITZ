@@ -305,6 +305,7 @@ func funcs() template.FuncMap {
 			return id
 		},
 		"join":       strings.Join,
+		"contains":   strings.Contains,
 		"sortSkills": sortedSkills,
 		"humanNum":   humanNum,
 		"add":        func(a, b int) int { return a + b },

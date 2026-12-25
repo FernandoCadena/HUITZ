@@ -265,3 +265,8 @@ ol.chain::before { content: ""; position: absolute; left: 7px; top: 6px; bottom:
 .langswitch { display: inline-flex; gap: .25rem; margin: .4rem 0; }
 .langswitch a { font-size: .72rem; padding: .1rem .4rem; border-radius: 4px; color: var(--muted, #8a8a93); text-decoration: none; border: 1px solid transparent; }
 .langswitch a.on { color: var(--fg, #e8e8ec); border-color: var(--border, #2a2a33); background: var(--panel, #1c1c22); }
+
+/* small inline link styled as a button (e.g. Edit in tables) */
+.btnlink{display:inline-block; padding:3px 10px; border:1px solid var(--line); border-radius:6px;
+  color:var(--ink); font-size:.82em; text-decoration:none; margin-right:4px}
+.btnlink:hover{border-color:var(--jade); color:var(--jade); text-decoration:none}

@@ -1470,19 +1470,25 @@ type settingsData struct {
 	// redacted). When it has entries it is the active LLM config.
 	LLMPool      []llmProfileView
 	Orchestrator string // "single" or "planner-worker"
+
+	// Edit, when set (from ?edit=<name>), pre-fills the add/update form with that
+	// profile's values so the operator can edit it in place. The key is never
+	// pre-filled; leaving it blank keeps the stored one.
+	Edit *llmProfileView
 }
 
 // llmProfileView is one pool entry for display; the API key is reduced to a
 // present/absent flag so a secret is never rendered.
 type llmProfileView struct {
-	Name     string
-	Provider string
-	BaseURL  string
-	Model    string
-	Roles    string // comma-joined for display
-	Priority int
-	KeySet   bool
-	Disabled bool
+	Name      string
+	Provider  string
+	BaseURL   string
+	Model     string
+	Roles     string // comma-joined for display
+	Priority  int
+	MaxTokens int
+	KeySet    bool
+	Disabled  bool
 }
 
 // llmSettingsData reads the currently effective LLM config for display.
@@ -1496,13 +1502,19 @@ func (s *Server) llmSettingsData(r *http.Request) settingsData {
 		d.LLMMaxTok = ov.MaxTokens
 	}
 	// The named-profile pool (keys redacted to a present/absent flag).
+	editName := strings.TrimSpace(r.URL.Query().Get("edit"))
 	if profs, err := s.Store.GetLLMProfiles(r.Context()); err == nil {
 		for _, p := range profs {
-			d.LLMPool = append(d.LLMPool, llmProfileView{
+			v := llmProfileView{
 				Name: p.Name, Provider: p.Provider, BaseURL: p.BaseURL, Model: p.Model,
-				Roles: strings.Join(p.Roles, ", "), Priority: p.Priority, KeySet: p.APIKey != "",
-				Disabled: p.Disabled,
-			})
+				Roles: strings.Join(p.Roles, ", "), Priority: p.Priority, MaxTokens: p.MaxTokens,
+				KeySet: p.APIKey != "", Disabled: p.Disabled,
+			}
+			d.LLMPool = append(d.LLMPool, v)
+			if editName != "" && strings.EqualFold(p.Name, editName) {
+				vv := v
+				d.Edit = &vv
+			}
 		}
 	}
 	d.Orchestrator = "single"
