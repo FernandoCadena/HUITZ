@@ -5,9 +5,9 @@
   {{template "flash" .}}
   <form method="post" action="/login" autocomplete="off">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label>Operator<input type="text" name="username" autofocus autocomplete="username" required></label>
-    <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
-    <button type="submit" class="primary">Sign in</button>
+    <label>{{$.T "auth.operator"}}<input type="text" name="username" autofocus autocomplete="username" required></label>
+    <label>{{$.T "f.password"}}<input type="password" name="password" autocomplete="current-password" required></label>
+    <button type="submit" class="primary">{{$.T "auth.signin"}}</button>
   </form>
 </main>
 {{template "foot" .}}
@@ -20,12 +20,12 @@
   {{template "flash" .}}
   <form method="post" action="/mfa" autocomplete="off">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label>6-digit code<input type="text" name="code" inputmode="numeric" pattern="[0-9]*" autofocus required></label>
-    <button type="submit" class="primary">Verify</button>
+    <label>{{$.T "auth.6digit"}}<input type="text" name="code" inputmode="numeric" pattern="[0-9]*" autofocus required></label>
+    <button type="submit" class="primary">{{$.T "b.verify"}}</button>
   </form>
   <form method="post" action="/logout" class="inline">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <button type="submit" class="linkbtn">Cancel</button>
+    <button type="submit" class="linkbtn">{{$.T "act.cancel"}}</button>
   </form>
 </main>
 {{template "foot" .}}
@@ -35,15 +35,15 @@
 <main class="card">
   <h1 class="logo">{{.BrandName}}</h1>
   <p class="sub">Set a new password</p>
-  <p class="hint">The shipped default credential must be replaced before you continue.</p>
+  <p class="hint">{{$.T "auth.defwarn"}}</p>
   {{template "flash" .}}
   <form method="post" action="/change-password" autocomplete="off">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label>New password<input type="password" name="new_password" autocomplete="new-password" required minlength="10"></label>
-    <label>Confirm<input type="password" name="confirm_password" autocomplete="new-password" required minlength="10"></label>
-    <button type="submit" class="primary">Update password</button>
+    <label>{{$.T "f.newpassword"}}<input type="password" name="new_password" autocomplete="new-password" required minlength="10"></label>
+    <label>{{$.T "auth.confirm"}}<input type="password" name="confirm_password" autocomplete="new-password" required minlength="10"></label>
+    <button type="submit" class="primary">{{$.T "b.updatepw"}}</button>
   </form>
-  <p class="hint">At least 10 characters, and different from your operator name.</p>
+  <p class="hint">{{$.T "auth.min10"}}</p>
 </main>
 {{template "foot" .}}
 </body></html>{{end}}

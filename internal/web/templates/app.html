@@ -10,7 +10,7 @@
       <strong>{{.Data.PendingApprovals}}</strong> <span class="muted">intrusive action(s) waiting for approval across all tasks.</span>
       <form method="post" action="/approvals/approve-all" class="inline">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <button type="submit" class="primary">Approve all pending</button>
+        <button type="submit" class="primary">{{$.T "b.approve_all"}}</button>
       </form>
     </p>
   </section>
@@ -73,7 +73,7 @@
       <form method="post" action="/companies" class="inline">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <input type="text" name="name" placeholder="New engagement name" required>
-        <button type="submit" class="primary">Create</button>
+        <button type="submit" class="primary">{{$.T "b.create"}}</button>
       </form>
     </div>
     {{range .Data.Engagements}}
@@ -139,7 +139,7 @@
       <label>Name<input type="text" name="name" placeholder="e.g. api-hunter" required></label>
       <label>Role<input type="text" name="role" placeholder="one-line purpose shown when choosing"></label>
       <label>Instructions<textarea name="instructions" rows="3" placeholder="How this persona should work (appended to its system prompt)"></textarea></label>
-      <label>Default skills <span class="muted">(comma-separated skill ids)</span><input type="text" name="skills" placeholder="offensive-api-security, offensive-jwt"></label>
+      <label>{{$.T "f.defaultskills"}} <span class="muted">(comma-separated skill ids)</span><input type="text" name="skills" placeholder="offensive-api-security, offensive-jwt"></label>
       <button type="submit" class="primary">Save agent</button>
     </form>
   </section>
@@ -176,10 +176,10 @@
     <a class="btn ghost" href="/companies/{{.Data.Company.ID}}/report?download=1">Download HTML</a>
     <a class="btn ghost" href="/companies/{{.Data.Company.ID}}/report?format=md&amp;download=1">Download Markdown</a>
     <form method="post" action="/companies/{{.Data.Company.ID}}/pause" class="inline">
-      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Pause engagement</button>
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">{{$.T "b.pause_eng"}}</button>
     </form>
     <form method="post" action="/companies/{{.Data.Company.ID}}/resume" class="inline">
-      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="primary">Resume engagement</button>
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="primary">{{$.T "b.resume_eng"}}</button>
     </form>
   </p>
   <p class="hint">Pause stops every active task of this engagement at its next step; Resume continues each paused task from where it left off.</p>
@@ -193,7 +193,7 @@
   </details>
 
   <section class="panel">
-    <h2>Authorized scope</h2>
+    <h2>{{$.T "co.scope"}}</h2>
     <p class="hint">The engine may act only against addresses these rules permit. A task cannot launch with empty scope.</p>
     <form method="post" action="/companies/{{.Data.Company.ID}}/scope" class="row">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -229,14 +229,14 @@
     <p class="hint">Credentials or a session cookie/header for the AUTHORIZED target, so the agent tests the surface <strong>behind the login</strong> (IDOR, access control, business logic). Sensitive — stored locally, never exfiltrated. Leave empty and save to clear.</p>
     <form method="post" action="/companies/{{.Data.Company.ID}}/auth" class="stack">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label>Login URL <input type="text" name="login_url" value="{{with .Data.Company.Auth}}{{.LoginURL}}{{end}}" placeholder="https://target/login"></label>
+      <label>{{$.T "f.loginurl"}} <input type="text" name="login_url" value="{{with .Data.Company.Auth}}{{.LoginURL}}{{end}}" placeholder="https://target/login"></label>
       <div class="row">
-        <label>Username <input type="text" name="username" value="{{with .Data.Company.Auth}}{{.Username}}{{end}}" autocomplete="off"></label>
-        <label>Password <input type="password" name="password" value="{{with .Data.Company.Auth}}{{.Password}}{{end}}" autocomplete="off"></label>
+        <label>{{$.T "f.username"}} <input type="text" name="username" value="{{with .Data.Company.Auth}}{{.Username}}{{end}}" autocomplete="off"></label>
+        <label>{{$.T "f.password"}} <input type="password" name="password" value="{{with .Data.Company.Auth}}{{.Password}}{{end}}" autocomplete="off"></label>
       </div>
-      <label>Session cookie <input type="text" name="cookie" value="{{with .Data.Company.Auth}}{{.Cookie}}{{end}}" placeholder="SESSION=abc; csrf=1" autocomplete="off"></label>
-      <label>Auth header <input type="text" name="header" value="{{with .Data.Company.Auth}}{{.Header}}{{end}}" placeholder="Authorization: Bearer ..." autocomplete="off"></label>
-      <label>Logged-in check <input type="text" name="logged_in_check" value="{{with .Data.Company.Auth}}{{.LoggedInCheck}}{{end}}" placeholder="Log out"></label>
+      <label>{{$.T "f.cookie"}} <input type="text" name="cookie" value="{{with .Data.Company.Auth}}{{.Cookie}}{{end}}" placeholder="SESSION=abc; csrf=1" autocomplete="off"></label>
+      <label>{{$.T "f.authheader"}} <input type="text" name="header" value="{{with .Data.Company.Auth}}{{.Header}}{{end}}" placeholder="Authorization: Bearer ..." autocomplete="off"></label>
+      <label>{{$.T "f.loggedcheck"}} <input type="text" name="logged_in_check" value="{{with .Data.Company.Auth}}{{.LoggedInCheck}}{{end}}" placeholder="Log out"></label>
       <button type="submit" class="primary">Save</button>
     </form>
     {{with .Data.Company.Auth}}<p class="muted">Authenticated testing is <strong>ON</strong>{{if .LoginURL}} · login {{.LoginURL}}{{end}}{{if .Username}} · user {{.Username}}{{end}}{{if .Cookie}} · session cookie set{{end}}{{if .Header}} · auth header set{{end}}.</p>{{end}}
@@ -248,7 +248,7 @@
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="company_id" value="{{.Data.Company.ID}}">
       <label>Goal<textarea name="goal" rows="2" placeholder="e.g. Enumerate the web surface and triage authentication weaknesses" required></textarea></label>
-      <label>Model profile (optional)<input type="text" name="llm_profile" placeholder="default"></label>
+      <label>{{$.T "f.model"}} profile (optional)<input type="text" name="llm_profile" placeholder="default"></label>
       <label>Agent persona (optional)
         <select name="agent_profile">
           <option value="">generic operator</option>
@@ -274,7 +274,7 @@
       <p class="hint">SAST code review is unavailable: set the engagement's source code below to enable it per task.</p>
       {{end}}
       <div class="row">
-        <label>Turn budget <span class="muted">(blank = default)</span><input type="number" name="budget_turns" min="1" placeholder="1000"></label>
+        <label>{{$.T "f.turnbudget"}} <span class="muted">(blank = default)</span><input type="number" name="budget_turns" min="1" placeholder="1000"></label>
         <label>Tool-call budget <span class="muted">(blank = default)</span><input type="number" name="budget_tool_calls" min="1" placeholder="500"></label>
       </div>
       <label class="chk"><input type="checkbox" name="auto_approve" value="1"> <span>Auto-approve intrusive steps <em class="muted">(run without pausing for sign-off; scope + hard denies still enforced)</em></span></label>
@@ -356,15 +356,15 @@
     {{end}}
     {{if or (eq (printf "%s" .Data.Task.State) "running") (eq (printf "%s" .Data.Task.State) "blocked") (eq (printf "%s" .Data.Task.State) "pending")}}
     <form method="post" action="/tasks/{{.Data.Task.ID}}/pause" class="inline">
-      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Pause task</button>
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">{{$.T "b.pause_task"}}</button>
     </form>
     <form method="post" action="/tasks/{{.Data.Task.ID}}/cancel" class="inline">
-      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Cancel task</button>
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">{{$.T "b.cancel_task"}}</button>
     </form>
     {{end}}
     {{if eq (printf "%s" .Data.Task.State) "paused"}}
     <form method="post" action="/tasks/{{.Data.Task.ID}}/resume" class="inline">
-      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="primary">Resume task</button>
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="primary">{{$.T "b.resume_task"}}</button>
     </form>
     {{end}}
     {{if or (eq (printf "%s" .Data.Task.State) "failed") (eq (printf "%s" .Data.Task.State) "canceled") (eq (printf "%s" .Data.Task.State) "done")}}
@@ -450,7 +450,7 @@
       {{if not $.Data.Task.AutoApprove}}
       <form method="post" action="/tasks/{{$.Data.Task.ID}}/auto-approve" class="inline">
         <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="on" value="1">
-        <button type="submit" class="primary">Approve all &amp; auto-approve the rest</button>
+        <button type="submit" class="primary">{{$.T "b.approve_auto"}}</button>
       </form>
       {{end}}
     </p>
@@ -466,7 +466,7 @@
       </form>
       <form method="post" action="/approvals/{{.ID}}/decide" class="inline">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <button type="submit" name="decision" value="deny" class="danger">Deny</button>
+        <button type="submit" name="decision" value="deny" class="danger">{{$.T "b.deny"}}</button>
       </form>
       {{else}}<span class="muted">decided by {{.DecidedBy}}</span>{{end}}
     </div>
@@ -476,7 +476,7 @@
 
   {{with .Data.Questions}}
   <section class="panel approvals">
-    <h2>Operator questions</h2>
+    <h2>{{$.T "h.opquestions"}}</h2>
     {{range .}}
     <div class="approval {{if eq (printf "%s" .State) "pending"}}pending{{end}}">
       <div><strong>{{.State}}</strong> — {{.Prompt}}</div>
@@ -484,7 +484,7 @@
       <form method="post" action="/questions/{{.ID}}/answer" class="inline">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <input type="text" name="answer" placeholder="Your answer" required>
-        <button type="submit" class="primary">Answer &amp; resume</button>
+        <button type="submit" class="primary">{{$.T "b.answer_resume"}}</button>
       </form>
       {{else}}<div class="muted">answered by {{.AnsweredBy}}: {{.Answer}}</div>{{end}}
     </div>
@@ -676,7 +676,7 @@
   </section>
 
   <section class="panel">
-    <h2>Audit</h2>
+    <h2>{{$.T "h.audit"}}</h2>
     <table class="audit">
       <tbody>
       {{range .Data.Audit}}<tr><td class="muted">{{fmtTime .At}}</td><td><code>{{.Kind}}</code></td><td>{{.Message}}</td></tr>{{else}}<tr><td class="muted">No audit events.</td></tr>{{end}}
@@ -695,7 +695,7 @@
   <h1>Settings</h1>
 
   <section class="panel">
-    <h2>LLM configuration (simple — one model)</h2>
+    <h2>{{$.T "h.llmsimple"}}</h2>
     <p class="hint">The model that drives autonomous runs. Saved here, it overrides the <code>HUITZ_LLM_*</code> environment variables and applies to the next task — no restart. Source in effect: <strong>{{if eq .Data.LLMSource "web-pool"}}web pool (multiple profiles below){{else if eq .Data.LLMSource "web"}}web override{{else}}environment{{end}}</strong>.</p>
     {{if eq .Data.LLMSource "web-pool"}}<p class="hint warn">A multi-model pool is active (below), so this single-model form is ignored. Remove all pool profiles to use it.</p>{{end}}
     <form method="post" action="/settings/llm" autocomplete="off">
@@ -708,9 +708,9 @@
         </select>
       </label>
       <label>Model<input type="text" name="model" value="{{.Data.LLMModel}}" placeholder="e.g. claude-sonnet-4-5 · meta/llama-3.3-70b-instruct" required></label>
-      <label>Base URL <span class="muted">(openai-compatible / ollama; blank = provider default. LM Studio: use the host WITHOUT /v1, e.g. http://127.0.0.1:1234)</span><input type="text" name="base_url" value="{{.Data.LLMBaseURL}}" placeholder="http://127.0.0.1:1234"></label>
-      <label>API key <span class="muted">({{if .Data.LLMKeySet}}configured — leave blank to keep{{else}}not set{{end}})</span><input type="password" name="api_key" autocomplete="off" placeholder="{{if .Data.LLMKeySet}}•••••••• (unchanged){{else}}paste key{{end}}"></label>
-      <label>Max tokens <span class="muted">(optional)</span><input type="number" name="max_tokens" min="0" value="{{if .Data.LLMMaxTok}}{{.Data.LLMMaxTok}}{{end}}" placeholder="4096"></label>
+      <label>{{$.T "f.baseurl"}} <span class="muted">(openai-compatible / ollama; blank = provider default. LM Studio: use the host WITHOUT /v1, e.g. http://127.0.0.1:1234)</span><input type="text" name="base_url" value="{{.Data.LLMBaseURL}}" placeholder="http://127.0.0.1:1234"></label>
+      <label>{{$.T "f.apikey"}} <span class="muted">({{if .Data.LLMKeySet}}configured — leave blank to keep{{else}}not set{{end}})</span><input type="password" name="api_key" autocomplete="off" placeholder="{{if .Data.LLMKeySet}}•••••••• (unchanged){{else}}paste key{{end}}"></label>
+      <label>{{$.T "f.maxtokens"}} <span class="muted">(optional)</span><input type="number" name="max_tokens" min="0" value="{{if .Data.LLMMaxTok}}{{.Data.LLMMaxTok}}{{end}}" placeholder="4096"></label>
       <button type="submit" class="primary">Save LLM configuration</button>
     </form>
     <div class="row" style="margin-top:10px">
@@ -721,7 +721,7 @@
   </section>
 
   <section class="panel">
-    <h2>LLM profiles (the model pool)</h2>
+    <h2>{{$.T "h.llmprofiles"}}</h2>
     <p class="hint">Each <strong>profile</strong> is one model with a role. The engine runs on the <strong>enabled</strong> profiles here (this takes precedence over the single-model form above). Typical setup: a strong <code>planner</code> in the cloud + a fast local <code>worker</code>, with the orchestrator set to <code>planner-worker</code> below. Add as many as you want and <strong>enable/disable</strong> them without losing their config.</p>
 
     <h3>Your profiles</h3>
@@ -758,7 +758,7 @@
     </p>
     <form method="post" action="/settings/llm/profiles" autocomplete="off">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label>Name <span class="muted">(a label, e.g. "planner" or "worker"; reusing a name updates that profile)</span><input type="text" name="name" placeholder="planner" required></label>
+      <label>{{$.T "f.name"}} <span class="muted">(a label, e.g. "planner" or "worker"; reusing a name updates that profile)</span><input type="text" name="name" placeholder="planner" required></label>
       <label>Provider
         <select name="provider">
           <option value="anthropic">anthropic (cloud — Claude)</option>
@@ -766,9 +766,9 @@
           <option value="ollama">ollama (local)</option>
         </select>
       </label>
-      <label>Model <span class="muted">(exact id)</span><input type="text" name="model" placeholder="claude-sonnet-4-5 · qwen2.5-14b-instruct · llama3.3" required></label>
-      <label>Base URL <span class="muted">(openai/ollama only; blank for anthropic. LM Studio: http://127.0.0.1:1234)</span><input type="text" name="base_url" placeholder="http://127.0.0.1:1234"></label>
-      <label>API key <span class="muted">(anthropic/NVIDIA need it; local LM Studio/Ollama usually don't. Blank keeps the stored key when updating.)</span><input type="password" name="api_key" autocomplete="off" placeholder="paste key or leave blank"></label>
+      <label>{{$.T "f.model"}} <span class="muted">(exact id)</span><input type="text" name="model" placeholder="claude-sonnet-4-5 · qwen2.5-14b-instruct · llama3.3" required></label>
+      <label>{{$.T "f.baseurl"}} <span class="muted">(openai/ollama only; blank for anthropic. LM Studio: http://127.0.0.1:1234)</span><input type="text" name="base_url" placeholder="http://127.0.0.1:1234"></label>
+      <label>{{$.T "f.apikey"}} <span class="muted">(anthropic/NVIDIA need it; local LM Studio/Ollama usually don't. Blank keeps the stored key when updating.)</span><input type="password" name="api_key" autocomplete="off" placeholder="paste key or leave blank"></label>
       <label class="chk"><input type="checkbox" name="no_auth" value="1"> <span>No API key — unauthenticated endpoint <em class="muted">(no Authorization header; for local LM Studio/Ollama/vLLM. Check this to CLEAR a stored key. Not valid for anthropic.)</em></span></label>
       <fieldset class="roles">
         <legend>Roles <span class="muted">(what this model is used for)</span></legend>
@@ -778,10 +778,10 @@
         <label class="inline"><input type="checkbox" name="roles" value="any"> any</label>
       </fieldset>
       <div class="row">
-        <label>Priority <span class="muted">(lower = preferred)</span><input type="number" name="priority" min="0" value="0"></label>
-        <label>Max tokens <span class="muted">(optional)</span><input type="number" name="max_tokens" min="0" placeholder="4096"></label>
+        <label>{{$.T "f.priority"}} <span class="muted">(lower = preferred)</span><input type="number" name="priority" min="0" value="0"></label>
+        <label>{{$.T "f.maxtokens"}} <span class="muted">(optional)</span><input type="number" name="max_tokens" min="0" placeholder="4096"></label>
       </div>
-      <button type="submit" class="primary">Add / update profile</button>
+      <button type="submit" class="primary">{{$.T "b.addprofile"}}</button>
     </form>
 
     <h3>Orchestrator</h3>
@@ -797,24 +797,24 @@
   </section>
 
   <section class="panel">
-    <h2>Change password</h2>
+    <h2>{{$.T "h.changepw"}}</h2>
     <form method="post" action="/settings/password" autocomplete="off">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <label>Current password<input type="password" name="current_password" autocomplete="current-password" required></label>
       <label>New password<input type="password" name="new_password" autocomplete="new-password" required minlength="10"></label>
       <label>Confirm<input type="password" name="confirm_password" autocomplete="new-password" required minlength="10"></label>
-      <button type="submit" class="primary">Update password</button>
+      <button type="submit" class="primary">{{$.T "b.updatepw"}}</button>
     </form>
   </section>
 
   <section class="panel">
-    <h2>Two-factor authentication (TOTP)</h2>
+    <h2>{{$.T "h.twofactor"}}</h2>
     {{if .User.MFAEnabled}}
       <p>Status: <strong class="on">enabled</strong>. Codes are required at sign-in.</p>
       <form method="post" action="/settings/mfa/disable" autocomplete="off">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <label>Confirm with password<input type="password" name="current_password" required></label>
-        <button type="submit" class="danger">Disable 2FA</button>
+        <button type="submit" class="danger">{{$.T "b.disable2fa"}}</button>
       </form>
     {{else if and .Data .Data.PendingSecret}}
       <p>Scan this secret into your authenticator, then enter a code to activate.</p>
@@ -823,7 +823,7 @@
       <form method="post" action="/settings/mfa/activate" autocomplete="off">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <label>Code<input type="text" name="code" inputmode="numeric" pattern="[0-9]*" required></label>
-        <button type="submit" class="primary">Activate 2FA</button>
+        <button type="submit" class="primary">{{$.T "b.activate2fa"}}</button>
       </form>
     {{else}}
       <p>Status: <strong class="muted">disabled</strong> (optional). Two-factor is off by default.</p>
@@ -890,7 +890,7 @@
     {{if .Data.Finding.Evidence}}<h3>Evidence quote</h3><pre class="evidence">{{.Data.Finding.Evidence}}</pre>{{end}}
     <form method="post" action="/findings/{{.Data.Finding.ID}}/retest" class="inline">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" class="primary">↻ Re-verify now</button>
+      <button type="submit" class="primary">{{$.T "b.reverifynow"}}</button>
     </form>
   </section>
 
@@ -971,7 +971,7 @@
     </div>
     <p class="muted">{{.Data.Company.Name}} · goal: {{.Data.Task.Goal}}</p>
 
-    <h2>Methodology pipeline</h2>
+    <h2>{{$.T "h.methodology"}}</h2>
     <p class="hint">The engagement advances through ordered phases. The glowing box is the current phase; ✓ marks completed phases; the number in each box is the validated conclusions ("truths") recorded there.</p>
     <div class="svgwrap">
     <svg viewBox="0 0 {{.Data.SVGWidth}} 118" width="{{.Data.SVGWidth}}" height="118" role="img" aria-label="Methodology pipeline" font-family="inherit">
