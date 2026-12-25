@@ -1,4 +1,4 @@
-{{define "dashboard"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body>
+{{define "dashboard"}}<!DOCTYPE html><html lang="{{if .Es}}es{{else}}en{{end}}">{{template "head" .}}<body>
 {{template "nav" .}}
 <main class="wrap">
   {{template "flash" .}}
@@ -44,18 +44,18 @@
     <div class="tile"><span class="num">{{len .Data.Companies}}</span><span class="lbl">Engagements</span></div>
     <div class="tile"><span class="num">{{.Data.Stats.Tasks}}</span><span class="lbl">Tasks</span></div>
     <div class="tile"><span class="num">{{len .Data.Findings}}</span><span class="lbl">Findings</span></div>
-    <div class="tile"><span class="num">{{len .Data.Skills}}</span><span class="lbl">Skills loaded</span></div>
+    <div class="tile"><span class="num">{{len .Data.Skills}}</span><span class="lbl">{{$.T "dash.skills"}}</span></div>
   </section>
 
   <section class="panel">
-    <h2>Statistics</h2>
+    <h2>{{$.T "dash.statistics"}}</h2>
     <div class="grid">
-      <div class="tile"><span class="num">{{humanNum .Data.Stats.Tokens}}</span><span class="lbl">LLM tokens spent</span></div>
-      <div class="tile"><span class="num">{{humanNum .Data.Stats.ToolCalls}}</span><span class="lbl">Tool calls</span></div>
-      <div class="tile"><span class="num">{{humanNum .Data.Stats.Turns}}</span><span class="lbl">Agent turns</span></div>
-      <div class="tile"><span class="num">{{.Data.PendingApprovals}}</span><span class="lbl">Pending approvals</span></div>
-      <div class="tile"><span class="num">{{.Data.Stats.Footholds}}</span><span class="lbl">Footholds reached</span></div>
-      <div class="tile"><span class="num">{{.Data.Stats.Foothold}}</span><span class="lbl">Median time to foothold</span></div>
+      <div class="tile"><span class="num">{{humanNum .Data.Stats.Tokens}}</span><span class="lbl">{{$.T "dash.tokens"}}</span></div>
+      <div class="tile"><span class="num">{{humanNum .Data.Stats.ToolCalls}}</span><span class="lbl">{{$.T "dash.toolcalls"}}</span></div>
+      <div class="tile"><span class="num">{{humanNum .Data.Stats.Turns}}</span><span class="lbl">{{$.T "dash.turns"}}</span></div>
+      <div class="tile"><span class="num">{{.Data.PendingApprovals}}</span><span class="lbl">{{$.T "dash.pending"}}</span></div>
+      <div class="tile"><span class="num">{{.Data.Stats.Footholds}}</span><span class="lbl">{{$.T "dash.footholds"}}</span></div>
+      <div class="tile"><span class="num">{{.Data.Stats.Foothold}}</span><span class="lbl">{{$.T "dash.medfoothold"}}</span></div>
     </div>
     <p class="muted">
       Findings by severity:
@@ -165,7 +165,7 @@
 </body></html>{{end}}
 
 
-{{define "company"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body>
+{{define "company"}}<!DOCTYPE html><html lang="{{if .Es}}es{{else}}en{{end}}">{{template "head" .}}<body>
 {{template "nav" .}}
 <main class="wrap">
   {{template "flash" .}}
@@ -214,7 +214,7 @@
   </section>
 
   <section class="panel">
-    <h2>Source code (SAST) <span class="muted">optional</span></h2>
+    <h2>{{$.T "co.sourcecode"}} <span class="muted">{{$.T "act.optional"}}</span></h2>
     <p class="hint">Path to an AUTHORIZED source tree on this host. When set, each new task can enable a <strong>code review (SAST)</strong> that scans the code first, then validates the findings dynamically before the normal pentest.</p>
     <form method="post" action="/companies/{{.Data.Company.ID}}/source" class="row">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -225,7 +225,7 @@
   </section>
 
   <section class="panel">
-    <h2>Authenticated testing <span class="muted">optional</span></h2>
+    <h2>{{$.T "co.authtesting"}} <span class="muted">{{$.T "act.optional"}}</span></h2>
     <p class="hint">Credentials or a session cookie/header for the AUTHORIZED target, so the agent tests the surface <strong>behind the login</strong> (IDOR, access control, business logic). Sensitive — stored locally, never exfiltrated. Leave empty and save to clear.</p>
     <form method="post" action="/companies/{{.Data.Company.ID}}/auth" class="stack">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -243,7 +243,7 @@
   </section>
 
   <section class="panel">
-    <h2>Launch autonomous task</h2>
+    <h2>{{$.T "co.launchtask"}}</h2>
     <form method="post" action="/tasks">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="company_id" value="{{.Data.Company.ID}}">
@@ -327,7 +327,7 @@
 </body></html>{{end}}
 
 
-{{define "task"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body>
+{{define "task"}}<!DOCTYPE html><html lang="{{if .Es}}es{{else}}en{{end}}">{{template "head" .}}<body>
 {{template "nav" .}}
 <main class="wrap">
   {{template "flash" .}}
@@ -340,7 +340,7 @@
   <blockquote>{{.Data.Task.Goal}}</blockquote>
   {{if .Data.Task.Error}}<div class="flash err">{{.Data.Task.Error}}</div>{{end}}
   <p class="muted">Budget: {{.Data.Task.Spent.Turns}}/{{.Data.Task.Budget.Turns}} turns · {{.Data.Task.Spent.ToolCalls}}/{{.Data.Task.Budget.ToolCalls}} tool calls · skills: {{if .Data.Task.Skills}}{{join .Data.Task.Skills ", "}}{{else}}none{{end}}</p>
-  <p class="muted">Metrics: {{if .Data.FootholdDur}}<span class="badge done">foothold in {{.Data.FootholdDur}}</span>{{else}}no foothold yet{{end}} · {{len .Data.Conclusions}} truths · {{len .Data.FindingsSAST}} SAST · {{len .Data.FindingsDAST}} DAST findings · {{len .Data.Loot}} loot · {{len .Data.DeadEnds}} dead ends</p>
+  <p class="muted">{{$.T "task.metrics"}}: {{if .Data.FootholdDur}}<span class="badge done">foothold in {{.Data.FootholdDur}}</span>{{else}}no foothold yet{{end}} · {{len .Data.Conclusions}} truths · {{len .Data.FindingsSAST}} SAST · {{len .Data.FindingsDAST}} DAST findings · {{len .Data.Loot}} loot · {{len .Data.DeadEnds}} dead ends</p>
   <p class="row">
     {{if .Data.Task.AutoApprove}}
     <span class="badge sev-high">auto-approve ON</span>
@@ -410,7 +410,7 @@
   </section>
 
   <section class="panel" id="live-console" data-task="{{.Data.Task.ID}}" data-active="{{if .Refresh}}1{{else}}0{{end}}">
-    <h2>Live console <span id="live-status" class="badge">connecting…</span></h2>
+    <h2>{{$.T "task.console"}} <span id="live-status" class="badge">connecting…</span></h2>
     <p class="hint">Real-time command output over a live stream; recent history is preloaded so a refresh keeps it. Without JavaScript this page auto-reloads instead.</p>
     <div id="live-body" class="live-body">
       {{range .Data.ConsoleTail}}
@@ -598,7 +598,7 @@
 
   {{with .Data.Chain}}
   <section class="panel">
-    <h2>Attack chain <span class="muted">({{len .}})</span></h2>
+    <h2>{{$.T "task.chain"}} <span class="muted">({{len .}})</span></h2>
     <p class="hint">The exploitation scenario the engine is building toward impact — each proven step enables the next.</p>
     <ol class="chain">
       {{range .}}
@@ -616,7 +616,7 @@
 
   {{with .Data.Loot}}
   <section class="panel">
-    <h2>Loot <span class="muted">({{len .}})</span></h2>
+    <h2>{{$.T "task.loot"}} <span class="muted">({{len .}})</span></h2>
     <p class="hint">Intelligence harvested from the target — credentials, tokens, critical paths, logs and system info. Stored locally for the report; never exfiltrated. Treat as sensitive.</p>
     <table class="list">
       <thead><tr><th>Kind</th><th>Value</th><th>Source</th><th>Notes</th></tr></thead>
@@ -634,7 +634,7 @@
 
   {{with .Data.DeadEnds}}
   <section class="panel">
-    <h2>Dead ends <span class="muted">({{len .}})</span></h2>
+    <h2>{{$.T "task.deadends"}} <span class="muted">({{len .}})</span></h2>
     <p class="hint">Commands that failed deterministically (refused, not installed, bad format). The engine blocks a repeat so it does not loop on them.</p>
     <table class="list">
       <thead><tr><th>Command</th><th>Reason</th><th>Hits</th></tr></thead>
@@ -688,7 +688,7 @@
 </body></html>{{end}}
 
 
-{{define "settings"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body>
+{{define "settings"}}<!DOCTYPE html><html lang="{{if .Es}}es{{else}}en{{end}}">{{template "head" .}}<body>
 {{template "nav" .}}
 <main class="wrap">
   {{template "flash" .}}
@@ -837,7 +837,7 @@
 {{template "foot" .}}
 </body></html>{{end}}
 
-{{define "findings"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body>
+{{define "findings"}}<!DOCTYPE html><html lang="{{if .Es}}es{{else}}en{{end}}">{{template "head" .}}<body>
 {{template "nav" .}}
 <main class="wrap">
   {{template "flash" .}}
@@ -873,7 +873,7 @@
 {{template "foot" .}}
 </body></html>{{end}}
 
-{{define "finding"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body>
+{{define "finding"}}<!DOCTYPE html><html lang="{{if .Es}}es{{else}}en{{end}}">{{template "head" .}}<body>
 {{template "nav" .}}
 <main class="wrap">
   {{template "flash" .}}
@@ -960,7 +960,7 @@
 {{template "foot" .}}
 </body></html>{{end}}
 
-{{define "taskgraph"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body>
+{{define "taskgraph"}}<!DOCTYPE html><html lang="{{if .Es}}es{{else}}en{{end}}">{{template "head" .}}<body>
 {{template "nav" .}}
 <main class="wrap">
   {{template "flash" .}}
@@ -1039,7 +1039,7 @@
   </section>
 
   <section class="panel">
-    <h2>Validated truths <span class="muted">({{len .Data.Conclusions}})</span></h2>
+    <h2>{{$.T "task.truths"}} <span class="muted">({{len .Data.Conclusions}})</span></h2>
     <p class="hint">Conclusions the agent is confident enough to build on. They carry across phases and into the report.</p>
     {{if .Data.Conclusions}}
       <table class="list">

@@ -256,3 +256,8 @@ ol.chain::before { content: ""; position: absolute; left: 7px; top: 6px; bottom:
 .chain-blocked .chain-dot { background: #e05b5b; }
 .chain-label { font-weight: 600; }
 .chain-detail { font-size: .85em; margin-top: .15rem; word-break: break-word; }
+
+/* Language switcher */
+.langswitch { display: inline-flex; gap: .25rem; margin: .4rem 0; }
+.langswitch a { font-size: .72rem; padding: .1rem .4rem; border-radius: 4px; color: var(--muted, #8a8a93); text-decoration: none; border: 1px solid transparent; }
+.langswitch a.on { color: var(--fg, #e8e8ec); border-color: var(--border, #2a2a33); background: var(--panel, #1c1c22); }

@@ -31,6 +31,7 @@ type view struct {
 	// seconds (used to follow a running task's command output without JS).
 	Refresh int
 	Nav     *navData
+	Lang    string
 	Data    any
 }
 
@@ -134,6 +135,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, v v
 	}
 	v.BrandName = brand.Name
 	v.Tagline = brand.Descriptor
+	// Resolve UI language; an explicit ?lang= is remembered in a cookie.
+	v.Lang = langFrom(r)
+	if q := r.URL.Query().Get("lang"); q == "es" || q == "en" {
+		http.SetCookie(w, &http.Cookie{Name: langCookie, Value: q, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	}
 	if v.User != nil && v.Nav == nil {
 		v.Nav = s.buildNav(r.Context())
 	}

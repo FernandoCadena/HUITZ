@@ -14,15 +14,15 @@
     <span class="brandsub">{{.Tagline}}</span>
   </a>
   <nav class="sidenav">
-    <a href="/"><span class="ico">▣</span> Dashboard</a>
-    <a href="/findings"><span class="ico">⚑</span> Findings{{if .Nav}}{{if .Nav.OpenFindings}} <span class="navbadge">{{.Nav.OpenFindings}}</span>{{end}}{{end}}</a>
-    {{if .Nav}}{{if .Nav.Pending}}<a href="/"><span class="ico">⧖</span> Approvals <span class="navbadge warn">{{.Nav.Pending}}</span></a>{{end}}{{end}}
-    <a href="/settings"><span class="ico">⚙</span> Settings</a>
+    <a href="/"><span class="ico">▣</span> {{$.T "nav.dashboard"}}</a>
+    <a href="/findings"><span class="ico">⚑</span> {{$.T "nav.findings"}}{{if .Nav}}{{if .Nav.OpenFindings}} <span class="navbadge">{{.Nav.OpenFindings}}</span>{{end}}{{end}}</a>
+    {{if .Nav}}{{if .Nav.Pending}}<a href="/"><span class="ico">⧖</span> {{$.T "act.approve"}} <span class="navbadge warn">{{.Nav.Pending}}</span></a>{{end}}{{end}}
+    <a href="/settings"><span class="ico">⚙</span> {{$.T "nav.settings"}}</a>
   </nav>
   {{if .Nav}}
   {{if .Nav.Companies}}
   <div class="sidegroup">
-    <div class="sidelabel">Engagements</div>
+    <div class="sidelabel">{{$.T "nav.engagements"}}</div>
     {{range .Nav.Companies}}
     <div class="sidetask">
       <a class="sidelink" href="/companies/{{.ID}}">{{.Name}}</a>
@@ -45,9 +45,13 @@
   {{end}}
   <div class="sidefoot">
     {{if .User}}<span class="who">{{.User.Username}}</span>{{end}}
+    <div class="langswitch" title="{{$.T "nav.lang"}}">
+      <a href="?lang=en" class="{{if not .Es}}on{{end}}">EN</a>
+      <a href="?lang=es" class="{{if .Es}}on{{end}}">ES</a>
+    </div>
     <form method="post" action="/logout" class="inline">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" class="linkbtn">Sign out</button>
+      <button type="submit" class="linkbtn">{{$.T "nav.signout"}}</button>
     </form>
   </div>
 </aside>{{end}}
@@ -58,7 +62,7 @@
 
 {{define "flash"}}{{if .Err}}<div class="flash err">{{.Err}}</div>{{end}}{{if .OK}}<div class="flash ok">{{.OK}}</div>{{end}}{{end}}
 
-{{define "error"}}<!DOCTYPE html><html lang="en">{{template "head" .}}<body class="centered">
+{{define "error"}}<!DOCTYPE html><html lang="{{if .Es}}es{{else}}en{{end}}">{{template "head" .}}<body class="centered">
 <main class="card">
   <h1 class="logo">{{.BrandName}}</h1>
   {{template "flash" .}}
