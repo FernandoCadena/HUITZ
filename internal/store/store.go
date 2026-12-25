@@ -64,6 +64,7 @@ func migrate(db *sql.DB) error {
 		`ALTER TABLE tasks ADD COLUMN foothold_at TIMESTAMP`,
 		`ALTER TABLE findings ADD COLUMN cvss TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE findings ADD COLUMN remediation TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE companies ADD COLUMN auth_json TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, q := range alters {
 		if _, err := db.Exec(q); err != nil && !strings.Contains(err.Error(), "duplicate column") {
@@ -110,10 +111,35 @@ func (s *Store) CreateCompany(ctx context.Context, name string) (domain.Company,
 
 func (s *Store) GetCompany(ctx context.Context, id string) (domain.Company, error) {
 	var c domain.Company
+	var authJSON string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id,name,source_dir,created_at FROM companies WHERE id=?`, id).
-		Scan(&c.ID, &c.Name, &c.SourceDir, &c.CreatedAt)
+		`SELECT id,name,source_dir,auth_json,created_at FROM companies WHERE id=?`, id).
+		Scan(&c.ID, &c.Name, &c.SourceDir, &authJSON, &c.CreatedAt)
+	c.Auth = parseAuth(authJSON)
 	return c, err
+}
+
+// parseAuth unmarshals a stored auth_json blob; "" or invalid -> nil.
+func parseAuth(s string) *domain.AuthConfig {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	var a domain.AuthConfig
+	if json.Unmarshal([]byte(s), &a) != nil || !a.Configured() {
+		return nil
+	}
+	return &a
+}
+
+// SetCompanyAuth stores (or clears with nil) an engagement's authentication.
+func (s *Store) SetCompanyAuth(ctx context.Context, id string, a *domain.AuthConfig) error {
+	blob := ""
+	if a.Configured() {
+		b, _ := json.Marshal(a)
+		blob = string(b)
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE companies SET auth_json=? WHERE id=?`, blob, id)
+	return err
 }
 
 // SetCompanySourceDir sets (or clears) an engagement's authorized source tree.
@@ -125,7 +151,7 @@ func (s *Store) SetCompanySourceDir(ctx context.Context, id, dir string) error {
 
 func (s *Store) ListCompanies(ctx context.Context) ([]domain.Company, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id,name,source_dir,created_at FROM companies ORDER BY created_at DESC`)
+		`SELECT id,name,source_dir,auth_json,created_at FROM companies ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -133,9 +159,11 @@ func (s *Store) ListCompanies(ctx context.Context) ([]domain.Company, error) {
 	var out []domain.Company
 	for rows.Next() {
 		var c domain.Company
-		if err := rows.Scan(&c.ID, &c.Name, &c.SourceDir, &c.CreatedAt); err != nil {
+		var authJSON string
+		if err := rows.Scan(&c.ID, &c.Name, &c.SourceDir, &authJSON, &c.CreatedAt); err != nil {
 			return nil, err
 		}
+		c.Auth = parseAuth(authJSON)
 		out = append(out, c)
 	}
 	return out, rows.Err()

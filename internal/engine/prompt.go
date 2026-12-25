@@ -114,6 +114,9 @@ METHOD
 	}
 	b.WriteString("  A rule like `*.example.com` (or `.example.com`) means example.com AND every subdomain are in scope. The `*.` is scope notation, NOT a literal argument: never pass `*.example.com` to a tool. For subdomain enumeration (subfinder -d, amass -d, dnsrecon -d) pass the bare registrable domain `example.com`. For a specific host use its full name, e.g. `www.example.com`.\n")
 	b.WriteString("  Known read-only recon/OSINT sources (crt.sh, web.archive.org, certspotter, DoH, ...) ARE reachable for lookups even though they are not the target — query them for passive recon (e.g. `curl -s 'https://crt.sh/?q=example.com&output=json'`). They are sources, never targets: do not scan or attack them. Any OTHER third-party host is out of scope and will be refused; prefer subfinder/amass, which aggregate these sources.\n")
+	if auth := a.authText(ctx); auth != "" {
+		b.WriteString(auth)
+	}
 	b.WriteString("\nPATHS & INVOCATION\n")
 	b.WriteString(pathsGuidance(a.eng.Cfg.ExecMode, a.eng.Cfg.Privileged))
 
@@ -138,6 +141,47 @@ METHOD
 		b.WriteString("\nSKILLS AVAILABLE (load with load_skill before applying)\n")
 		b.WriteString(skillsText)
 	}
+	return b.String()
+}
+
+// authText renders the operator-provided authentication for the engagement so the
+// agent can test the surface BEHIND the login — where IDOR, business-logic and
+// admin functionality live. Returns "" when no auth is configured.
+func (a *agent) authText(ctx context.Context) string {
+	co, err := a.eng.Store.GetCompany(ctx, a.task.CompanyID)
+	if err != nil || !co.Auth.Configured() {
+		return ""
+	}
+	au := co.Auth
+	var b strings.Builder
+	b.WriteString("\nAUTHENTICATED TESTING (operator-provided — test the surface behind the login)\n")
+	b.WriteString("The operator authorized authenticated testing. Establish a logged-in session, then exercise the authenticated surface (account pages, APIs, admin, multi-step flows) — that is where IDOR, broken access control and business-logic bugs live. Credentials are sensitive and in-scope only; never send them anywhere but the authorized target.\n")
+	if au.Cookie != "" {
+		b.WriteString("- Session cookie to replay (skip logging in): send it on in-scope requests, e.g. `curl -b '" + au.Cookie + "' https://host/account`.\n")
+	}
+	if au.Header != "" {
+		b.WriteString("- Auth header to send on in-scope requests: `" + au.Header + "` (e.g. `curl -H '" + au.Header + "' ...`).\n")
+	}
+	if au.LoginURL != "" {
+		b.WriteString("- Login endpoint: " + au.LoginURL + ". Authenticate there")
+		if au.Username != "" {
+			b.WriteString(" with username `" + au.Username + "`")
+			if au.Password != "" {
+				b.WriteString(" and password `" + au.Password + "`")
+			}
+		}
+		b.WriteString(", capture the Set-Cookie/session token, then reuse it (curl -c/-b or a saved cookie jar) on subsequent requests.\n")
+	} else if au.Username != "" {
+		b.WriteString("- Credentials: username `" + au.Username + "`")
+		if au.Password != "" {
+			b.WriteString(", password `" + au.Password + "`")
+		}
+		b.WriteString(" — find the login and authenticate.\n")
+	}
+	if au.LoggedInCheck != "" {
+		b.WriteString("- You are authenticated when a response contains: `" + au.LoggedInCheck + "`. Confirm this before testing the authenticated surface; re-authenticate if the session drops.\n")
+	}
+	b.WriteString("- Also test for auth flaws: access another user's objects (IDOR), reach admin functions as a low-priv user, and session/JWT weaknesses.\n")
 	return b.String()
 }
 

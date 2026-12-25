@@ -225,6 +225,24 @@
   </section>
 
   <section class="panel">
+    <h2>Authenticated testing <span class="muted">optional</span></h2>
+    <p class="hint">Credentials or a session cookie/header for the AUTHORIZED target, so the agent tests the surface <strong>behind the login</strong> (IDOR, access control, business logic). Sensitive — stored locally, never exfiltrated. Leave empty and save to clear.</p>
+    <form method="post" action="/companies/{{.Data.Company.ID}}/auth" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Login URL <input type="text" name="login_url" value="{{with .Data.Company.Auth}}{{.LoginURL}}{{end}}" placeholder="https://target/login"></label>
+      <div class="row">
+        <label>Username <input type="text" name="username" value="{{with .Data.Company.Auth}}{{.Username}}{{end}}" autocomplete="off"></label>
+        <label>Password <input type="password" name="password" value="{{with .Data.Company.Auth}}{{.Password}}{{end}}" autocomplete="off"></label>
+      </div>
+      <label>Session cookie <input type="text" name="cookie" value="{{with .Data.Company.Auth}}{{.Cookie}}{{end}}" placeholder="SESSION=abc; csrf=1" autocomplete="off"></label>
+      <label>Auth header <input type="text" name="header" value="{{with .Data.Company.Auth}}{{.Header}}{{end}}" placeholder="Authorization: Bearer ..." autocomplete="off"></label>
+      <label>Logged-in check <input type="text" name="logged_in_check" value="{{with .Data.Company.Auth}}{{.LoggedInCheck}}{{end}}" placeholder="Log out"></label>
+      <button type="submit" class="primary">Save</button>
+    </form>
+    {{with .Data.Company.Auth}}<p class="muted">Authenticated testing is <strong>ON</strong>{{if .LoginURL}} · login {{.LoginURL}}{{end}}{{if .Username}} · user {{.Username}}{{end}}{{if .Cookie}} · session cookie set{{end}}{{if .Header}} · auth header set{{end}}.</p>{{end}}
+  </section>
+
+  <section class="panel">
     <h2>Launch autonomous task</h2>
     <form method="post" action="/tasks">
       <input type="hidden" name="csrf" value="{{.CSRF}}">

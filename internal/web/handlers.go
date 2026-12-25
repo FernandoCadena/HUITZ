@@ -510,6 +510,25 @@ func (s *Server) postCompanySource(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/companies/"+id)
 }
 
+// postCompanyAuth sets (or clears) an engagement's authentication so the agent can
+// test the surface behind the login. Sensitive engagement data, stored locally.
+func (s *Server) postCompanyAuth(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	auth := &domain.AuthConfig{
+		LoginURL:      strings.TrimSpace(r.PostFormValue("login_url")),
+		Username:      strings.TrimSpace(r.PostFormValue("username")),
+		Password:      r.PostFormValue("password"),
+		Cookie:        strings.TrimSpace(r.PostFormValue("cookie")),
+		Header:        strings.TrimSpace(r.PostFormValue("header")),
+		LoggedInCheck: strings.TrimSpace(r.PostFormValue("logged_in_check")),
+	}
+	if err := s.Store.SetCompanyAuth(r.Context(), id, auth); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not save the authentication.")
+		return
+	}
+	redirect(w, r, "/companies/"+id)
+}
+
 type companyData struct {
 	Company  domain.Company
 	Scope    []domain.ScopeRule

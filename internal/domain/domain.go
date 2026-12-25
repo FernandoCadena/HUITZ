@@ -18,8 +18,38 @@ type Company struct {
 	// SourceDir is the engagement's authorized source-code tree. When set, tasks
 	// in this engagement may run a SAST (code-review) pass over it; the task's
 	// create form offers a toggle to enable that pass.
-	SourceDir string    `json:"source_dir,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
+	SourceDir string `json:"source_dir,omitempty"`
+	// Auth, when set, lets the agent test the surface BEHIND a login: operator-
+	// provided credentials and/or a captured session cookie/header for the target.
+	Auth      *AuthConfig `json:"auth,omitempty"`
+	CreatedAt time.Time   `json:"created_at"`
+}
+
+// AuthConfig holds operator-provided authentication for an engagement so the
+// agent can reach the authenticated surface. It is sensitive engagement data,
+// stored locally and never exfiltrated.
+type AuthConfig struct {
+	// LoginURL is where the agent can authenticate (a login form/endpoint).
+	LoginURL string `json:"login_url,omitempty"`
+	// Username / Password are credentials the agent may use to log in.
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+	// Cookie is a ready session cookie string (e.g. "SESSION=abc; other=1") the
+	// agent can replay instead of logging in.
+	Cookie string `json:"cookie,omitempty"`
+	// Header is an extra auth header to send (e.g. "Authorization: Bearer <token>").
+	Header string `json:"header,omitempty"`
+	// LoggedInCheck is a string whose presence in a response proves the session is
+	// authenticated (e.g. "Log out", a username), so the agent can confirm login.
+	LoggedInCheck string `json:"logged_in_check,omitempty"`
+}
+
+// Configured reports whether any authentication material is present.
+func (a *AuthConfig) Configured() bool {
+	if a == nil {
+		return false
+	}
+	return a.LoginURL != "" || a.Username != "" || a.Cookie != "" || a.Header != ""
 }
 
 // ScopeRule is a single authorization boundary for a company: a domain

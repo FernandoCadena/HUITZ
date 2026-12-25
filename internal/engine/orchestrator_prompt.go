@@ -121,8 +121,12 @@ RULES OF ENGAGEMENT
 		b.WriteByte('\n')
 	}
 	b.WriteString("AUTHORIZED SCOPE\n")
-	for _, s := range (&agent{eng: p.eng, task: p.task}).scopeRulesText(ctx) {
+	ref := &agent{eng: p.eng, task: p.task}
+	for _, s := range ref.scopeRulesText(ctx) {
 		b.WriteString("  - " + s + "\n")
+	}
+	if auth := ref.authText(ctx); auth != "" {
+		b.WriteString(auth)
 	}
 
 	assets, _ := p.eng.Store.ListAssets(ctx, p.task.CompanyID)
