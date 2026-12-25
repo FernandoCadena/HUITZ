@@ -1114,7 +1114,21 @@ func (a *agent) doRecordLoot(ctx context.Context, input json.RawMessage) (string
 	// not the audit log, to avoid duplicating secrets across tables.
 	a.eng.audit(ctx, a.task, "loot.recorded", string(kind),
 		map[string]string{"kind": string(kind), "source": in.Source, "id": l.ID})
-	return "Loot recorded (" + string(kind) + "). Stored in the engagement loot store and included in the report; not exfiltrated.", ctrlContinue
+	msg := "Loot recorded (" + string(kind) + "). Stored in the engagement loot store and included in the report; not exfiltrated."
+	// A harvested credential/token is a lateral-movement lead: track a pending
+	// coverage-frontier hypothesis to REUSE it across other in-scope services.
+	if kind == domain.LootCredential || kind == domain.LootToken {
+		label := "Reuse harvested " + string(kind) + " across in-scope services (SSH/SMB/web/DB)"
+		if in.Source != "" {
+			label += " [from " + clip(in.Source, 40) + "]"
+		}
+		_, _ = a.eng.Store.AddCoverage(ctx, domain.CoverageItem{
+			TaskID: a.task.ID, Label: label, Kind: "lateral",
+			Status: domain.CoveragePending, Note: "auto: credential reuse",
+		})
+		msg += " Lateral-movement hypothesis queued: try reusing it on other in-scope services."
+	}
+	return msg, ctrlContinue
 }
 
 // productVersionRe pulls a "<product> <version>" pair out of a free-form fact,
@@ -1193,6 +1207,14 @@ func (e *Engine) lookupExploits(ctx context.Context, task domain.Task, runner sa
 	if n > 0 {
 		e.audit(ctx, task, "exploits.looked_up", product+" "+mm,
 			map[string]string{"count": fmt.Sprint(n), "command_id": cmd.ID})
+		// Complement the static Exploit-DB lookup with a DYNAMIC validation
+		// hypothesis: queue a coverage-frontier item to run nuclei's CVE templates
+		// for this tech against the live target, so the candidates get confirmed.
+		_, _ = e.Store.AddCoverage(ctx, domain.CoverageItem{
+			TaskID: task.ID, Kind: "vuln",
+			Label:  "Validate " + product + " " + mm + " CVEs with nuclei (-tags " + product + " / matching CVE templates)",
+			Status: domain.CoveragePending, Note: "auto: dynamic CVE validation",
+		})
 	}
 	return n
 }
