@@ -132,3 +132,18 @@ See [`LICENSE`](LICENSE) in this folder for how these licenses combine.
 Kit by Joas A Santos — https://github.com/JoasASantos/artex-arsenal-kit — under
 the MIT License (`arsenal-kit/LICENSE-MIT.artex-arsenal-kit`). Only each skill's
 SKILL.md is included. See `arsenal-kit/NOTICE.md`.
+
+## TALOS knowledge base — PolyForm Noncommercial 1.0.0
+
+Source: https://github.com/axelrdz-4766/TALOS
+License: PolyForm Noncommercial 1.0.0 — full text in `talos-kb/LICENSE`; see
+`talos-kb/NOTICE.md`. **Non-commercial use only**; remove `talos-kb/` for a
+commercial build.
+
+- talos-kb/metodologia.md (fact-vs-intent protocol, evidence by effect)
+- talos-kb/herramientas.md (tool inventory)
+- talos-kb/boards/BOARD-privesc-linux.md, BOARD-privesc-windows.md
+- talos-kb/playbooks/freepbx.md, printer-stack.md
+
+HUITZ also ships original, AGPL-3.0 skills inspired by TALOS's structure
+(no text copied): capability-matrix, privesc-linux, privesc-windows.

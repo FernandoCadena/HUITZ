@@ -259,6 +259,8 @@ Provienen de tres fuentes:
 | [claude-red](https://github.com/SnailSploit/claude-red) | 79 playbooks `offensive-*` | **MIT** — `skills/library/LICENSE-MIT.claude-red` |
 | [ARTEX](https://github.com/BaaRai/ARTEX) | 14 playbooks | **AGPL-3.0** — `skills/library/LICENSE-AGPL-3.0.artex` |
 | [ARTEX Arsenal Kit](https://github.com/JoasASantos/artex-arsenal-kit) (Joas A Santos) | 29 playbooks `skills/library/arsenal-kit/*` (web/API, bug bounty, CVE research, code audit, exploit dev, AD, internal, mobile, cloud, RE, C2, red team, recon) | **MIT** — `skills/library/arsenal-kit/LICENSE-MIT.artex-arsenal-kit` |
+| [TALOS](https://github.com/axelrdz-4766/TALOS) | KB `skills/library/talos-kb/*` (metodología hecho-vs-intención, boards de privesc Linux/Windows, playbooks FreePBX y printer-stack, inventario de herramientas) | **PolyForm Noncommercial 1.0.0** — `skills/library/talos-kb/LICENSE`. ⚠️ Uso no comercial; quita esta carpeta para un build comercial. |
+| HUITZ (propias, inspiradas en TALOS) | `capability-matrix`, `privesc-linux`, `privesc-windows` — contenido original | AGPL-3.0 |
 
 Varios playbooks de ARTEX están, a su vez, adaptados de terceros (p. ej.
 `zhaoxuya520/reverse-skill`, MIT); esas atribuciones se conservan dentro de cada
