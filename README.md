@@ -6,12 +6,13 @@
 
 <p align="center">
   <strong>Connected Intelligence · AI Security Platform</strong><br>
-  <em>Pentesting ofensivo autónomo, encadenado por IA.</em>
+  <em>Plataforma mexicana 🇲🇽 de pentesting ofensivo autónomo con IA.</em>
 </p>
 
 ---
 
-HUITZ es una plataforma autónoma de pentesting: un motor en Go que conduce
+HUITZ (del náhuatl *huitzitzilin*, colibrí) es una **plataforma mexicana** autónoma
+de pentesting: un motor en Go que conduce
 modelos de IA a través de un bucle con frenos para realizar pruebas de
 intrusión **autorizadas**. Un agente planifica *intents*, ejecuta herramientas
 reales (suite de Kali) en un sandbox, y escribe los resultados de vuelta como
