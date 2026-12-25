@@ -147,3 +147,10 @@ commercial build.
 
 HUITZ also ships original, AGPL-3.0 skills inspired by TALOS's structure
 (no text copied): capability-matrix, privesc-linux, privesc-windows.
+
+## HexStrike AI bug-bounty workflows — MIT
+
+Source: https://github.com/0x4m4/hexstrike-ai (MIT; see
+`bugbounty-workflows/LICENSE-MIT.hexstrike` + NOTICE.md). Only the workflow phase/
+tool sequences are adapted into HUITZ skills (scope/gates/evidence are HUITZ's):
+bb-recon-workflow, bb-vuln-hunting, bb-business-logic, bb-osint, bb-file-upload.

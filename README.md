@@ -259,6 +259,7 @@ Provienen de tres fuentes:
 | [claude-red](https://github.com/SnailSploit/claude-red) | 79 playbooks `offensive-*` | **MIT** — `skills/library/LICENSE-MIT.claude-red` |
 | [ARTEX](https://github.com/BaaRai/ARTEX) | 14 playbooks | **AGPL-3.0** — `skills/library/LICENSE-AGPL-3.0.artex` |
 | [ARTEX Arsenal Kit](https://github.com/JoasASantos/artex-arsenal-kit) (Joas A Santos) | 29 playbooks `skills/library/arsenal-kit/*` (web/API, bug bounty, CVE research, code audit, exploit dev, AD, internal, mobile, cloud, RE, C2, red team, recon) | **MIT** — `skills/library/arsenal-kit/LICENSE-MIT.artex-arsenal-kit` |
+| [HexStrike AI](https://github.com/0x4m4/hexstrike-ai) | 5 workflows de bug bounty `skills/library/bugbounty-workflows/*` (recon, vuln-hunting, business-logic, osint, file-upload) — solo las secuencias, re-expresadas | **MIT** — `skills/library/bugbounty-workflows/LICENSE-MIT.hexstrike` |
 | [TALOS](https://github.com/axelrdz-4766/TALOS) | KB `skills/library/talos-kb/*` (metodología hecho-vs-intención, boards de privesc Linux/Windows, playbooks FreePBX y printer-stack, inventario de herramientas) | **PolyForm Noncommercial 1.0.0** — `skills/library/talos-kb/LICENSE`. ⚠️ Uso no comercial; quita esta carpeta para un build comercial. |
 | HUITZ (propias, inspiradas en TALOS) | `capability-matrix`, `privesc-linux`, `privesc-windows` — contenido original | AGPL-3.0 |
 
