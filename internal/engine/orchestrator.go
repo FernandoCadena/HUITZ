@@ -222,7 +222,13 @@ func (p *planner) recordConclusion(ctx context.Context, input json.RawMessage) s
 	}
 	p.eng.audit(ctx, p.task, "conclusion.recorded", in.Statement,
 		map[string]string{"confidence": conf, "phase": string(phase)})
-	return "Conclusion saved (" + conf + ")."
+	msg := "Conclusion saved (" + conf + ")."
+	// Same automatic fingerprint->CVE loop as the single-agent/worker path: a
+	// product+version fact auto-queries local Exploit-DB and records candidates.
+	if n := p.eng.lookupExploits(ctx, p.task, p.runner, in.Statement); n > 0 {
+		msg += fmt.Sprintf(" HUITZ searched Exploit-DB and recorded %d candidate exploit(s).", n)
+	}
+	return msg
 }
 
 // dispatchWorkersParallel runs several worker assignments from one planner turn

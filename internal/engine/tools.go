@@ -1134,7 +1134,14 @@ type edbResult struct {
 // no match) records nothing and returns 0. Never recurses — the conclusions it
 // writes are "Exploit-DB:" lines, which carry no product+version pair.
 func (a *agent) autoLookupExploits(ctx context.Context, statement string) int {
-	if !tools.Present("searchsploit") || a.runner == nil {
+	return a.eng.lookupExploits(ctx, a.task, a.runner, statement)
+}
+
+// lookupExploits is the engine-level implementation shared by the single-agent /
+// worker path (doRecordConclusion) and the planner (recordConclusion), so a
+// product+version fact gets its Exploit-DB candidates whoever records it.
+func (e *Engine) lookupExploits(ctx context.Context, task domain.Task, runner sandbox.Runner, statement string) int {
+	if !tools.Present("searchsploit") || runner == nil {
 		return 0
 	}
 	m := productVersionRe.FindStringSubmatch(statement)
@@ -1152,14 +1159,14 @@ func (a *agent) autoLookupExploits(ctx context.Context, statement string) int {
 	if parts := strings.Split(version, "."); len(parts) >= 2 {
 		mm = parts[0] + "." + parts[1]
 	}
-	res, err := a.runner.Run(ctx, sandbox.Request{
-		TaskID: a.task.ID, Argv: []string{"searchsploit", "--disable-colour", "-j", product, mm},
+	res, err := runner.Run(ctx, sandbox.Request{
+		TaskID: task.ID, Argv: []string{"searchsploit", "--disable-colour", "-j", product, mm},
 		SkipScopeCheck: true,
 	})
 	if err != nil || res.Refused != "" {
 		return 0
 	}
-	cmd, _ := a.eng.Store.RecordCommand(ctx, res.Command) // keep it in the evidence log
+	cmd, _ := e.Store.RecordCommand(ctx, res.Command) // keep it in the evidence log
 	var parsed struct {
 		Results []edbResult `json:"RESULTS_EXPLOIT"`
 	}
@@ -1172,11 +1179,11 @@ func (a *agent) autoLookupExploits(ctx context.Context, statement string) int {
 			break
 		}
 		stmt := fmt.Sprintf("Exploit-DB candidate for %s %s: %s (EDB-ID %s)", product, mm, strings.TrimSpace(r.Title), r.EDBID)
-		if exists, _ := a.eng.Store.HasConclusion(ctx, a.task.ID, stmt); exists {
+		if exists, _ := e.Store.HasConclusion(ctx, task.ID, stmt); exists {
 			continue
 		}
-		if _, err := a.eng.Store.AddConclusion(ctx, domain.Conclusion{
-			TaskID: a.task.ID, CompanyID: a.task.CompanyID, Phase: a.task.Phase,
+		if _, err := e.Store.AddConclusion(ctx, domain.Conclusion{
+			TaskID: task.ID, CompanyID: task.CompanyID, Phase: task.Phase,
 			Statement: stmt, Confidence: "tentative",
 			Basis: "searchsploit " + product + " " + mm + " (cmd " + cmd.ID + ")",
 		}); err == nil {
@@ -1184,7 +1191,7 @@ func (a *agent) autoLookupExploits(ctx context.Context, statement string) int {
 		}
 	}
 	if n > 0 {
-		a.eng.audit(ctx, a.task, "exploits.looked_up", product+" "+mm,
+		e.audit(ctx, task, "exploits.looked_up", product+" "+mm,
 			map[string]string{"count": fmt.Sprint(n), "command_id": cmd.ID})
 	}
 	return n
