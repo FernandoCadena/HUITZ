@@ -56,6 +56,8 @@ METHOD
 
 	b.WriteString(methodologyGuidance(a.task.Phase))
 
+	b.WriteString(vulnSurfaceGuidance(a.task.Phase))
+
 	if a.eng.Search != nil {
 		b.WriteString(`WEB RESEARCH
    You can web_search the open internet for knowledge that helps: how a CVE works,
@@ -128,6 +130,9 @@ METHOD
 
 	b.WriteString("\nTOOL CATALOG (Kali suite; ✓ = installed on this host, prefer these)\n")
 	b.WriteString(toolCatalogText())
+
+	b.WriteString("\nTOOL FLAGS (sane defaults — parameterize by target type, fingerprinted tech and pace)\n")
+	b.WriteString(toolFlagGuidance(a.eng.Cfg.Privileged))
 
 	if skillsText := a.enabledSkillsText(); skillsText != "" {
 		b.WriteString("\nSKILLS AVAILABLE (load with load_skill before applying)\n")
@@ -229,9 +234,13 @@ func skillMatchesPhase(s skills.Skill, phase domain.Phase) bool {
 	case domain.PhaseRecon:
 		return kw("recon", "subdomain", "osint", "enum", "discovery", "dns")
 	case domain.PhaseVuln:
-		return kw("vuln", "scan", "triage", "web", "api", "audit", "nuclei", "fuzz")
+		return kw("vuln", "scan", "triage", "web", "api", "audit", "nuclei", "fuzz",
+			"surface", "class", "sqli", "xss", "ssrf", "ssti", "idor", "rce", "jwt",
+			"xxe", "upload", "deserial", "graphql", "injection", "cms", "parameter")
 	case domain.PhaseExploit:
-		return kw("exploit", "sqli", "xss", "ssrf", "ssti", "idor", "rce", "jwt", "xxe", "upload", "deserial", "graphql", "injection", "bypass", "waf")
+		return kw("exploit", "sqli", "xss", "ssrf", "ssti", "idor", "rce", "jwt", "xxe",
+			"upload", "deserial", "graphql", "injection", "bypass", "waf", "surface",
+			"class", "chain", "loot")
 	case domain.PhaseLateral:
 		return kw("lateral", "pivot", "smb", "network", "ad", "kerber")
 	case domain.PhasePrivesc:
@@ -404,6 +413,54 @@ func methodologyGuidance(current domain.Phase) string {
 	b.WriteString("- DEAD ENDS: a command that already failed deterministically here (refused, not installed, bad format) is remembered; re-running the exact same command is blocked with its reason. Do not repeat a dead primitive — change the tool, the parameters or the surface, or mark it settled. One connectivity/channel failure = climb a rung, never retry the same rung with only a different port.\n")
 	b.WriteString("- EVIDENCE BY EFFECT: success is an observable effect on the TARGET, not an exit code. A 500 with the file written is success; a 200 with no effect is not. When you record_finding, state `effect` (the predicate that proves impact: a file that now exists, a leaked DB name/row, an OOB callback, a changed size/hash/mtime) and, when possible, `verify_cmd` that checks it independently of the exploit. If you cannot state an effect, you have not proven the finding — keep working or lower the severity.\n")
 	b.WriteString("- Phase intent: recon = enumerate the surface; vuln-analysis = identify and prioritize weaknesses; exploitation = prove impact safely; lateral-movement = reach adjacent in-scope hosts; privesc = raise privilege; reporting = consolidate. Skip a phase only via advance_phase with a rationale saying why it does not apply.\n\n")
+	return b.String()
+}
+
+// vulnSurfaceGuidance teaches the pentester/adversary reasoning the operator
+// wants: don't stop at subdomains/dirs/forms — fingerprint the FULL environment
+// (stack, language, framework, versions), read the application's CONTEXT and
+// FUNCTIONALITY, then reason about the vuln classes that apply to THAT tech and
+// THAT functionality, build an attack chain, and loot. Always present (the matrix
+// is the reasoning scaffold); the vuln-surface-mapping skill holds the detail.
+func vulnSurfaceGuidance(current domain.Phase) string {
+	var b strings.Builder
+	b.WriteString("\nATTACK-SURFACE REASONING (think like a pentester + persistent adversary)\n")
+	b.WriteString("Enumerating subdomains, directories and forms is only the start. For every target:\n")
+	b.WriteString("1. FINGERPRINT the environment fully: web server + version, language/runtime (PHP/Java/.NET/Node/Python/Ruby/Go), framework (Spring/Laravel/Django/Rails/Express), CMS (WordPress/Drupal/Joomla), app server, DB, reverse proxy, headers (Server, X-Powered-By, Set-Cookie name, X-AspNet-Version), error pages, cookies and favicon hash. record_conclusion each product+version.\n")
+	b.WriteString("2. MAP VERSIONS TO CVEs: for every confirmed product+version, look up known vulns (searchsploit, nuclei CVE tags, web research) and record the applicable CVE as a conclusion → that satisfies the fingerprint-before-exploit gate.\n")
+	b.WriteString("3. READ CONTEXT & FUNCTIONALITY, then reason which vuln CLASSES apply:\n")
+	b.WriteString("   - File upload / import / avatar / attachment → upload bypass (extension/content-type/magic-byte/polyglot), path traversal on the stored name, and chain to RCE (webshell) or stored XSS. [bb-file-upload]\n")
+	b.WriteString("   - Request body is JSON → mass-assignment, type juggling, NoSQL injection, JSON deserialization. XML/SOAP → XXE (file read, SSRF, OOB). Serialized blobs (Java `rO0`/`AC ED`, PHP `O:`, .NET `AAEAAAD`, Python pickle, Ruby marshal) → insecure deserialization → RCE. [offensive-xxe, offensive-deserialization]\n")
+	b.WriteString("   - A parameter that names a file/path/template → LFI/RFI, path traversal, SSTI (try `{{7*7}}`/`${7*7}`/`#{7*7}` matched to the engine). A URL/host parameter → SSRF (incl. cloud metadata, confirm via OOB). An id/ref → IDOR. [offensive-ssti, offensive-ssrf, offensive-idor]\n")
+	b.WriteString("   - DB-backed input (login, search, filter, sort) → SQLi matched to the DBMS. Reflected/stored user input → XSS. Auth tokens → JWT alg confusion, session flaws. [offensive-sqli, offensive-xss, offensive-jwt]\n")
+	b.WriteString("   - CMS detected → use the CMS-specific enumeration and wordlists (wpscan for WordPress; droopescan/known paths for Drupal/Joomla; enumerate plugins/themes + their versions → CVEs), not a generic dir brute alone.\n")
+	b.WriteString("   - Reason the classes that fit the LANGUAGE/TECH: Java → deserialization, SSTI (OGNL/SpEL), Log4Shell-class, path traversal; PHP → LFI/RFI, type juggling, object injection; .NET → ViewState deser, padding oracle; Node → prototype pollution, SSRF; Python → pickle, SSTI (Jinja2). Enumerate the applicable classes BEFORE testing.\n")
+	b.WriteString("4. BUILD THE ATTACK CHAIN (the brain designs the scenario). Example — Java app with file upload + possible LFI: (a) use the LFI to read system info and source (web.xml, app config, /etc/passwd, deployment paths, DB creds in config), (b) learn the upload's stored path/webroot from that, (c) upload a JSP webshell to a reachable path, (d) execute commands. Prefer the shortest chain that proves impact; keep each proven step as a conclusion.\n")
+	b.WriteString("5. LOOT like a persistent adversary (within scope, approval-gated): once you have read/exec, gather credentials (config files, env, history, key stores), critical paths, tokens, and relevant logs — the intelligence that enables the next step and proves impact. Record them as conclusions/findings with evidence, never exfiltrate outside scope.\n")
+	if current == domain.PhaseVuln || current == domain.PhaseExploit || current == domain.PhaseCodeReview {
+		b.WriteString("Load vuln-surface-mapping and the matching offensive-* skill for the class you are testing; apply the specific technique, do not improvise the primitive.\n")
+	}
+	b.WriteString("\n")
+	return b.String()
+}
+
+// toolFlagGuidance is the always-on condensed version of the tool-parameters
+// skill: the few flag defaults per tool so the agent invokes correctly the first
+// time without having to load a skill. The skill still holds the full matrix.
+func toolFlagGuidance(privileged bool) string {
+	var b strings.Builder
+	if privileged {
+		b.WriteString("- nmap: `-sV -sC` on a bounded port set; `-sS`/`-sU`/`-O` allowed (privileged). Web host: `-p 80,443,8080,8443,8000,9000`. Stealth add `-T2`, else `-T4`.\n")
+	} else {
+		b.WriteString("- nmap (unprivileged): `-sT -Pn -n -F host` or `-p <ports>`; add `-sV -sC`. No `-sS/-sU/-O/masscan`. Web host ports: 80,443,8080,8443,8000,9000.\n")
+	}
+	b.WriteString("- rustscan: `--ulimit 5000 -- -sV`; stealth ulimit 1000 / timeout 3000, aggressive ulimit 10000 / batch 8000.\n")
+	b.WriteString("- ffuf/gobuster/feroxbuster: `-w` is a real wordlist FILE. Extensions by tech — PHP `-x php,html,txt`, .NET `-x asp,aspx,html`, Java `-x jsp,html`, else `-x html,php,txt,js`. Threads 20 (moderate) / 10 (stealth) / 40 (aggressive). ffuf match: API `-mc 200,201,204,301,302,401,403`, web `-mc 200,204,301,302,307,401,403`.\n")
+	b.WriteString("- nuclei: `-severity critical,high` (quick) or `+medium`; add `-tags <cms/tech>` from the fingerprint; `-jsonl`.\n")
+	b.WriteString("- sqlmap: `--batch`; set `--dbms=mysql` (PHP) / `--dbms=mssql` (.NET); escalate `--level=3 --risk=2`. Only after a version/CVE conclusion.\n")
+	b.WriteString("- wpscan (WordPress): `--enumerate vp,vt,u` for vulnerable plugins/themes/users. CMS → CMS-specific enum, not generic dir brute alone.\n")
+	b.WriteString("- hydra: service from the open port (22 ssh / 21 ftp / 80 http-get); polite `-t 4 -w 30`; >20 attempts is approval-gated.\n")
+	b.WriteString("Full matrix + per-context tuning: load_skill tool-parameters.\n")
 	return b.String()
 }
 

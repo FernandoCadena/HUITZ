@@ -108,6 +108,13 @@ RULES OF ENGAGEMENT
 	}
 	b.WriteByte('\n')
 
+	// The planner is the brain: give it the attack-surface reasoning and the flag
+	// defaults so it designs correct, class-specific commands for its workers.
+	b.WriteString(vulnSurfaceGuidance(curPhase))
+	b.WriteString("TOOL FLAGS (design worker commands with these defaults)\n")
+	b.WriteString(toolFlagGuidance(p.eng.Cfg.Privileged))
+	b.WriteByte('\n')
+
 	if ls := p.eng.relevantLessons(ctx, p.task, 8); len(ls) > 0 {
 		b.WriteString("LESSONS FROM PAST RUNS (hints, not orders)\n")
 		b.WriteString(lessonsText(ls))
@@ -197,6 +204,8 @@ RULES OF ENGAGEMENT
 	}
 	b.WriteString("\nOPSEC\n")
 	b.WriteString(opsecGuidance(a.eng.Cfg.UserAgent))
+	b.WriteString("\nTOOL FLAGS (invoke correctly the first time)\n")
+	b.WriteString(toolFlagGuidance(a.eng.Cfg.Privileged))
 	if a.task.SourceDir != "" || a.eng.Cfg.SourceDir != "" {
 		b.WriteString("\nSOURCE CODE: if your assignment is to review code or map the surface, call run_sast to statically scan the authorized source (reports sinks with file:line/CWE) and target your dynamic checks at them.\n")
 	}
