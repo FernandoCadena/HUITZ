@@ -100,3 +100,13 @@ func scanConclusions(rows interface {
 	}
 	return out, rows.Err()
 }
+
+// HasConclusion reports whether a conclusion with this exact statement already
+// exists for the task — so auto-detectors can record a fact once without spamming
+// duplicates on every ingested command.
+func (s *Store) HasConclusion(ctx context.Context, taskID, statement string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(1) FROM conclusions WHERE task_id=? AND statement=?`, taskID, statement).Scan(&n)
+	return n > 0, err
+}

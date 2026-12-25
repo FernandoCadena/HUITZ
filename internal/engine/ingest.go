@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/fernandocadena/huitz/internal/domain"
@@ -13,20 +14,21 @@ import (
 
 // ingestOutput is the agent-side wrapper over Engine.ingestCommand.
 func (a *agent) ingestOutput(ctx context.Context, toolName string, cmd domain.Command) string {
-	return a.eng.ingestCommand(ctx, a.task.CompanyID, a.task.ID, a.policy, toolName, cmd)
+	return a.eng.ingestCommand(ctx, a.task.CompanyID, a.task.ID, a.task.Phase, a.policy, toolName, cmd)
 }
 
 // ingestCommand parses a finished command's output into asset-graph candidates,
 // scope-filters them, writes the in-scope ones back, links their edges, and
 // returns a one-line summary. Out-of-scope discoveries are dropped, never
 // recorded.
-func (e *Engine) ingestCommand(ctx context.Context, companyID, taskID string, policy *scope.Policy, toolName string, cmd domain.Command) string {
+func (e *Engine) ingestCommand(ctx context.Context, companyID, taskID string, phase domain.Phase, policy *scope.Policy, toolName string, cmd domain.Command) string {
 	if cmd.ExitCode != 0 || cmd.Stdout == "" {
 		return ""
 	}
+	fn := e.ingestFunctionality(ctx, companyID, taskID, phase, toolName, cmd)
 	res := ingest.Parse(toolName, cmd.Stdout)
 	if len(res.Assets) == 0 && len(res.Findings) == 0 {
-		return ""
+		return fn
 	}
 	ids := map[string]string{} // candidate value -> stored asset id
 	counts := map[domain.AssetKind]int{}
@@ -93,9 +95,9 @@ func (e *Engine) ingestCommand(ctx context.Context, companyID, taskID string, po
 	}
 
 	if len(ids) == 0 && nf == 0 {
-		return ""
+		return fn
 	}
-	out := ""
+	out := fn
 	if len(ids) > 0 {
 		_ = e.Store.Audit(ctx, domain.AuditEvent{CompanyID: companyID, TaskID: taskID,
 			Kind: "assets.ingested", Message: toolName, Fields: map[string]string{"count": fmt.Sprint(len(ids))}})
@@ -134,4 +136,91 @@ func summarizeCounts(counts map[domain.AssetKind]int) string {
 		}
 	}
 	return strings.Join(parts, ", ")
+}
+
+// funcSignal is one auto-detected application-functionality fact: a surface the
+// brain should reason vuln classes about (upload, JSON, XML, serialized, GraphQL).
+type funcSignal struct {
+	statement  string
+	confidence string
+}
+
+var (
+	reMultipart   = regexp.MustCompile(`(?i)multipart/form-data|enctype=["']?multipart`)
+	reFileInput   = regexp.MustCompile(`(?i)<input[^>]+type=["']?file`)
+	reJSONCT      = regexp.MustCompile(`(?i)content-type:\s*application/(?:json|.*\+json)`)
+	reXMLCT       = regexp.MustCompile(`(?i)content-type:\s*(?:text|application)/.*xml`)
+	reXMLBody     = regexp.MustCompile(`(?i)<\?xml\s|<soap(?:env)?:|:Envelope|\.wsdl\b`)
+	reViewState   = regexp.MustCompile(`(?i)__VIEWSTATE`)
+	rePHPSerial   = regexp.MustCompile(`[aOs]:\d+:\{|[aOs]:\d+:"`)
+	reJavaSerial  = regexp.MustCompile(`rO0[AB]|\xac\xed\x00\x05`)
+	reDotNetBF    = regexp.MustCompile(`AAEAAAD/////`)
+	reGraphQL     = regexp.MustCompile(`(?i)/graphql\b|["']__schema["']|["']__typename["']`)
+	reGraphQLPath = regexp.MustCompile(`(?i)\bgraphql\b`)
+)
+
+// detectFunctionality scans a tool's output for application-functionality signals
+// and returns the vuln-surface facts they imply. Pure + table-driven so it is
+// unit-testable and cheap to run on every ingested command.
+func detectFunctionality(out string) []funcSignal {
+	var sigs []funcSignal
+	add := func(cond bool, stmt, conf string) {
+		if cond {
+			sigs = append(sigs, funcSignal{stmt, conf})
+		}
+	}
+	add(reMultipart.MatchString(out) || reFileInput.MatchString(out),
+		"Application exposes file-upload functionality — test upload bypasses (extension/content-type/magic-byte/polyglot) and chain to webshell RCE or stored XSS (see bb-file-upload)", "likely")
+	add(reJSONCT.MatchString(out),
+		"Application accepts JSON input — reason mass-assignment, type juggling, NoSQL injection and JSON deserialization", "likely")
+	add(reXMLCT.MatchString(out) || reXMLBody.MatchString(out),
+		"Application accepts XML/SOAP input — XXE candidate (file read, SSRF, OOB); see offensive-xxe", "likely")
+	add(reViewState.MatchString(out),
+		"ASP.NET __VIEWSTATE present — test ViewState deserialization / MAC-disabled and padding-oracle", "likely")
+	add(reJavaSerial.MatchString(out),
+		"Java serialized object observed (rO0/AC ED) — insecure deserialization candidate (ysoserial); see offensive-deserialization", "likely")
+	add(rePHPSerial.MatchString(out),
+		"PHP serialized data observed (O:/a:) — PHP object injection candidate; see offensive-deserialization", "tentative")
+	add(reDotNetBF.MatchString(out),
+		".NET BinaryFormatter blob observed (AAEAAAD) — insecure deserialization candidate", "likely")
+	add(reGraphQL.MatchString(out) || reGraphQLPath.MatchString(out),
+		"GraphQL endpoint present — test introspection, batching and injection; see offensive-graphql", "likely")
+	return sigs
+}
+
+// ingestFunctionality records newly-detected functionality signals as conclusions
+// (deduped by statement per task) so the brain reasons the applicable vuln classes
+// without the LLM having to notice the signal itself. Returns a one-line summary.
+func (e *Engine) ingestFunctionality(ctx context.Context, companyID, taskID string, phase domain.Phase, toolName string, cmd domain.Command) string {
+	hay := cmd.Stdout
+	if len(hay) > 1<<20 { // cap the scan at 1 MiB of output
+		hay = hay[:1<<20]
+	}
+	sigs := detectFunctionality(hay)
+	if len(sigs) == 0 {
+		return ""
+	}
+	if phase == "" {
+		phase = domain.PhaseRecon
+	}
+	n := 0
+	for _, s := range sigs {
+		if exists, _ := e.Store.HasConclusion(ctx, taskID, s.statement); exists {
+			continue
+		}
+		_, err := e.Store.AddConclusion(ctx, domain.Conclusion{
+			TaskID: taskID, CompanyID: companyID, Phase: phase,
+			Statement: s.statement, Confidence: s.confidence,
+			Basis: "auto-detected in " + toolName + " output",
+		})
+		if err == nil {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	_ = e.Store.Audit(ctx, domain.AuditEvent{CompanyID: companyID, TaskID: taskID,
+		Kind: "functionality.detected", Message: toolName, Fields: map[string]string{"count": fmt.Sprint(n)}})
+	return fmt.Sprintf("\n[huitz] auto-detected %d functionality surface(s) — recorded as conclusions to reason vuln classes", n)
 }

@@ -254,7 +254,7 @@ func TestAutoScopeResolvedIP(t *testing.T) {
 	eng := &Engine{Store: st}
 	nmapXML := `<nmaprun><host><address addr="65.61.137.117" addrtype="ipv4"/>` +
 		`<hostnames><hostname name="testfire.net"/></hostnames></host></nmaprun>`
-	eng.ingestCommand(ctx, co.ID, task.ID, policy, "nmap", domain.Command{
+	eng.ingestCommand(ctx, co.ID, task.ID, task.Phase, policy, "nmap", domain.Command{
 		TaskID: task.ID, ExitCode: 0, Stdout: nmapXML, StartedAt: time.Now()})
 
 	// The resolved IP is now a scope rule and the live policy allows it.
