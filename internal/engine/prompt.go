@@ -291,7 +291,10 @@ func (a *agent) kickoff(ctx context.Context) string {
 	concl, _ := a.eng.Store.ListConclusions(ctx, a.task.ID)
 	if len(concl) > 0 {
 		b.WriteString("ESTABLISHED TRUTHS (knowledge base — build on these):\n")
-		for _, c := range concl[:min(len(concl), 40)] {
+		// ListConclusions is oldest-first; show the most RECENT 40 so a long run's
+		// latest facts (fresh fingerprints, exploit candidates, loot-derived leads)
+		// are never dropped in favour of stale early-recon lines.
+		for _, c := range concl[max(0, len(concl)-40):] {
 			fmt.Fprintf(&b, "  - [%s/%s] %s\n", c.Phase, c.Confidence, c.Statement)
 		}
 		b.WriteByte('\n')

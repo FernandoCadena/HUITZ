@@ -143,6 +143,23 @@ RULES OF ENGAGEMENT
 			fmt.Fprintf(&b, "  - [%s] %s (%s)%s\n", c.Status, c.Label, c.Kind, note)
 		}
 	}
+	// VALIDATED TRUTHS: the planner is the brain, so it must see the conclusions —
+	// the facts it and its workers recorded AND the ones HUITZ auto-detected
+	// (fingerprints, CVE/Exploit-DB candidates, functionality and parameter class
+	// hints). Rebuilt every turn (newest 40) so the brain reasons over current
+	// knowledge instead of only its own message history.
+	if concl, _ := p.eng.Store.ListConclusions(ctx, p.task.ID); len(concl) > 0 {
+		b.WriteString("\nVALIDATED TRUTHS (knowledge base — build on these; some are auto-detected by HUITZ)\n")
+		for _, c := range concl[max(0, len(concl)-40):] {
+			fmt.Fprintf(&b, "  - [%s/%s] %s\n", c.Phase, c.Confidence, c.Statement)
+		}
+	}
+	if loot, _ := p.eng.Store.ListLoot(ctx, p.task.ID); len(loot) > 0 {
+		b.WriteString("\nLOOT GATHERED (reuse for lateral movement / privesc; in scope only)\n")
+		for _, l := range loot[:min(len(loot), 20)] {
+			fmt.Fprintf(&b, "  - [%s] %s\n", l.Kind, clip(l.Value, 80))
+		}
+	}
 	findings, _ := p.eng.Store.ListFindings(ctx, p.task.CompanyID)
 	if len(findings) > 0 {
 		b.WriteString("\nFINDINGS SO FAR\n")
