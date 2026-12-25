@@ -322,7 +322,7 @@
   <blockquote>{{.Data.Task.Goal}}</blockquote>
   {{if .Data.Task.Error}}<div class="flash err">{{.Data.Task.Error}}</div>{{end}}
   <p class="muted">Budget: {{.Data.Task.Spent.Turns}}/{{.Data.Task.Budget.Turns}} turns · {{.Data.Task.Spent.ToolCalls}}/{{.Data.Task.Budget.ToolCalls}} tool calls · skills: {{if .Data.Task.Skills}}{{join .Data.Task.Skills ", "}}{{else}}none{{end}}</p>
-  <p class="muted">Metrics: {{if .Data.FootholdDur}}<span class="badge done">foothold in {{.Data.FootholdDur}}</span>{{else}}no foothold yet{{end}} · {{len .Data.Conclusions}} truths · {{len .Data.FindingsSAST}} SAST · {{len .Data.FindingsDAST}} DAST findings · {{len .Data.DeadEnds}} dead ends</p>
+  <p class="muted">Metrics: {{if .Data.FootholdDur}}<span class="badge done">foothold in {{.Data.FootholdDur}}</span>{{else}}no foothold yet{{end}} · {{len .Data.Conclusions}} truths · {{len .Data.FindingsSAST}} SAST · {{len .Data.FindingsDAST}} DAST findings · {{len .Data.Loot}} loot · {{len .Data.DeadEnds}} dead ends</p>
   <p class="row">
     {{if .Data.Task.AutoApprove}}
     <span class="badge sev-high">auto-approve ON</span>
@@ -572,6 +572,24 @@
         <td>{{if .Kind}}<code>{{.Kind}}</code>{{end}}</td>
         <td>{{.Label}}</td>
         <td class="muted">{{.Note}}</td>
+      </tr>{{end}}
+      </tbody>
+    </table>
+  </section>
+  {{end}}
+
+  {{with .Data.Loot}}
+  <section class="panel">
+    <h2>Loot <span class="muted">({{len .}})</span></h2>
+    <p class="hint">Intelligence harvested from the target — credentials, tokens, critical paths, logs and system info. Stored locally for the report; never exfiltrated. Treat as sensitive.</p>
+    <table class="list">
+      <thead><tr><th>Kind</th><th>Value</th><th>Source</th><th>Notes</th></tr></thead>
+      <tbody>
+      {{range .}}<tr>
+        <td><span class="badge">{{.Kind}}</span></td>
+        <td><code class="codecell">{{.Value}}</code></td>
+        <td class="muted">{{.Source}}</td>
+        <td class="muted">{{.Notes}}</td>
       </tr>{{end}}
       </tbody>
     </table>

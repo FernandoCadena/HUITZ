@@ -721,6 +721,7 @@ type taskData struct {
 	// output). Oldest-first so it reads like a terminal.
 	ConsoleTail []domain.Command
 	DeadEnds    []domain.DeadEnd
+	Loot        []domain.Loot
 	FootholdDur string // time from task start to foothold ("" if not reached)
 }
 
@@ -811,6 +812,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	}
 	coverage, _ := s.Store.ListCoverage(ctx, id)
 	deadEnds, _ := s.Store.ListDeadEnds(ctx, id)
+	loot, _ := s.Store.ListLoot(ctx, id)
 	questions, _ := s.Store.ListQuestions(ctx, id, false)
 	oobs, _ := s.Store.ListOOBInteractions(ctx, id)
 	directives, _ := s.Store.ListDirectives(ctx, id, false)
@@ -847,7 +849,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		Coverage: coverage, Questions: questions, OOB: oobs, Directives: directives,
 		Conclusions: conclusions, Transitions: transitions, HasPendingApprovals: hasPending,
 		LLMActivity: llmActs, LLMWaiting: llmWaiting, LLMWaitSecs: llmWaitSecs, LLMLast: llmLast,
-		ConsoleTail: consoleTail, DeadEnds: deadEnds, FootholdDur: footholdDur(t),
+		ConsoleTail: consoleTail, DeadEnds: deadEnds, Loot: loot, FootholdDur: footholdDur(t),
 	}})
 }
 

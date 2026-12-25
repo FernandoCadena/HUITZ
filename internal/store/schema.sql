@@ -356,3 +356,20 @@ CREATE TABLE IF NOT EXISTS dead_ends (
     UNIQUE(task_id, key)
 );
 CREATE INDEX IF NOT EXISTS idx_deadends_task ON dead_ends(task_id);
+
+-- Loot: intelligence harvested from a compromised target (credentials, tokens,
+-- critical paths, logs, system info). Scope-bound engagement data, never
+-- exfiltrated. Deduped per task by (kind, value).
+CREATE TABLE IF NOT EXISTS loot (
+    id         TEXT PRIMARY KEY,
+    task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    company_id TEXT NOT NULL DEFAULT '',
+    kind       TEXT NOT NULL DEFAULT '',
+    value      TEXT NOT NULL,
+    source     TEXT NOT NULL DEFAULT '',
+    notes      TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL,
+    UNIQUE(task_id, kind, value)
+);
+CREATE INDEX IF NOT EXISTS idx_loot_task ON loot(task_id);
+CREATE INDEX IF NOT EXISTS idx_loot_company ON loot(company_id);

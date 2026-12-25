@@ -184,6 +184,18 @@ footer{margin-top:40px;padding-top:18px;border-top:1px solid #222a33;color:var(-
 		p("</table>")
 	}
 
+	// Loot harvested (sensitive).
+	if len(m.Loot) > 0 {
+		p("<h2>Botín (loot) recolectado</h2>")
+		p("<p class=\"muted\">Datos sensibles obtenidos dentro del alcance autorizado. Trátalos con cuidado.</p>")
+		p("<table><tr><th>Tipo</th><th>Valor</th><th>Origen</th><th>Notas</th></tr>")
+		for _, l := range m.Loot {
+			p("<tr><td>%s</td><td><code>%s</code></td><td class=\"muted\">%s</td><td class=\"muted\">%s</td></tr>",
+				esc(string(l.Kind)), esc(l.Value), esc(l.Source), esc(l.Notes))
+		}
+		p("</table>")
+	}
+
 	// Assets.
 	p("<h2>Activos descubiertos</h2>")
 	if len(m.Assets) == 0 {

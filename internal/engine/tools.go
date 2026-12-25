@@ -141,6 +141,16 @@ func buildToolSpecs() []llm.ToolSpec {
 			}, "statement"),
 		},
 		{
+			Name:        "record_loot",
+			Description: "Record LOOT harvested from a compromised target: a credential, token, critical path, log excerpt or system info gathered after gaining read/exec — the intelligence that enables the next step and evidences impact. Set kind (credential|token|path|log|hostinfo|secret), value (the loot itself), source (host/file/command it came from) and notes (why it matters). Only loot obtained within the authorized scope; HUITZ stores it locally and never exfiltrates it.",
+			Schema: obj(map[string]any{
+				"kind":   str,
+				"value":  str,
+				"source": str,
+				"notes":  str,
+			}, "kind", "value"),
+		},
+		{
 			Name:        "record_lesson",
 			Description: "Save a short, reusable lesson for future runs when you learn something that generalizes: a technique that worked, a dead end to avoid, or a tip. Set scope to a lowercase tag it applies to (a tech or target kind like \"wordpress\", or \"generic\"). Keep it one or two sentences. Do not record target-specific secrets.",
 			Schema: obj(map[string]any{
@@ -211,6 +221,8 @@ func (a *agent) dispatch(ctx context.Context, tc llm.ToolCall) (string, control)
 		return a.doAdvancePhase(ctx, tc.Input)
 	case "record_conclusion":
 		return a.doRecordConclusion(ctx, tc.Input)
+	case "record_loot":
+		return a.doRecordLoot(ctx, tc.Input)
 	case "complete":
 		var in struct {
 			Summary string `json:"summary"`
@@ -1068,6 +1080,41 @@ func (a *agent) doRecordConclusion(ctx context.Context, input json.RawMessage) (
 		msg += fmt.Sprintf(" HUITZ searched Exploit-DB and recorded %d candidate exploit(s) — review and map to a hypothesis.", n)
 	}
 	return msg, ctrlContinue
+}
+
+// doRecordLoot stores a piece of harvested loot (credential/token/path/log/
+// hostinfo/secret) in the engagement's local loot store.
+func (a *agent) doRecordLoot(ctx context.Context, input json.RawMessage) (string, control) {
+	var in struct {
+		Kind   string `json:"kind"`
+		Value  string `json:"value"`
+		Source string `json:"source"`
+		Notes  string `json:"notes"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return "invalid input: " + err.Error(), ctrlContinue
+	}
+	if strings.TrimSpace(in.Value) == "" {
+		return "record_loot needs a value (the loot itself)", ctrlContinue
+	}
+	kind := domain.LootKind(strings.ToLower(strings.TrimSpace(in.Kind)))
+	switch kind {
+	case domain.LootCredential, domain.LootToken, domain.LootPath, domain.LootLog, domain.LootHostInfo, domain.LootSecret:
+	default:
+		kind = domain.LootSecret
+	}
+	l, err := a.eng.Store.AddLoot(ctx, domain.Loot{
+		TaskID: a.task.ID, CompanyID: a.task.CompanyID, Kind: kind,
+		Value: in.Value, Source: in.Source, Notes: in.Notes,
+	})
+	if err != nil {
+		return "could not save loot: " + err.Error(), ctrlContinue
+	}
+	// Audit the loot WITHOUT its value — the value lives only in the loot store,
+	// not the audit log, to avoid duplicating secrets across tables.
+	a.eng.audit(ctx, a.task, "loot.recorded", string(kind),
+		map[string]string{"kind": string(kind), "source": in.Source, "id": l.ID})
+	return "Loot recorded (" + string(kind) + "). Stored in the engagement loot store and included in the report; not exfiltrated.", ctrlContinue
 }
 
 // productVersionRe pulls a "<product> <version>" pair out of a free-form fact,

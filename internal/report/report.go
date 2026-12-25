@@ -55,6 +55,10 @@ type Model struct {
 	// engagement (ordered newest first).
 	Conclusions []domain.Conclusion `json:"conclusions,omitempty"`
 
+	// Loot is the intelligence harvested across the engagement (credentials,
+	// tokens, critical paths, logs, system info). Sensitive; newest first.
+	Loot []domain.Loot `json:"loot,omitempty"`
+
 	// Integrity is the evidence-ledger verification over the whole engagement.
 	Integrity *evidence.Report `json:"integrity,omitempty"`
 }
@@ -223,6 +227,7 @@ func (b *Builder) Build(ctx context.Context, companyID, version string) (*Model,
 	}
 
 	m.Conclusions, _ = b.st.ListConclusionsForCompany(ctx, companyID)
+	m.Loot, _ = b.st.ListLootByCompany(ctx, companyID)
 
 	return m, nil
 }

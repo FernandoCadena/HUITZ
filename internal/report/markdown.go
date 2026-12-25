@@ -136,6 +136,17 @@ func (m *Model) Markdown() string {
 		p("\n")
 	}
 
+	// Loot harvested (sensitive).
+	if len(m.Loot) > 0 {
+		p("## Botín (loot) recolectado\n\n")
+		p("_Datos sensibles obtenidos dentro del alcance autorizado. Trátalos con cuidado._\n\n")
+		p("| Tipo | Valor | Origen | Notas |\n|---|---|---|---|\n")
+		for _, l := range m.Loot {
+			p("| %s | %s | %s | %s |\n", mdCell(string(l.Kind)), mdCell(l.Value), mdCell(l.Source), mdCell(l.Notes))
+		}
+		p("\n")
+	}
+
 	// Assets.
 	p("## Activos descubiertos\n\n")
 	if len(m.Assets) == 0 {

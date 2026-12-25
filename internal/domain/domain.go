@@ -702,6 +702,36 @@ type Conclusion struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// LootKind classifies a piece of loot an adversary gathers after gaining access.
+type LootKind string
+
+const (
+	LootCredential LootKind = "credential" // a username/password, hash, API key
+	LootToken      LootKind = "token"      // a session/JWT/OAuth token
+	LootPath       LootKind = "path"       // a critical file/path/mount
+	LootLog        LootKind = "log"        // a relevant log excerpt
+	LootHostInfo   LootKind = "hostinfo"   // OS/user/network/system info
+	LootSecret     LootKind = "secret"     // other secret (config value, key)
+)
+
+// Loot is intelligence harvested from a compromised target: credentials, tokens,
+// critical paths, logs and system info — what a persistent adversary collects to
+// enable the next step and to evidence impact. It lives in the engagement store
+// (local), is scope-bound, and is never exfiltrated outside the authorized scope.
+type Loot struct {
+	ID        string   `json:"id"`
+	TaskID    string   `json:"task_id"`
+	CompanyID string   `json:"company_id"`
+	Kind      LootKind `json:"kind"`
+	// Value is the loot itself (e.g. "admin:S3cr3t!", "/etc/shadow readable").
+	Value string `json:"value"`
+	// Source is where it came from (host, file, command, finding).
+	Source string `json:"source,omitempty"`
+	// Notes is any extra context (why it matters, how it was obtained).
+	Notes     string    `json:"notes,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // DeadEnd is a command primitive that already failed deterministically in a task
 // (refused by scope/guard, not installed, bad format). The engine blocks a
 // repeat so the agent — and sibling workers / a later resume — do not re-run it.
