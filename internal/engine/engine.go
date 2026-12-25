@@ -813,7 +813,11 @@ func (e *Engine) auditLLMReq(ctx context.Context, task domain.Task, role, model 
 // or stuck".
 func (e *Engine) auditLLMResp(ctx context.Context, task domain.Task, role, model string, dur time.Duration, resp llm.Response, callErr error) {
 	if callErr != nil {
-		e.audit(ctx, task, "llm.response", "✗ "+role+" call failed after "+dur.Round(time.Millisecond).String()+": "+callErr.Error(),
+		msg := "✗ " + role + " call failed after " + dur.Round(time.Millisecond).String() + ": " + callErr.Error()
+		if hint := explainLLMError(model, callErr.Error()); hint != "" {
+			msg += "\n→ " + hint
+		}
+		e.audit(ctx, task, "llm.response", msg,
 			map[string]string{"role": role, "model": model, "dur_ms": strconv.FormatInt(dur.Milliseconds(), 10), "error": "1"})
 		return
 	}
