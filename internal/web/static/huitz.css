@@ -115,12 +115,87 @@ table.list th{color:var(--smoke); font-weight:600; font-size:.8em; text-transfor
 .conf-confirmed{background:rgba(0,214,163,.18); color:var(--jade)}
 .conf-likely{background:rgba(245,197,66,.18); color:var(--gold)}
 .conf-tentative{background:rgba(138,147,161,.18); color:var(--smoke)}
-/* fixed-layout tables keep a long first column from starving the others */
-table.list.fixed{table-layout:fixed}
-table.deadends td:nth-child(1),table.deadends th:nth-child(1){width:68%}
-table.deadends td:nth-child(2),table.deadends th:nth-child(2){width:24%}
-table.deadends td:nth-child(3),table.deadends th:nth-child(3){width:8%; white-space:nowrap}
+/* Fixed layout everywhere so one long column can't starve the rest; cells wrap
+   at word boundaries (code cells may break anywhere). Per-table column widths
+   below keep each table proportioned. */
+table.list{table-layout:fixed}
+table.list td,table.list th{overflow-wrap:break-word; word-break:normal}
+table.list td code.codecell{overflow-wrap:anywhere}
+
+/* dead ends: Command / Reason / Hits */
+table.deadends td:nth-child(1){width:68%}
+table.deadends td:nth-child(2){width:24%}
+table.deadends td:nth-child(3){width:8%; white-space:nowrap}
 .reasoncell{overflow-wrap:break-word; word-break:normal}
+
+/* engine health: State / Task / Engagement / Phase / Last LLM activity */
+table.t-health td:nth-child(1){width:8%}
+table.t-health td:nth-child(2){width:24%}
+table.t-health td:nth-child(3){width:18%}
+table.t-health td:nth-child(4){width:12%}
+table.t-health td:nth-child(5){width:38%}
+
+/* engagement tasks: Goal / State / Phase / Created / graph */
+table.engtasks td:nth-child(1){width:42%}
+table.engtasks td:nth-child(2){width:12%}
+table.engtasks td:nth-child(3){width:18%}
+table.engtasks td:nth-child(4){width:20%}
+table.engtasks td:nth-child(5){width:8%}
+
+/* loot: Kind / Value / Source / Notes */
+table.t-loot td:nth-child(1){width:12%}
+table.t-loot td:nth-child(2){width:40%}
+table.t-loot td:nth-child(3){width:24%}
+table.t-loot td:nth-child(4){width:24%}
+
+/* LLM profiles: State/Name/Provider/Model/Roles/BaseURL/Key/Actions */
+table.t-profiles td:nth-child(1){width:7%}
+table.t-profiles td:nth-child(2){width:11%}
+table.t-profiles td:nth-child(3){width:9%}
+table.t-profiles td:nth-child(4){width:18%}
+table.t-profiles td:nth-child(5){width:13%}
+table.t-profiles td:nth-child(6){width:19%}
+table.t-profiles td:nth-child(7){width:5%}
+table.t-profiles td:nth-child(8){width:18%}
+
+/* findings: Severity / Type / Title / Engagement / State / Found */
+table.t-findings td:nth-child(1){width:9%}
+table.t-findings td:nth-child(2){width:8%}
+table.t-findings td:nth-child(3){width:37%}
+table.t-findings td:nth-child(4){width:18%}
+table.t-findings td:nth-child(5){width:12%}
+table.t-findings td:nth-child(6){width:16%}
+
+/* traffic: # / Method / URL / Status / Content hash */
+table.t-traffic td:nth-child(1){width:6%}
+table.t-traffic td:nth-child(2){width:11%}
+table.t-traffic td:nth-child(3){width:47%}
+table.t-traffic td:nth-child(4){width:11%}
+table.t-traffic td:nth-child(5){width:25%}
+
+/* retest history: When / Outcome / Note / Proof / By */
+table.t-retest td:nth-child(1){width:16%}
+table.t-retest td:nth-child(2){width:14%}
+table.t-retest td:nth-child(3){width:34%}
+table.t-retest td:nth-child(4){width:18%}
+table.t-retest td:nth-child(5){width:18%}
+
+/* conclusions: Phase / Confidence / Statement / Basis */
+table.t-concl td:nth-child(1){width:13%}
+table.t-concl td:nth-child(2){width:14%}
+table.t-concl td:nth-child(3){width:45%}
+table.t-concl td:nth-child(4){width:28%}
+
+/* assets / recent tasks (plain tables in the engagement page) */
+table.t-assets td:nth-child(1){width:16%}
+table.t-assets td:nth-child(2){width:60%}
+table.t-assets td:nth-child(3){width:24%}
+table.t-tasks td:nth-child(1){width:52%}
+table.t-tasks td:nth-child(2){width:16%}
+table.t-tasks td:nth-child(3){width:24%}
+table.t-tasks td:nth-child(4){width:8%}
+table.t-assets,table.t-tasks{table-layout:fixed; width:100%}
+table.t-assets td,table.t-assets th,table.t-tasks td,table.t-tasks th{overflow-wrap:break-word}
 table.list tr.rowoff td{opacity:.5}
 table.list tr.rowoff td:last-child{opacity:1}
 h1{font-family:var(--head); font-weight:800; letter-spacing:.02em}

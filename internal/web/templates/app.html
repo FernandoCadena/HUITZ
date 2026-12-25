@@ -20,7 +20,7 @@
   <section class="panel">
     <h2>Active tasks &amp; engine health <span class="muted">({{len .Data.Active}})</span></h2>
     <p class="hint">Tasks in flight and their latest model activity. ⚠ marks a task whose LLM call has been waiting too long (likely stuck).</p>
-    <table class="list">
+    <table class="list t-health">
       <thead><tr><th>State</th><th>Task</th><th>Engagement</th><th>Phase</th><th>Last LLM activity</th></tr></thead>
       <tbody>
       {{range .Data.Active}}
@@ -285,7 +285,7 @@
 
   <section class="panel">
     <h2>Assets <span class="muted">({{len .Data.Assets}})</span></h2>
-    <table>
+    <table class="t-assets">
       <thead><tr><th>Kind</th><th>Value</th><th>First seen</th></tr></thead>
       <tbody>
       {{range .Data.Assets}}<tr><td><code>{{.Kind}}</code></td><td>{{.Value}}</td><td class="muted">{{fmtTime .CreatedAt}}</td></tr>{{else}}<tr><td colspan="3" class="muted">No assets discovered yet.</td></tr>{{end}}
@@ -295,7 +295,7 @@
 
   <section class="panel">
     <h2>Tasks</h2>
-    <table>
+    <table class="t-tasks">
       <thead><tr><th>Goal</th><th>State</th><th>Created</th><th></th></tr></thead>
       <tbody>
       {{range .Data.Tasks}}<tr>
@@ -618,7 +618,7 @@
   <section class="panel">
     <h2>{{$.T "task.loot"}} <span class="muted">({{len .}})</span></h2>
     <p class="hint">Intelligence harvested from the target — credentials, tokens, critical paths, logs and system info. Stored locally for the report; never exfiltrated. Treat as sensitive.</p>
-    <table class="list">
+    <table class="list t-loot">
       <thead><tr><th>Kind</th><th>Value</th><th>Source</th><th>Notes</th></tr></thead>
       <tbody>
       {{range .}}<tr>
@@ -726,7 +726,7 @@
 
     <h3>Your profiles</h3>
     {{if .Data.LLMPool}}
-    <table class="list">
+    <table class="list t-profiles">
       <thead><tr><th>State</th><th>Name</th><th>Provider</th><th>Model</th><th>Roles</th><th>Base URL</th><th>Key</th><th>Actions</th></tr></thead>
       <tbody>
       {{range .Data.LLMPool}}
@@ -854,7 +854,7 @@
       <span class="badge sev-info">info {{if index .Data.Counts "info"}}{{index .Data.Counts "info"}}{{else}}0{{end}}</span>
     </p>
     {{if .Data.Findings}}
-      <table class="list">
+      <table class="list t-findings">
         <thead><tr><th>Severity</th><th>Type</th><th>Title</th><th>Engagement</th><th>State</th><th>Found</th></tr></thead>
         <tbody>
         {{range .Data.Findings}}
@@ -922,7 +922,7 @@
     <h2>Captured HTTP flows <span class="muted">({{len .Data.Flows}})</span></h2>
     <p class="hint">Request/response flows captured by the egress proxy and sealed in the evidence ledger (hash = tamper-evident proof).</p>
     {{if .Data.Flows}}
-      <table class="list">
+      <table class="list t-traffic">
         <thead><tr><th>#</th><th>Method</th><th>URL</th><th>Status</th><th>Content hash</th></tr></thead>
         <tbody>
         {{range .Data.Flows}}
@@ -942,7 +942,7 @@
   <section class="panel">
     <h2>Retest history <span class="muted">({{len .Data.Retests}})</span></h2>
     {{if .Data.Retests}}
-      <table class="list">
+      <table class="list t-retest">
         <thead><tr><th>When</th><th>Outcome</th><th>Note</th><th>Proof</th><th>By</th></tr></thead>
         <tbody>
         {{range .Data.Retests}}
@@ -1044,7 +1044,7 @@
     <h2>{{$.T "task.truths"}} <span class="muted">({{len .Data.Conclusions}})</span></h2>
     <p class="hint">Conclusions the agent is confident enough to build on. They carry across phases and into the report.</p>
     {{if .Data.Conclusions}}
-      <table class="list">
+      <table class="list t-concl">
         <thead><tr><th>Phase</th><th>Confidence</th><th>Statement</th><th>Basis</th></tr></thead>
         <tbody>
         {{range .Data.Conclusions}}
