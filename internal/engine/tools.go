@@ -1060,7 +1060,87 @@ func (a *agent) doRecordConclusion(ctx context.Context, input json.RawMessage) (
 	}
 	a.eng.audit(ctx, a.task, "conclusion.recorded", in.Statement,
 		map[string]string{"confidence": conf, "phase": string(phase), "id": c.ID})
-	return "Conclusion saved (" + conf + "). It will carry across phases and into the report.", ctrlContinue
+	msg := "Conclusion saved (" + conf + "). It will carry across phases and into the report."
+	// Close the fingerprint->CVE loop automatically: when the fact names a
+	// product+version, query the local Exploit-DB (offline, no network) and record
+	// matching exploits as conclusions so the brain gets candidate CVEs for free.
+	if n := a.autoLookupExploits(ctx, in.Statement); n > 0 {
+		msg += fmt.Sprintf(" HUITZ searched Exploit-DB and recorded %d candidate exploit(s) — review and map to a hypothesis.", n)
+	}
+	return msg, ctrlContinue
+}
+
+// productVersionRe pulls a "<product> <version>" pair out of a free-form fact,
+// e.g. "nginx 1.18.0 on the target" -> ("nginx","1.18.0"). It is deliberately
+// loose: the last word before a version token is treated as the product.
+var productVersionRe = regexp.MustCompile(`([A-Za-z][A-Za-z0-9_+.-]{1,40})\s+v?(\d+\.\d+(?:\.\d+)*)`)
+
+type edbResult struct {
+	Title string `json:"Title"`
+	EDBID string `json:"EDB-ID"`
+	Path  string `json:"Path"`
+}
+
+// autoLookupExploits runs searchsploit (local Exploit-DB, offline) for the
+// product+version named in a conclusion and records up to a few matching exploits
+// as tentative conclusions. Best-effort: any failure (tool absent, exec disabled,
+// no match) records nothing and returns 0. Never recurses — the conclusions it
+// writes are "Exploit-DB:" lines, which carry no product+version pair.
+func (a *agent) autoLookupExploits(ctx context.Context, statement string) int {
+	if !tools.Present("searchsploit") || a.runner == nil {
+		return 0
+	}
+	m := productVersionRe.FindStringSubmatch(statement)
+	if m == nil {
+		return 0
+	}
+	product, version := strings.ToLower(m[1]), m[2]
+	// Skip generic/noise product words that would return junk.
+	switch product {
+	case "version", "the", "a", "an", "on", "is", "and", "with", "cve", "port":
+		return 0
+	}
+	// Search product + major.minor (full patch versions rarely appear in titles).
+	mm := version
+	if parts := strings.Split(version, "."); len(parts) >= 2 {
+		mm = parts[0] + "." + parts[1]
+	}
+	res, err := a.runner.Run(ctx, sandbox.Request{
+		TaskID: a.task.ID, Argv: []string{"searchsploit", "--disable-colour", "-j", product, mm},
+		SkipScopeCheck: true,
+	})
+	if err != nil || res.Refused != "" {
+		return 0
+	}
+	cmd, _ := a.eng.Store.RecordCommand(ctx, res.Command) // keep it in the evidence log
+	var parsed struct {
+		Results []edbResult `json:"RESULTS_EXPLOIT"`
+	}
+	if json.Unmarshal([]byte(res.Command.Stdout), &parsed) != nil || len(parsed.Results) == 0 {
+		return 0
+	}
+	n := 0
+	for _, r := range parsed.Results {
+		if r.Title == "" || n >= 8 {
+			break
+		}
+		stmt := fmt.Sprintf("Exploit-DB candidate for %s %s: %s (EDB-ID %s)", product, mm, strings.TrimSpace(r.Title), r.EDBID)
+		if exists, _ := a.eng.Store.HasConclusion(ctx, a.task.ID, stmt); exists {
+			continue
+		}
+		if _, err := a.eng.Store.AddConclusion(ctx, domain.Conclusion{
+			TaskID: a.task.ID, CompanyID: a.task.CompanyID, Phase: a.task.Phase,
+			Statement: stmt, Confidence: "tentative",
+			Basis: "searchsploit " + product + " " + mm + " (cmd " + cmd.ID + ")",
+		}); err == nil {
+			n++
+		}
+	}
+	if n > 0 {
+		a.eng.audit(ctx, a.task, "exploits.looked_up", product+" "+mm,
+			map[string]string{"count": fmt.Sprint(n), "command_id": cmd.ID})
+	}
+	return n
 }
 
 // doRunSAST runs the bundled static analyzer over the authorized source tree

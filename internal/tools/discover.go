@@ -33,6 +33,12 @@ func Discover() []Installed {
 	return out
 }
 
+// Present reports whether a named executable resolves on PATH.
+func Present(name string) bool {
+	_, err := lookPath(name)
+	return err == nil
+}
+
 // InstalledNames returns the names of catalog tools present on PATH, sorted.
 func InstalledNames() []string {
 	var names []string
