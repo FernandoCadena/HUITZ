@@ -177,6 +177,9 @@ func TestEngineApprovalGateBlocksAndResumes(t *testing.T) {
 	_, _ = st.AddScopeRule(ctx, co.ID, "domain", "example.com", "")
 	task, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "test login",
 		Budget: domain.Budget{Turns: 10, ToolCalls: 10, WallClock: time.Minute}})
+	// A tech/version fact so the exploit pre-validation passes and the command
+	// reaches the approval gate (what this test exercises).
+	st.AddConclusion(ctx, domain.Conclusion{TaskID: task.ID, CompanyID: co.ID, Statement: "nginx 1.18.0 on the target", Confidence: "confirmed"})
 
 	fp := &fakeProvider{responses: []llm.Response{
 		// Turn 1: an unblessed offensive tool -> needs approval -> blocks.

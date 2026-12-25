@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -355,6 +356,14 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 	// Per-worker cap (planner-worker mode): keep each worker focused.
 	if a.worker && a.toolCap > 0 && a.toolSpent >= a.toolCap {
 		return "worker tool-call cap reached; summarize what you found and call complete to return to the planner", ctrlContinue
+	}
+
+	// Exploit pre-validation (TALOS invariant: no exploitation without a confirmed
+	// product/version or CVE fact). Firing an exploit framework or injection tool
+	// blindly wastes turns and is noisy; require a fingerprint first — before even
+	// queueing an approval for it.
+	if isExploitTool(in.Argv[0]) && !a.hasTechVersionFact(ctx) {
+		return "Before exploiting, establish WHAT you are exploiting: no confirmed product/version or CVE fact is recorded for this task. Fingerprint the service (whatweb/httpx/nmap -sV/banner) and record_conclusion a tech/version fact (e.g. \"nginx 1.18.0\" or \"CVE-2025-57819 applies\"), then run the exploit against that version.", ctrlContinue
 	}
 
 	dec := a.eng.Guard.Evaluate(in.Argv)
@@ -1147,4 +1156,39 @@ func (a *agent) doRunSAST(ctx context.Context, input json.RawMessage) (string, c
 // command, lowercased and space-joined. Two identical invocations map to one key.
 func deadEndKey(argv []string) string {
 	return strings.ToLower(strings.Join(argv, " "))
+}
+
+// exploitTools are the programs whose primary purpose is firing an exploit or
+// injection, so HUITZ requires a confirmed product/version or CVE fact before
+// running them (fingerprint before exploit).
+var exploitTools = map[string]bool{
+	"sqlmap": true, "metasploit": true, "msfconsole": true, "msfvenom": true,
+	"commix": true, "msfcli": true,
+}
+
+func isExploitTool(prog string) bool { return exploitTools[strings.ToLower(baseExe(prog))] }
+
+// versionRe matches a product-version-ish token (e.g. "1.18.0", "16.0.89").
+var versionRe = regexp.MustCompile(`\b\d+\.\d+(\.\d+)*\b`)
+
+// hasTechVersionFact reports whether the task has established WHAT it is
+// attacking: a conclusion or finding that names a version, a CVE, or an explicit
+// tech/version/VER: fact. Satisfies the exploit pre-validation cheaply.
+func (a *agent) hasTechVersionFact(ctx context.Context) bool {
+	cs, _ := a.eng.Store.ListConclusions(ctx, a.task.ID)
+	for _, c := range cs {
+		s := strings.ToLower(c.Statement + " " + c.Basis)
+		if strings.Contains(s, "cve-") || strings.Contains(s, "ver:") || strings.Contains(s, "version") || versionRe.MatchString(s) {
+			return true
+		}
+	}
+	// A recorded finding (SAST or confirmed) also establishes a concrete target.
+	if fs, _ := a.eng.Store.ListFindings(ctx, a.task.CompanyID); len(fs) > 0 {
+		for _, f := range fs {
+			if f.TaskID == a.task.ID {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -30,3 +30,24 @@ func TestDeadEndDedup(t *testing.T) {
 		t.Fatalf("expected one recorded dead end, got %+v", des)
 	}
 }
+
+func TestExploitRequiresVersionFact(t *testing.T) {
+	st := mustStore(t)
+	ctx := context.Background()
+	co, _ := st.CreateCompany(ctx, "acme")
+	task, _ := st.CreateTask(ctx, domain.Task{CompanyID: co.ID, Goal: "g"})
+	a := &agent{eng: &Engine{Store: st, Cfg: config.Config{}}, task: task}
+
+	// No version/tech fact yet -> exploit tool is gated.
+	msg, _ := a.doRunTool(ctx, mustJSONRaw(runToolInput{Argv: []string{"sqlmap", "-u", "https://x.test/?id=1"}}))
+	if !strings.Contains(msg, "Before exploiting") {
+		t.Fatalf("exploit without a version fact should be gated, got %q", msg)
+	}
+	// Record a version conclusion -> gate is satisfied (it then proceeds past the
+	// check; without tool exec it stops later, but NOT at the version gate).
+	st.AddConclusion(ctx, domain.Conclusion{TaskID: task.ID, CompanyID: co.ID, Statement: "nginx 1.18.0", Confidence: "confirmed"})
+	msg2, _ := a.doRunTool(ctx, mustJSONRaw(runToolInput{Argv: []string{"sqlmap", "-u", "https://x.test/?id=1"}}))
+	if strings.Contains(msg2, "Before exploiting") {
+		t.Fatalf("with a version fact the gate should pass, got %q", msg2)
+	}
+}
