@@ -699,6 +699,7 @@ type taskData struct {
 	// console so a page refresh does not blank it (the SSE stream only carries new
 	// output). Oldest-first so it reads like a terminal.
 	ConsoleTail []domain.Command
+	DeadEnds    []domain.DeadEnd
 }
 
 // buildLLMActivity extracts the recent model traffic from the audit log and
@@ -787,6 +788,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	coverage, _ := s.Store.ListCoverage(ctx, id)
+	deadEnds, _ := s.Store.ListDeadEnds(ctx, id)
 	questions, _ := s.Store.ListQuestions(ctx, id, false)
 	oobs, _ := s.Store.ListOOBInteractions(ctx, id)
 	directives, _ := s.Store.ListDirectives(ctx, id, false)
@@ -823,7 +825,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		Coverage: coverage, Questions: questions, OOB: oobs, Directives: directives,
 		Conclusions: conclusions, Transitions: transitions, HasPendingApprovals: hasPending,
 		LLMActivity: llmActs, LLMWaiting: llmWaiting, LLMWaitSecs: llmWaitSecs, LLMLast: llmLast,
-		ConsoleTail: consoleTail,
+		ConsoleTail: consoleTail, DeadEnds: deadEnds,
 	}})
 }
 

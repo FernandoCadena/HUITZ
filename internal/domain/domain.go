@@ -698,3 +698,13 @@ type Conclusion struct {
 	Basis     string    `json:"basis,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
+
+// DeadEnd is a command primitive that already failed deterministically in a task
+// (refused by scope/guard, not installed, bad format). The engine blocks a
+// repeat so the agent — and sibling workers / a later resume — do not re-run it.
+type DeadEnd struct {
+	Key       string    `json:"key"`
+	Reason    string    `json:"reason"`
+	Hits      int       `json:"hits"`
+	UpdatedAt time.Time `json:"updated_at"`
+}

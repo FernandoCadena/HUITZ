@@ -342,3 +342,17 @@ CREATE TABLE IF NOT EXISTS conclusions (
 );
 CREATE INDEX IF NOT EXISTS idx_conclusions_task ON conclusions(task_id);
 CREATE INDEX IF NOT EXISTS idx_conclusions_company ON conclusions(company_id);
+
+-- Dead ends: command primitives that died deterministically in a task, so the
+-- agent does not re-run them (anti-loop, persists across workers and resume).
+CREATE TABLE IF NOT EXISTS dead_ends (
+    id         TEXT PRIMARY KEY,
+    task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    key        TEXT NOT NULL,
+    reason     TEXT NOT NULL DEFAULT '',
+    hits       INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    UNIQUE(task_id, key)
+);
+CREATE INDEX IF NOT EXISTS idx_deadends_task ON dead_ends(task_id);

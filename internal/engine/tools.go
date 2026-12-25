@@ -316,10 +316,19 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 	if strings.HasPrefix(in.Argv[0], "-") {
 		return "argv[0] must be the program name (e.g. \"nmap\", \"curl\", \"nc\"), not a flag like " + in.Argv[0] + ". Include the tool as the first element.", ctrlContinue
 	}
+	// Dead-end check: this exact command already died deterministically in this
+	// task (refused, not installed, bad format). Blocking the repeat here — before
+	// any preflight or exec — keeps sibling workers and a resumed run from burning
+	// turns on the same impossible command.
+	dkey := deadEndKey(in.Argv)
+	if reason, ok := a.eng.Store.DeadEndReason(ctx, a.task.ID, dkey); ok {
+		return "DEAD END: this exact command already failed here — " + reason + ". Do not repeat it; change the approach (another tool, different params, or a different surface), or mark the surface settled.", ctrlContinue
+	}
 	// Preflight: reason about the command's FORMAT before spending an exec on it.
 	// A URL, path or bare IP is never the program — catches ["https://site/"] and
 	// ["10.0.0.1"], which otherwise fail opaquely as "No such file or directory".
 	if prog := in.Argv[0]; isTargetNotProgram(prog) {
+		_ = a.eng.Store.RecordDeadEnd(ctx, a.task.ID, dkey, "argv[0] is a target, not a program")
 		return "argv[0] is '" + prog + "', which is a target, not a program. Put the TOOL first and the target as an argument, e.g. [\"httpx\",\"" + prog + "\"] or [\"curl\",\"-I\",\"" + prog + "\"].", ctrlContinue
 	}
 	// Preflight: the program must actually be installed on this host. This turns
@@ -327,6 +336,7 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 	// a precise, corrective message instead of an opaque exit 127, and names an
 	// installed alternative when one exists.
 	if msg, ok := a.eng.preflightProgram(in.Argv[0]); !ok {
+		_ = a.eng.Store.RecordDeadEnd(ctx, a.task.ID, dkey, in.Argv[0]+" is not installed on this host")
 		a.eng.audit(ctx, a.task, "tool.not_installed", msg, map[string]string{"argv": strings.Join(in.Argv, " ")})
 		return msg, ctrlContinue
 	}
@@ -351,6 +361,7 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 	fields := map[string]string{"argv": strings.Join(in.Argv, " "), "verdict": dec.Verdict.String()}
 	switch dec.Verdict {
 	case guard.Deny:
+		_ = a.eng.Store.RecordDeadEnd(ctx, a.task.ID, dkey, "denied by guard: "+dec.Reason)
 		a.eng.audit(ctx, a.task, "gate.denied", dec.Reason, fields)
 		return "DENIED by guard: " + dec.Reason + ". Do not retry; choose another approach.", ctrlContinue
 
@@ -395,6 +406,7 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 // operator-approved) commands.
 func (a *agent) runAllowed(ctx context.Context, in runToolInput, fields map[string]string) (string, control) {
 	argvStr := strings.Join(in.Argv, " ")
+	dkey := deadEndKey(in.Argv)
 	a.publishStream(stream.Event{Type: "command_start", Argv: argvStr})
 	req := sandbox.Request{TaskID: a.task.ID, IntentID: in.IntentID, Argv: in.Argv,
 		SkipScopeCheck: a.task.SkipScopePrecheck}
@@ -416,8 +428,14 @@ func (a *agent) runAllowed(ctx context.Context, in runToolInput, fields map[stri
 	a.toolSpent++
 	_ = a.eng.Store.UpdateTaskSpent(ctx, a.task.ID, a.task.Spent)
 	if res.Refused != "" {
+		_ = a.eng.Store.RecordDeadEnd(ctx, a.task.ID, dkey, "sandbox refused: "+res.Refused)
 		a.eng.audit(ctx, a.task, "tool.refused", res.Refused, fields)
 		return "sandbox refused: " + res.Refused, ctrlContinue
+	}
+	// Exit 127 is "command not found" at runtime — deterministic, record it so the
+	// same invocation is not retried.
+	if cmd.ExitCode == 127 {
+		_ = a.eng.Store.RecordDeadEnd(ctx, a.task.ID, dkey, "command not found (exit 127)")
 	}
 	a.eng.audit(ctx, a.task, "tool.run", argvStr, map[string]string{"command_id": cmd.ID, "exit": fmt.Sprint(cmd.ExitCode)})
 	out := formatCommandResult(cmd)
@@ -1123,4 +1141,10 @@ func (a *agent) doRunSAST(ctx context.Context, input json.RawMessage) (string, c
 	}
 	b.WriteString("Use these to prioritize the dynamic pentest: confirm each reachable sink against the running target (e.g. a SQL sink on a request parameter → test SQLi on that parameter/endpoint).")
 	return b.String(), ctrlContinue
+}
+
+// deadEndKey normalizes an argv into a stable key for dead-end dedup: the exact
+// command, lowercased and space-joined. Two identical invocations map to one key.
+func deadEndKey(argv []string) string {
+	return strings.ToLower(strings.Join(argv, " "))
 }

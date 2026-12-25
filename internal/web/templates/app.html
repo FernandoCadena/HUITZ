@@ -575,6 +575,23 @@
   </section>
   {{end}}
 
+  {{with .Data.DeadEnds}}
+  <section class="panel">
+    <h2>Dead ends <span class="muted">({{len .}})</span></h2>
+    <p class="hint">Commands that failed deterministically (refused, not installed, bad format). The engine blocks a repeat so it does not loop on them.</p>
+    <table class="list">
+      <thead><tr><th>Command</th><th>Reason</th><th>Hits</th></tr></thead>
+      <tbody>
+      {{range .}}<tr>
+        <td><code class="codecell">{{.Key}}</code></td>
+        <td class="muted">{{.Reason}}</td>
+        <td>{{.Hits}}</td>
+      </tr>{{end}}
+      </tbody>
+    </table>
+  </section>
+  {{end}}
+
   <section class="panel">
     <h2>Exploration <span class="muted">({{len .Data.Intents}} intents)</span></h2>
     <ul class="list">
