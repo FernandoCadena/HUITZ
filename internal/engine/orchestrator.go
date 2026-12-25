@@ -114,6 +114,12 @@ func (e *Engine) runPlannerWorker(ctx context.Context, p *planner) error {
 			}
 		}
 
+		// Progress self-check FIRST: if the engagement is not producing new truths
+		// or findings, nudge a change of approach — and in recon, advance early so
+		// the run never lingers there mapping the same surface.
+		if msg := p.progressCheck(ctx); msg != "" {
+			p.messages = append(p.messages, llm.Message{Role: llm.RoleUser, Content: msg})
+		}
 		// Auto-advance so a planner that never calls advance_phase (common with
 		// weaker models) does not get stuck forever in recon.
 		p.turnsInPhase++
@@ -121,6 +127,56 @@ func (e *Engine) runPlannerWorker(ctx context.Context, p *planner) error {
 			p.messages = append(p.messages, llm.Message{Role: llm.RoleUser, Content: msg})
 		}
 	}
+}
+
+// stallTurns is how many consecutive planner turns may pass with no new
+// conclusion or finding before HUITZ nudges a change of approach.
+const stallTurns = 4
+
+// progressCheck watches whether the engagement is still producing results
+// (conclusions + findings). When it stalls it injects a nudge to change the
+// approach; in recon it advances early, so the run does not linger there mapping
+// the same surface over and over.
+func (p *planner) progressCheck(ctx context.Context) string {
+	concl, _ := p.eng.Store.ListConclusions(ctx, p.task.ID)
+	finds, _ := p.eng.Store.ListFindings(ctx, p.task.CompanyID)
+	cur := len(concl) + len(finds)
+	if cur > p.lastSignals {
+		p.lastSignals = cur
+		p.stalled = 0
+		return ""
+	}
+	p.stalled++
+	if p.stalled < stallTurns {
+		return ""
+	}
+	p.stalled = 0
+	phase := p.task.Phase
+	if phase == "" {
+		phase = domain.PhaseRecon
+	}
+	// In recon, a stall means the surface is mapped — move on to test it.
+	if phase == domain.PhaseRecon {
+		next := domain.NextPhase(phase)
+		if next != "" {
+			_, _ = p.eng.Store.AddPhaseTransition(ctx, domain.PhaseTransition{
+				TaskID: p.task.ID, From: phase, To: next,
+				Rationale: fmt.Sprintf("progress stalled: %d turns with no new truth/finding in recon — surface is mapped, moving to test it", stallTurns),
+				Plan:      autoAdvancePlan(next),
+			})
+			_ = p.eng.Store.SetTaskPhase(ctx, p.task.ID, next)
+			p.task.Phase = next
+			p.turnsInPhase = 0
+			p.eng.audit(ctx, p.task, "phase.progress_advance", string(phase)+" → "+string(next), nil)
+			return "No new truths or findings for several turns in recon — the surface is mapped. Methodology advanced to " +
+				domain.PhaseLabel(next) + ". " + autoAdvancePlan(next) +
+				" Stop re-enumerating; start TESTING the mapped surface and the pending coverage-frontier items."
+		}
+	}
+	p.eng.audit(ctx, p.task, "progress.stalled", string(phase),
+		map[string]string{"turns": fmt.Sprint(stallTurns)})
+	return "PROGRESS STALLED: no new truth or finding for " + fmt.Sprint(stallTurns) +
+		" turns. Change approach — pick a DIFFERENT surface or technique, work an untested coverage-frontier item, escalate payload complexity, or advance_phase if this phase is exhausted. Do not repeat the same failing probes."
 }
 
 // maybeAutoAdvance moves the planner's methodology forward when it has spent too
@@ -492,6 +548,8 @@ type planner struct {
 	enabled      []string
 	messages     []llm.Message
 	turnsInPhase int // turns spent in the current phase (drives auto-advance)
+	lastSignals  int // conclusions+findings count at last progress (stall detect)
+	stalled      int // consecutive turns with no new conclusion/finding
 }
 
 // drainDirectives injects pending operator steering ("chat") into the planner's
