@@ -849,6 +849,8 @@
     <p class="muted">{{if eq (printf "%s" .Data.Finding.Kind) "sast"}}<span class="badge">SAST (static)</span>{{else}}<span class="badge sev-info">DAST (dynamic)</span>{{end}} · {{.Data.Company.Name}} · state: <strong>{{.Data.Finding.State}}</strong> · found {{fmtTime .Data.Finding.CreatedAt}}</p>
     {{if .Data.Finding.Summary}}<p>{{.Data.Finding.Summary}}</p>{{end}}
     {{if .Data.Finding.Effect}}<h3>Proven effect</h3><p>{{.Data.Finding.Effect}}</p>{{if .Data.Finding.VerifyCmd}}<p class="muted">Verify:</p><code class="codecell">{{.Data.Finding.VerifyCmd}}</code>{{end}}{{end}}
+    {{if .Data.Finding.CVSS}}<h3>CVSS</h3><p><code class="codecell">{{.Data.Finding.CVSS}}</code></p>{{end}}
+    {{if .Data.Finding.Remediation}}<h3>Remediation</h3><p>{{.Data.Finding.Remediation}}</p>{{end}}
     {{if .Data.Finding.Evidence}}<h3>Evidence quote</h3><pre class="evidence">{{.Data.Finding.Evidence}}</pre>{{end}}
     <form method="post" action="/findings/{{.Data.Finding.ID}}/retest" class="inline">
       <input type="hidden" name="csrf" value="{{.CSRF}}">

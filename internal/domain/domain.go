@@ -251,6 +251,11 @@ type Finding struct {
 	// VerifyCmd is the command that checks the Effect predicate, so the finding
 	// can be re-proved independently of the exploit that produced it.
 	VerifyCmd string `json:"verify_cmd,omitempty"`
+	// CVSS is the CVSS v3.1 vector and/or base score, e.g.
+	// "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H (9.8)".
+	CVSS string `json:"cvss,omitempty"`
+	// Remediation is the concrete fix recommended for this finding.
+	Remediation string `json:"remediation,omitempty"`
 	// Fingerprint deduplicates equivalent findings across retests.
 	Fingerprint string   `json:"fingerprint"`
 	AssetIDs    []string `json:"asset_ids,omitempty"`

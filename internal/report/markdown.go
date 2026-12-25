@@ -53,6 +53,9 @@ func (m *Model) Markdown() string {
 		f := fv.Finding
 		p("### %d. [%s] %s\n\n", i+1, strings.ToUpper(string(f.Severity)), f.Title)
 		p("- **Estado:** %s\n", f.State)
+		if f.CVSS != "" {
+			p("- **CVSS:** %s\n", f.CVSS)
+		}
 		if len(fv.Assets) > 0 {
 			var vals []string
 			for _, a := range fv.Assets {
@@ -66,6 +69,9 @@ func (m *Model) Markdown() string {
 		}
 		if f.Evidence != "" {
 			p("**Evidencia citada:**\n\n```\n%s\n```\n\n", clip(f.Evidence, 2000))
+		}
+		if f.Remediation != "" {
+			p("**Remediación:** %s\n\n", f.Remediation)
 		}
 
 		// Receipts: bound commands.

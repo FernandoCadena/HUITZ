@@ -107,6 +107,9 @@ footer{margin-top:40px;padding-top:18px;border-top:1px solid #222a33;color:var(-
 		p("<div class=\"finding sev-%s\">", esc(sev))
 		p("<h3>%d. <span class=\"badge b-%s\">%s</span> %s</h3>", i+1, esc(sev), esc(strings.ToUpper(sev)), esc(f.Title))
 		p("<div class=\"sub\">Estado: %s", esc(string(f.State)))
+		if f.CVSS != "" {
+			p(" · CVSS: %s", esc(f.CVSS))
+		}
 		if len(fv.Assets) > 0 {
 			var vals []string
 			for _, a := range fv.Assets {
@@ -120,6 +123,9 @@ footer{margin-top:40px;padding-top:18px;border-top:1px solid #222a33;color:var(-
 		}
 		if f.Evidence != "" {
 			p("<p class=\"muted\">Evidencia citada:</p><pre>%s</pre>", esc(clip(f.Evidence, 2000)))
+		}
+		if f.Remediation != "" {
+			p("<p><strong>Remediación:</strong> %s</p>", esc(f.Remediation))
 		}
 		if len(fv.Commands) > 0 {
 			p("<p class=\"muted\">Comandos que lo prueban:</p><ul>")

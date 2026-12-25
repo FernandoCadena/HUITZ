@@ -95,7 +95,7 @@ func buildToolSpecs() []llm.ToolSpec {
 		},
 		{
 			Name:        "record_finding",
-			Description: "Propose a finding bound to the commands that prove it. Severity is one of info, low, medium, high, critical. Success is an EFFECT on the target, not an exit code: a 500 with the file written is success; a 200 with no effect is not. State `effect` as the observable predicate that proves impact (a file that now exists, a leaked DB name/row, an OOB callback, a changed mtime/size/hash) and, when you can, `verify_cmd`, the command that checks that predicate independently of the exploit.",
+			Description: "Propose a finding bound to the commands that prove it. Severity is one of info, low, medium, high, critical. Success is an EFFECT on the target, not an exit code: a 500 with the file written is success; a 200 with no effect is not. State `effect` as the observable predicate that proves impact (a file that now exists, a leaked DB name/row, an OOB callback, a changed mtime/size/hash) and, when you can, `verify_cmd`, the command that checks that predicate independently of the exploit. For the report, also set `cvss` (a CVSS v3.1 vector and/or base score, e.g. \"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H (9.8)\") and `remediation` (the concrete fix).",
 			Schema: obj(map[string]any{
 				"title":       str,
 				"severity":    str,
@@ -103,6 +103,8 @@ func buildToolSpecs() []llm.ToolSpec {
 				"evidence":    str,
 				"effect":      str,
 				"verify_cmd":  str,
+				"cvss":        str,
+				"remediation": str,
 				"command_ids": strArr,
 				"asset_ids":   strArr,
 			}, "title", "severity", "summary"),
@@ -625,14 +627,16 @@ func (a *agent) doOOBCheck(ctx context.Context, _ json.RawMessage) (string, cont
 
 func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (string, control) {
 	var in struct {
-		Title      string   `json:"title"`
-		Severity   string   `json:"severity"`
-		Summary    string   `json:"summary"`
-		Evidence   string   `json:"evidence"`
-		Effect     string   `json:"effect"`
-		VerifyCmd  string   `json:"verify_cmd"`
-		CommandIDs []string `json:"command_ids"`
-		AssetIDs   []string `json:"asset_ids"`
+		Title       string   `json:"title"`
+		Severity    string   `json:"severity"`
+		Summary     string   `json:"summary"`
+		Evidence    string   `json:"evidence"`
+		Effect      string   `json:"effect"`
+		VerifyCmd   string   `json:"verify_cmd"`
+		CVSS        string   `json:"cvss"`
+		Remediation string   `json:"remediation"`
+		CommandIDs  []string `json:"command_ids"`
+		AssetIDs    []string `json:"asset_ids"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
 		return "invalid input: " + err.Error(), ctrlContinue
@@ -659,6 +663,7 @@ func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (str
 	f, err := a.eng.Store.UpsertFinding(ctx, domain.Finding{
 		CompanyID: a.task.CompanyID, TaskID: a.task.ID, Title: in.Title, Severity: sev,
 		Summary: in.Summary, Evidence: in.Evidence, Effect: in.Effect, VerifyCmd: in.VerifyCmd,
+		CVSS: in.CVSS, Remediation: in.Remediation,
 		AssetIDs: in.AssetIDs, CommandIDs: in.CommandIDs,
 		EvidenceIDs: evIDs,
 		Fingerprint: fingerprint(a.task.CompanyID, in.Title, sev, in.AssetIDs),
