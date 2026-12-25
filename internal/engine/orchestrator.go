@@ -496,21 +496,19 @@ func (a *agent) workerLoop(ctx context.Context) (string, error) {
 		if a.profileName != "" {
 			wrole = "worker:" + a.profileName
 		}
-		e.auditLLMReq(ctx, a.task, wrole, a.provider.Model(), len(workerToolSpecs))
-		wstart := time.Now()
-		resp, err := a.provider.Chat(ctx, llm.Request{
+		// Route through chatWithFallback so a broken worker profile (wrong model,
+		// bad key) falls back to another healthy model instead of hard-failing and
+		// blocking the whole engagement.
+		resp, prov, pname, err := e.chatWithFallback(ctx, a.task, wrole, a.providerName, a.provider, llm.Request{
 			System:    a.workerSystemPrompt(ctx),
 			Messages:  a.messages,
 			Tools:     workerToolSpecs,
 			MaxTokens: e.Cfg.LLM.MaxTokens,
 		})
 		if err != nil {
-			e.reportLLM(a.providerName, false)
-			e.auditLLMResp(ctx, a.task, wrole, a.provider.Model(), time.Since(wstart), llm.Response{}, err)
 			return "", err
 		}
-		e.reportLLM(a.providerName, true)
-		e.auditLLMResp(ctx, a.task, wrole, a.provider.Model(), time.Since(wstart), resp, nil)
+		a.provider, a.providerName = prov, pname
 		a.task.Spent.Turns++
 		a.task.Spent.Tokens += resp.Usage.Total()
 		// A parallel worker must not write the shared task's spend concurrently;
