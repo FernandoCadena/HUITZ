@@ -142,6 +142,26 @@ func (m *Model) Markdown() string {
 		p("\n")
 	}
 
+	// Attack chains (exploitation scenarios).
+	if len(m.Chains) > 0 {
+		p("## Cadena de ataque\n\n")
+		for _, c := range m.Chains {
+			mark := "•"
+			switch c.Status {
+			case domain.ChainDone:
+				mark = "✓"
+			case domain.ChainBlocked:
+				mark = "✗"
+			}
+			p("%d. %s %s", c.Seq, mark, mdCell(c.Label))
+			if c.Detail != "" {
+				p(" — %s", mdCell(c.Detail))
+			}
+			p("\n")
+		}
+		p("\n")
+	}
+
 	// Loot harvested (sensitive).
 	if len(m.Loot) > 0 {
 		p("## Botín (loot) recolectado\n\n")

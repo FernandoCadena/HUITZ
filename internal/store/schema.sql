@@ -373,3 +373,20 @@ CREATE TABLE IF NOT EXISTS loot (
 );
 CREATE INDEX IF NOT EXISTS idx_loot_task ON loot(task_id);
 CREATE INDEX IF NOT EXISTS idx_loot_company ON loot(company_id);
+
+-- Attack chain: the ordered steps of an exploitation scenario (e.g. LFI → read
+-- config → upload webshell → RCE). Lets the brain model and the UI show the
+-- adversary's path, not just isolated findings. Deduped per task by step label.
+CREATE TABLE IF NOT EXISTS chain_steps (
+    id         TEXT PRIMARY KEY,
+    task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    company_id TEXT NOT NULL DEFAULT '',
+    seq        INTEGER NOT NULL DEFAULT 0,
+    label      TEXT NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'planned',
+    detail     TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    UNIQUE(task_id, label)
+);
+CREATE INDEX IF NOT EXISTS idx_chain_task ON chain_steps(task_id);

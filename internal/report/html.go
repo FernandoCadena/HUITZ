@@ -190,6 +190,20 @@ footer{margin-top:40px;padding-top:18px;border-top:1px solid #222a33;color:var(-
 		p("</table>")
 	}
 
+	// Attack chains (exploitation scenarios).
+	if len(m.Chains) > 0 {
+		p("<h2>Cadena de ataque</h2>")
+		p("<ol>")
+		for _, c := range m.Chains {
+			d := ""
+			if c.Detail != "" {
+				d = " — <span class=\"muted\">" + esc(c.Detail) + "</span>"
+			}
+			p("<li><strong>%s</strong> [%s]%s</li>", esc(c.Label), esc(string(c.Status)), d)
+		}
+		p("</ol>")
+	}
+
 	// Loot harvested (sensitive).
 	if len(m.Loot) > 0 {
 		p("<h2>Botín (loot) recolectado</h2>")

@@ -244,3 +244,15 @@ details.cmd summary{cursor:pointer}
 .live-ok{color:var(--jade)}
 .live-bad{color:var(--danger)}
 .live-audit{color:var(--gold)}
+
+/* Attack chain — vertical path with status-coloured nodes */
+ol.chain { list-style: none; margin: 0; padding: 0; position: relative; }
+ol.chain::before { content: ""; position: absolute; left: 7px; top: 6px; bottom: 6px; width: 2px; background: var(--border, #2a2a33); }
+.chain-step { position: relative; padding: 0 0 .9rem 1.6rem; }
+.chain-step:last-child { padding-bottom: 0; }
+.chain-dot { position: absolute; left: 0; top: .25rem; width: 16px; height: 16px; border-radius: 50%; background: #555; border: 2px solid var(--bg, #15151a); z-index: 1; }
+.chain-done .chain-dot { background: #2ecc71; }
+.chain-planned .chain-dot { background: #e0a53b; }
+.chain-blocked .chain-dot { background: #e05b5b; }
+.chain-label { font-weight: 600; }
+.chain-detail { font-size: .85em; margin-top: .15rem; word-break: break-word; }

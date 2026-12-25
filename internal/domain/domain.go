@@ -737,6 +737,32 @@ type Conclusion struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// ChainStatus tracks a step of the attack chain.
+type ChainStatus string
+
+const (
+	ChainPlanned ChainStatus = "planned" // intended, not yet attempted
+	ChainDone    ChainStatus = "done"    // achieved (a proven step)
+	ChainBlocked ChainStatus = "blocked" // attempted, could not achieve
+)
+
+// ChainStep is one step of an exploitation scenario the brain designs and proves,
+// e.g. "LFI read /etc/passwd" → "read app config, got DB creds" → "upload JSP
+// webshell" → "RCE: whoami". The ordered steps make the adversary's path explicit
+// and visualizable, instead of a loose set of findings.
+type ChainStep struct {
+	ID        string      `json:"id"`
+	TaskID    string      `json:"task_id"`
+	CompanyID string      `json:"company_id"`
+	Seq       int         `json:"seq"`
+	Label     string      `json:"label"`
+	Status    ChainStatus `json:"status"`
+	// Detail is the how/evidence for the step (command, effect, finding id).
+	Detail    string    `json:"detail,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 // LootKind classifies a piece of loot an adversary gathers after gaining access.
 type LootKind string
 

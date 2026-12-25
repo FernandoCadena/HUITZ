@@ -59,6 +59,9 @@ type Model struct {
 	// tokens, critical paths, logs, system info). Sensitive; newest first.
 	Loot []domain.Loot `json:"loot,omitempty"`
 
+	// Chains are the attack-chain steps per task (the exploitation scenarios).
+	Chains []domain.ChainStep `json:"chains,omitempty"`
+
 	// Integrity is the evidence-ledger verification over the whole engagement.
 	Integrity *evidence.Report `json:"integrity,omitempty"`
 }
@@ -228,6 +231,7 @@ func (b *Builder) Build(ctx context.Context, companyID, version string) (*Model,
 
 	m.Conclusions, _ = b.st.ListConclusionsForCompany(ctx, companyID)
 	m.Loot, _ = b.st.ListLootByCompany(ctx, companyID)
+	m.Chains, _ = b.st.ListChainByCompany(ctx, companyID)
 
 	return m, nil
 }

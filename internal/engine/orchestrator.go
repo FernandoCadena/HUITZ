@@ -96,6 +96,9 @@ func (e *Engine) runPlannerWorker(ctx context.Context, p *planner) error {
 			case "record_conclusion":
 				p.messages = append(p.messages, llm.Message{Role: llm.RoleTool, ToolCallID: tc.ID,
 					Content: p.recordConclusion(ctx, tc.Input)})
+			case "record_chain_step":
+				out, _ := p.eng.recordChainStep(ctx, p.task, tc.Input)
+				p.messages = append(p.messages, llm.Message{Role: llm.RoleTool, ToolCallID: tc.ID, Content: out})
 			default:
 				p.messages = append(p.messages, llm.Message{Role: llm.RoleTool, ToolCallID: tc.ID,
 					Content: "unknown planner tool: " + tc.Name})

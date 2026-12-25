@@ -596,6 +596,24 @@
   </section>
   {{end}}
 
+  {{with .Data.Chain}}
+  <section class="panel">
+    <h2>Attack chain <span class="muted">({{len .}})</span></h2>
+    <p class="hint">The exploitation scenario the engine is building toward impact — each proven step enables the next.</p>
+    <ol class="chain">
+      {{range .}}
+      <li class="chain-step chain-{{.Status}}">
+        <span class="chain-dot"></span>
+        <div class="chain-body">
+          <div class="chain-label">{{.Label}} <span class="badge">{{.Status}}</span></div>
+          {{if .Detail}}<div class="muted chain-detail">{{.Detail}}</div>{{end}}
+        </div>
+      </li>
+      {{end}}
+    </ol>
+  </section>
+  {{end}}
+
   {{with .Data.Loot}}
   <section class="panel">
     <h2>Loot <span class="muted">({{len .}})</span></h2>

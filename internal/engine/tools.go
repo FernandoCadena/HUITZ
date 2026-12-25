@@ -143,6 +143,15 @@ func buildToolSpecs() []llm.ToolSpec {
 			}, "statement"),
 		},
 		{
+			Name:        "record_chain_step",
+			Description: "Record a step of the ATTACK CHAIN — the ordered scenario you are building toward impact (e.g. \"LFI reads /etc/passwd\" → \"read app config, got DB creds\" → \"upload JSP webshell\" → \"RCE: whoami\"). Call it as you plan or prove each step so the adversary path is explicit. label = the step (short), status = planned|done|blocked, detail = how/evidence (command, effect, finding id).",
+			Schema: obj(map[string]any{
+				"label":  str,
+				"status": str,
+				"detail": str,
+			}, "label"),
+		},
+		{
 			Name:        "record_loot",
 			Description: "Record LOOT harvested from a compromised target: a credential, token, critical path, log excerpt or system info gathered after gaining read/exec — the intelligence that enables the next step and evidences impact. Set kind (credential|token|path|log|hostinfo|secret), value (the loot itself), source (host/file/command it came from) and notes (why it matters). Only loot obtained within the authorized scope; HUITZ stores it locally and never exfiltrates it.",
 			Schema: obj(map[string]any{
@@ -225,6 +234,8 @@ func (a *agent) dispatch(ctx context.Context, tc llm.ToolCall) (string, control)
 		return a.doRecordConclusion(ctx, tc.Input)
 	case "record_loot":
 		return a.doRecordLoot(ctx, tc.Input)
+	case "record_chain_step":
+		return a.doRecordChainStep(ctx, tc.Input)
 	case "complete":
 		var in struct {
 			Summary string `json:"summary"`
@@ -1134,6 +1145,39 @@ func (a *agent) doRecordLoot(ctx context.Context, input json.RawMessage) (string
 		msg += " Lateral-movement hypothesis queued: try reusing it on other in-scope services."
 	}
 	return msg, ctrlContinue
+}
+
+// doRecordChainStep appends/updates a step of the task's attack chain, shared by
+// the engine-level helper so the planner can use it too.
+func (a *agent) doRecordChainStep(ctx context.Context, input json.RawMessage) (string, control) {
+	return a.eng.recordChainStep(ctx, a.task, input)
+}
+
+func (e *Engine) recordChainStep(ctx context.Context, task domain.Task, input json.RawMessage) (string, control) {
+	var in struct {
+		Label  string `json:"label"`
+		Status string `json:"status"`
+		Detail string `json:"detail"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return "invalid input: " + err.Error(), ctrlContinue
+	}
+	if strings.TrimSpace(in.Label) == "" {
+		return "record_chain_step needs a label (the step, short)", ctrlContinue
+	}
+	st := domain.ChainStatus(strings.ToLower(strings.TrimSpace(in.Status)))
+	switch st {
+	case domain.ChainPlanned, domain.ChainDone, domain.ChainBlocked:
+	default:
+		st = domain.ChainPlanned
+	}
+	if _, err := e.Store.AddChainStep(ctx, domain.ChainStep{
+		TaskID: task.ID, CompanyID: task.CompanyID, Label: in.Label, Status: st, Detail: in.Detail,
+	}); err != nil {
+		return "could not save chain step: " + err.Error(), ctrlContinue
+	}
+	e.audit(ctx, task, "chain.step", in.Label, map[string]string{"status": string(st)})
+	return "Attack-chain step recorded (" + string(st) + "). It shows on the task's chain graph and in the report.", ctrlContinue
 }
 
 // productVersionRe pulls a "<product> <version>" pair out of a free-form fact,

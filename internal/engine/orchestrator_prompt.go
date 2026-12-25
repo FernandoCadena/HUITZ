@@ -54,6 +54,15 @@ func buildPlannerToolSpecs() []llm.ToolSpec {
 			}, "statement"),
 		},
 		{
+			Name:        "record_chain_step",
+			Description: "Record a step of the ATTACK CHAIN you are designing toward impact (e.g. \"LFI reads config\" → \"got DB creds\" → \"upload webshell\" → \"RCE\"). label = the step, status = planned|done|blocked, detail = how/evidence. Build the chain as you reason; it shows on the task's chain graph and in the report.",
+			Schema: obj(map[string]any{
+				"label":  str,
+				"status": str,
+				"detail": str,
+			}, "label"),
+		},
+		{
 			Name:        "finish",
 			Description: "Conclude the task when the goal is met or no safe further progress is possible across the frontier. Do not finish from recon alone: advance through vuln-analysis and exploitation first unless the goal is truly met.",
 			Schema:      obj(map[string]any{"summary": str}, "summary"),
