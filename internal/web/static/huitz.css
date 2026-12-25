@@ -115,6 +115,12 @@ table.list th{color:var(--smoke); font-weight:600; font-size:.8em; text-transfor
 .conf-confirmed{background:rgba(0,214,163,.18); color:var(--jade)}
 .conf-likely{background:rgba(245,197,66,.18); color:var(--gold)}
 .conf-tentative{background:rgba(138,147,161,.18); color:var(--smoke)}
+/* fixed-layout tables keep a long first column from starving the others */
+table.list.fixed{table-layout:fixed}
+table.deadends td:nth-child(1),table.deadends th:nth-child(1){width:68%}
+table.deadends td:nth-child(2),table.deadends th:nth-child(2){width:24%}
+table.deadends td:nth-child(3),table.deadends th:nth-child(3){width:8%; white-space:nowrap}
+.reasoncell{overflow-wrap:break-word; word-break:normal}
 table.list tr.rowoff td{opacity:.5}
 table.list tr.rowoff td:last-child{opacity:1}
 h1{font-family:var(--head); font-weight:800; letter-spacing:.02em}

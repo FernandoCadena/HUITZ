@@ -636,12 +636,12 @@
   <section class="panel">
     <h2>{{$.T "task.deadends"}} <span class="muted">({{len .}})</span></h2>
     <p class="hint">Commands that failed deterministically (refused, not installed, bad format). The engine blocks a repeat so it does not loop on them.</p>
-    <table class="list">
+    <table class="list fixed deadends">
       <thead><tr><th>Command</th><th>Reason</th><th>Hits</th></tr></thead>
       <tbody>
       {{range .}}<tr>
         <td><code class="codecell">{{.Key}}</code></td>
-        <td class="muted">{{.Reason}}</td>
+        <td class="muted reasoncell">{{.Reason}}</td>
         <td>{{.Hits}}</td>
       </tr>{{end}}
       </tbody>
