@@ -1,9 +1,11 @@
-/* HUITZ — brand dark theme.
-   Obsidian #0B0E11 · Jade Signal #00D6A3 · Solar Gold #F5C542 · Smoke Gray #8A93A1 */
+/* HUITZ — brand dark theme (Connected Intelligence).
+   Obsidian #101318 · Electric Jade #00C9A7 · Titanium #B9C0C9 · Ivory #F5F5F0 */
 :root{
-  --obsidian:#0B0E11; --panel:#12171C; --panel2:#171E25;
-  --jade:#00D6A3; --gold:#F5C542; --smoke:#8A93A1;
-  --ink:#E7ECF0; --line:#232c35; --danger:#ff6b6b;
+  /* HUITZ brand — Obsidian #101318 · Electric Jade #00C9A7 · Titanium #B9C0C9 · Ivory #F5F5F0 */
+  --obsidian:#101318; --panel:#171C22; --panel2:#1C232B;
+  --jade:#00C9A7; --gold:#F5C542; --smoke:#B9C0C9; --ivory:#F5F5F0;
+  --ink:#F5F5F0; --line:#262e37; --danger:#ff6b6b;
+  --head:"Inter",system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   --radius:10px;
 }
 *{box-sizing:border-box}
@@ -34,8 +36,9 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size
 .brand:hover{text-decoration:none}
 .mark{width:34px; height:34px; display:block}
 .cardlogo{display:block; margin:0 auto 6px; width:56px; height:56px}
-.brandname{font-weight:700; letter-spacing:.14em}
-.brandsub{color:var(--smoke); font-size:.72em; text-transform:uppercase; letter-spacing:.1em}
+.brandname{font-family:var(--head); font-weight:800; letter-spacing:.16em; color:var(--ivory)}
+.brandsub{color:var(--smoke); font-size:.72em; text-transform:uppercase; letter-spacing:.18em}
+.cardchain{display:block; width:240px; max-width:80%; margin:14px auto 0; opacity:.9}
 .mainnav{display:flex; align-items:center; gap:18px}
 .mainnav a{color:var(--ink)}
 
@@ -114,8 +117,8 @@ table.list th{color:var(--smoke); font-weight:600; font-size:.8em; text-transfor
 .conf-tentative{background:rgba(138,147,161,.18); color:var(--smoke)}
 table.list tr.rowoff td{opacity:.5}
 table.list tr.rowoff td:last-child{opacity:1}
-h1{font-weight:650; letter-spacing:.02em}
-h2{font-size:1.02rem; color:var(--jade); margin:0 0 12px; letter-spacing:.03em}
+h1{font-family:var(--head); font-weight:800; letter-spacing:.02em}
+h2{font-family:var(--head); font-size:1.02rem; color:var(--jade); margin:0 0 12px; letter-spacing:.04em; text-transform:uppercase}
 
 /* tiles */
 .grid{display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin:18px 0}

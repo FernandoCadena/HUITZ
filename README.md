@@ -1,6 +1,15 @@
-# HUITZ
+<p align="center">
+  <img src="docs/brand/huitz-banner.png" alt="HUITZ — Connected Intelligence · AI Security Platform" width="880">
+</p>
 
-**AI Offensive Security** — *Plataforma mexicana de automatización de pentesting con IA.*
+<h1 align="center">HUITZ</h1>
+
+<p align="center">
+  <strong>Connected Intelligence · AI Security Platform</strong><br>
+  <em>Pentesting ofensivo autónomo, encadenado por IA.</em>
+</p>
+
+---
 
 HUITZ es una plataforma autónoma de pentesting: un motor en Go que conduce
 modelos de IA a través de un bucle con frenos para realizar pruebas de

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 48" role="img" aria-label="">
+  <!-- Links & nodes visual system: a chain of hexagonal links with nodes -->
+  <g fill="none" stroke="#B9C0C9" stroke-width="2.5" opacity="0.55">
+    <polygon points="24,24 44,12 84,12 104,24 84,36 44,36"/>
+    <polygon points="140,24 160,12 200,12 220,24 200,36 160,36"/>
+    <polygon points="256,24 276,12 316,12 336,24 316,36 276,36"/>
+    <polygon points="372,24 392,12 432,12 452,24 432,36 392,36"/>
+    <line x1="104" y1="24" x2="140" y2="24"/>
+    <line x1="220" y1="24" x2="256" y2="24"/>
+    <line x1="336" y1="24" x2="372" y2="24"/>
+  </g>
+  <!-- active link highlighted jade -->
+  <polygon points="256,24 276,12 316,12 336,24 316,36 276,36" fill="none" stroke="#00C9A7" stroke-width="2.5"/>
+  <g fill="#F5F5F0">
+    <circle cx="122" cy="24" r="3.5"/>
+    <circle cx="238" cy="24" r="3.5"/>
+  </g>
+  <circle cx="354" cy="24" r="3.5" fill="#00C9A7"/>
+</svg>

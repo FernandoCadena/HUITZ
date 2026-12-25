@@ -5,21 +5,23 @@ package brand
 // Identity.
 const (
 	Name       = "HUITZ"
-	Descriptor = "Autonomous AI Pentesting"
-	Tagline    = "Encadena recon, explotación y prueba en un motor ofensivo autónomo con IA."
+	Descriptor = "Connected Intelligence"
+	Tagline    = "AI Security Platform — pentesting ofensivo autónomo, encadenado por IA."
 )
 
 // Palette holds the brand colors as hex strings (no leading '#').
 var Palette = struct {
 	Obsidian string // base, depth, control
-	Jade     string // technology, AI, execution
-	Gold     string // power, results
-	Smoke    string // balance, interface, legibility
+	Jade     string // Electric Jade — technology, AI, execution
+	Gold     string // legacy accent (kept for the report)
+	Smoke    string // Titanium — balance, interface, legibility
+	Ivory    string // light surface / text
 }{
-	Obsidian: "0B0E11",
-	Jade:     "00D6A3",
+	Obsidian: "101318",
+	Jade:     "00C9A7",
 	Gold:     "F5C542",
-	Smoke:    "8A93A1",
+	Smoke:    "B9C0C9",
+	Ivory:    "F5F5F0",
 }
 
 // ANSI truecolor helpers for the terminal banner.
