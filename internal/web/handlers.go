@@ -366,6 +366,16 @@ type statsData struct {
 	ToolCalls  int
 	Turns      int
 	TaskStates map[string]int
+	Footholds  int    // tasks that reached a foothold
+	Foothold   string // median time-to-foothold, human-readable ("—" if none)
+}
+
+// footholdDur is the time-to-foothold for a task ("" if not reached).
+func footholdDur(t domain.Task) string {
+	if t.FootholdAt.IsZero() || t.CreatedAt.IsZero() || t.FootholdAt.Before(t.CreatedAt) {
+		return ""
+	}
+	return t.FootholdAt.Sub(t.CreatedAt).Round(time.Second).String()
 }
 
 func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
@@ -381,11 +391,22 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
 	// shown on the page).
 	stats := statsData{TaskStates: map[string]int{}}
 	stats.Tasks = len(tasks)
+	var footholdSecs []int
 	for _, t := range tasks {
 		stats.Tokens += t.Spent.Tokens
 		stats.ToolCalls += t.Spent.ToolCalls
 		stats.Turns += t.Spent.Turns
 		stats.TaskStates[string(t.State)]++
+		if !t.FootholdAt.IsZero() && !t.CreatedAt.IsZero() && t.FootholdAt.After(t.CreatedAt) {
+			footholdSecs = append(footholdSecs, int(t.FootholdAt.Sub(t.CreatedAt).Seconds()))
+		}
+	}
+	stats.Footholds = len(footholdSecs)
+	stats.Foothold = "—"
+	if len(footholdSecs) > 0 {
+		sort.Ints(footholdSecs)
+		med := footholdSecs[len(footholdSecs)/2]
+		stats.Foothold = (time.Duration(med) * time.Second).String()
 	}
 	// Engine-health strip: for each active task, surface its latest model activity
 	// and flag a stall — so the operator spots a stuck run without opening it.
@@ -700,6 +721,7 @@ type taskData struct {
 	// output). Oldest-first so it reads like a terminal.
 	ConsoleTail []domain.Command
 	DeadEnds    []domain.DeadEnd
+	FootholdDur string // time from task start to foothold ("" if not reached)
 }
 
 // buildLLMActivity extracts the recent model traffic from the audit log and
@@ -825,7 +847,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		Coverage: coverage, Questions: questions, OOB: oobs, Directives: directives,
 		Conclusions: conclusions, Transitions: transitions, HasPendingApprovals: hasPending,
 		LLMActivity: llmActs, LLMWaiting: llmWaiting, LLMWaitSecs: llmWaitSecs, LLMLast: llmLast,
-		ConsoleTail: consoleTail, DeadEnds: deadEnds,
+		ConsoleTail: consoleTail, DeadEnds: deadEnds, FootholdDur: footholdDur(t),
 	}})
 }
 

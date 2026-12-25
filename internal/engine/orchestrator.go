@@ -145,6 +145,9 @@ func (p *planner) maybeAutoAdvance(ctx context.Context) string {
 	})
 	_ = p.eng.Store.SetTaskPhase(ctx, p.task.ID, next)
 	p.task.Phase = next
+	if next == domain.PhaseExploit {
+		p.eng.markFoothold(ctx, p.task)
+	}
 	p.turnsInPhase = 0
 	p.eng.audit(ctx, p.task, "phase.auto_advance", string(cur)+" → "+string(next),
 		map[string]string{"turns_in_phase": fmt.Sprint(p.turnsInPhase)})
@@ -179,6 +182,9 @@ func (p *planner) advancePhase(ctx context.Context, input json.RawMessage) strin
 	})
 	_ = p.eng.Store.SetTaskPhase(ctx, p.task.ID, to)
 	p.task.Phase = to
+	if to == domain.PhaseExploit {
+		p.eng.markFoothold(ctx, p.task)
+	}
 	p.turnsInPhase = 0
 	p.eng.audit(ctx, p.task, "phase.advance", string(from)+" → "+string(to)+": "+in.Rationale,
 		map[string]string{"from": string(from), "to": string(to), "plan": in.Plan})

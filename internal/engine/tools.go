@@ -654,6 +654,10 @@ func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (str
 	if err != nil {
 		return "could not record finding: " + err.Error(), ctrlContinue
 	}
+	// A proven high/critical dynamic finding is a foothold (real impact on the target).
+	if (sev == domain.SevHigh || sev == domain.SevCritical) && f.Kind != domain.FindingSAST {
+		a.eng.markFoothold(ctx, a.task)
+	}
 	a.eng.audit(ctx, a.task, "finding.proposed", in.Title, map[string]string{"finding_id": f.ID, "severity": string(sev)})
 	return "finding recorded: " + f.ID, ctrlContinue
 }
@@ -1015,6 +1019,9 @@ func (a *agent) doAdvancePhase(ctx context.Context, input json.RawMessage) (stri
 	})
 	_ = a.eng.Store.SetTaskPhase(ctx, a.task.ID, to)
 	a.task.Phase = to
+	if to == domain.PhaseExploit {
+		a.eng.markFoothold(ctx, a.task)
+	}
 	a.eng.audit(ctx, a.task, "phase.advance", string(from)+" → "+string(to)+": "+in.Rationale,
 		map[string]string{"from": string(from), "to": string(to), "plan": in.Plan})
 	a.publishStream(stream.Event{Type: "audit", Message: "phase: " + domain.PhaseLabel(to)})

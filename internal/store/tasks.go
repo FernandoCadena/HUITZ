@@ -33,8 +33,9 @@ func scanTask(sc interface{ Scan(...any) error }) (domain.Task, error) {
 	var t domain.Task
 	var skills, budget, spent, phase string
 	var autoApprove, skipScope int
+	var foothold sql.NullTime
 	err := sc.Scan(&t.ID, &t.CompanyID, &t.Goal, &t.State, &t.LLMProfile, &skills,
-		&budget, &spent, &autoApprove, &t.AgentProfile, &phase, &t.SourceDir, &skipScope, &t.Error, &t.CreatedAt, &t.UpdatedAt)
+		&budget, &spent, &autoApprove, &t.AgentProfile, &phase, &t.SourceDir, &skipScope, &foothold, &t.Error, &t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
 		return t, err
 	}
@@ -43,11 +44,23 @@ func scanTask(sc interface{ Scan(...any) error }) (domain.Task, error) {
 	fromJSON(spent, &t.Spent)
 	t.AutoApprove = autoApprove != 0
 	t.SkipScopePrecheck = skipScope != 0
+	if foothold.Valid {
+		t.FootholdAt = foothold.Time
+	}
 	t.Phase = domain.Phase(phase)
 	return t, nil
 }
 
-const taskCols = `id,company_id,goal,state,llm_profile,skills,budget,spent,auto_approve,agent_profile,phase,source_dir,skip_scope_precheck,error,created_at,updated_at`
+// SetTaskFoothold records the foothold time once (first write wins), so
+// time-to-foothold is measured from task start to the first real access.
+func (s *Store) SetTaskFoothold(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE tasks SET foothold_at=? WHERE id=? AND foothold_at IS NULL`,
+		time.Now().UTC(), id)
+	return err
+}
+
+const taskCols = `id,company_id,goal,state,llm_profile,skills,budget,spent,auto_approve,agent_profile,phase,source_dir,skip_scope_precheck,foothold_at,error,created_at,updated_at`
 
 // SetTaskPhase updates a task's methodology phase.
 func (s *Store) SetTaskPhase(ctx context.Context, id string, phase domain.Phase) error {

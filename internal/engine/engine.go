@@ -530,6 +530,9 @@ func (a *agent) maybeAutoAdvance(ctx context.Context) string {
 	})
 	_ = a.eng.Store.SetTaskPhase(ctx, a.task.ID, next)
 	a.task.Phase = next
+	if next == domain.PhaseExploit {
+		a.eng.markFoothold(ctx, a.task)
+	}
 	a.eng.audit(ctx, a.task, "phase.auto_advance", string(cur)+" → "+string(next),
 		map[string]string{"turns_in_phase": fmt.Sprint(a.turnsInPhase)})
 	a.publishStream(stream.Event{Type: "audit", Message: "phase (auto): " + domain.PhaseLabel(next)})
@@ -905,4 +908,16 @@ func mergeSkills(a, b []string) []string {
 		out = append(out, s)
 	}
 	return out
+}
+
+// markFoothold stamps the task's foothold time the first time it reaches real
+// access — advancing to the exploitation phase or proving a high/critical
+// finding. Idempotent (first write wins); feeds the time-to-foothold metric.
+func (e *Engine) markFoothold(ctx context.Context, task domain.Task) {
+	if !task.FootholdAt.IsZero() {
+		return
+	}
+	if err := e.Store.SetTaskFoothold(ctx, task.ID); err == nil {
+		e.audit(ctx, task, "task.foothold", "foothold reached", nil)
+	}
 }

@@ -54,6 +54,8 @@
       <div class="tile"><span class="num">{{humanNum .Data.Stats.ToolCalls}}</span><span class="lbl">Tool calls</span></div>
       <div class="tile"><span class="num">{{humanNum .Data.Stats.Turns}}</span><span class="lbl">Agent turns</span></div>
       <div class="tile"><span class="num">{{.Data.PendingApprovals}}</span><span class="lbl">Pending approvals</span></div>
+      <div class="tile"><span class="num">{{.Data.Stats.Footholds}}</span><span class="lbl">Footholds reached</span></div>
+      <div class="tile"><span class="num">{{.Data.Stats.Foothold}}</span><span class="lbl">Median time to foothold</span></div>
     </div>
     <p class="muted">
       Findings by severity:
@@ -320,6 +322,7 @@
   <blockquote>{{.Data.Task.Goal}}</blockquote>
   {{if .Data.Task.Error}}<div class="flash err">{{.Data.Task.Error}}</div>{{end}}
   <p class="muted">Budget: {{.Data.Task.Spent.Turns}}/{{.Data.Task.Budget.Turns}} turns · {{.Data.Task.Spent.ToolCalls}}/{{.Data.Task.Budget.ToolCalls}} tool calls · skills: {{if .Data.Task.Skills}}{{join .Data.Task.Skills ", "}}{{else}}none{{end}}</p>
+  <p class="muted">Metrics: {{if .Data.FootholdDur}}<span class="badge done">foothold in {{.Data.FootholdDur}}</span>{{else}}no foothold yet{{end}} · {{len .Data.Conclusions}} truths · {{len .Data.FindingsSAST}} SAST · {{len .Data.FindingsDAST}} DAST findings · {{len .Data.DeadEnds}} dead ends</p>
   <p class="row">
     {{if .Data.Task.AutoApprove}}
     <span class="badge sev-high">auto-approve ON</span>

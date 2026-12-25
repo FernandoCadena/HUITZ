@@ -125,10 +125,13 @@ type Task struct {
 	// SkipScopePrecheck turns off the sandbox's best-effort argv scope pre-check
 	// for this task (it misfires on templated args / flag values). The egress
 	// proxy still enforces scope at connection time.
-	SkipScopePrecheck bool      `json:"skip_scope_precheck,omitempty"`
-	Error             string    `json:"error,omitempty"`
-	CreatedAt         time.Time `json:"created_at"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	SkipScopePrecheck bool `json:"skip_scope_precheck,omitempty"`
+	// FootholdAt is when the task first reached a foothold (advanced to the
+	// exploitation phase or proved a high/critical finding). Zero = not yet.
+	FootholdAt time.Time `json:"foothold_at,omitempty"`
+	Error      string    `json:"error,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 // Budget bounds a task's autonomous activity.
