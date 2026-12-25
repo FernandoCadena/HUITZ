@@ -140,9 +140,13 @@ func summarizeCounts(counts map[domain.AssetKind]int) string {
 
 // funcSignal is one auto-detected application-functionality fact: a surface the
 // brain should reason vuln classes about (upload, JSON, XML, serialized, GraphQL).
+// It also carries a short coverage-frontier label/kind so the detection becomes a
+// trackable pending worklist item, not just a conclusion.
 type funcSignal struct {
 	statement  string
 	confidence string
+	coverLabel string // short worklist label for the coverage frontier ("" = none)
+	coverKind  string // coverage kind/category
 }
 
 var (
@@ -165,6 +169,7 @@ var (
 type paramClass struct {
 	label string // conclusion phrasing
 	skill string // offensive-* skill to load
+	kind  string // coverage-frontier kind
 	names map[string]struct{}
 }
 
@@ -177,19 +182,19 @@ func pset(ss ...string) map[string]struct{} {
 }
 
 var paramClasses = []paramClass{
-	{"LFI / path-traversal / SSTI", "offensive-ssti", pset(
+	{"LFI / path-traversal / SSTI", "offensive-ssti", "lfi", pset(
 		"file", "path", "template", "tpl", "include", "inc", "page", "pg", "doc", "document",
 		"folder", "dir", "download", "load", "read", "view", "cat", "detail", "conf", "config", "lang", "locale")},
-	{"SSRF / open-redirect", "offensive-ssrf", pset(
+	{"SSRF / open-redirect", "offensive-ssrf", "ssrf", pset(
 		"url", "uri", "dest", "destination", "redirect", "redir", "next", "returnurl", "return_url",
 		"continue", "callback", "cb", "feed", "host", "site", "proxy", "link", "out", "to", "domain",
 		"fetch", "open", "target", "window", "reference", "ref", "image_url", "imageurl")},
-	{"IDOR / broken object-level authz", "offensive-idor", pset(
+	{"IDOR / broken object-level authz", "offensive-idor", "idor", pset(
 		"id", "uid", "userid", "user_id", "user", "account", "acct", "order", "orderid", "order_id",
 		"invoice", "num", "number", "pid", "gid", "doc_id", "record", "customer", "cid", "profile")},
-	{"command injection / RCE", "offensive-rce", pset(
+	{"command injection / RCE", "offensive-rce", "rce", pset(
 		"cmd", "exec", "command", "run", "ping", "exe", "code", "func", "process", "query_cmd")},
-	{"SQLi / reflected XSS", "offensive-sqli", pset(
+	{"SQLi / reflected XSS", "offensive-sqli", "injection", pset(
 		"q", "s", "search", "query", "keyword", "term", "name", "msg", "message", "comment",
 		"title", "content", "subject", "filter", "sort", "order_by", "email")},
 }
@@ -216,6 +221,8 @@ func detectParams(out string) []funcSignal {
 				sigs = append(sigs, funcSignal{
 					statement:  "Parameter `" + name + "` observed — " + pc.label + " candidate; test it (see " + pc.skill + ")",
 					confidence: "tentative",
+					coverLabel: "Param `" + name + "`: test " + pc.kind,
+					coverKind:  pc.kind,
 				})
 				break // first (highest-priority) class wins for this name
 			}
@@ -232,27 +239,35 @@ func detectParams(out string) []funcSignal {
 // unit-testable and cheap to run on every ingested command.
 func detectFunctionality(out string) []funcSignal {
 	var sigs []funcSignal
-	add := func(cond bool, stmt, conf string) {
+	add := func(cond bool, stmt, conf, coverLabel, coverKind string) {
 		if cond {
-			sigs = append(sigs, funcSignal{stmt, conf})
+			sigs = append(sigs, funcSignal{stmt, conf, coverLabel, coverKind})
 		}
 	}
 	add(reMultipart.MatchString(out) || reFileInput.MatchString(out),
-		"Application exposes file-upload functionality — test upload bypasses (extension/content-type/magic-byte/polyglot) and chain to webshell RCE or stored XSS (see bb-file-upload)", "likely")
+		"Application exposes file-upload functionality — test upload bypasses (extension/content-type/magic-byte/polyglot) and chain to webshell RCE or stored XSS (see bb-file-upload)", "likely",
+		"File upload: test bypass → webshell/RCE", "upload")
 	add(reJSONCT.MatchString(out),
-		"Application accepts JSON input — reason mass-assignment, type juggling, NoSQL injection and JSON deserialization", "likely")
+		"Application accepts JSON input — reason mass-assignment, type juggling, NoSQL injection and JSON deserialization", "likely",
+		"JSON input: test mass-assignment/NoSQL/deser", "injection")
 	add(reXMLCT.MatchString(out) || reXMLBody.MatchString(out),
-		"Application accepts XML/SOAP input — XXE candidate (file read, SSRF, OOB); see offensive-xxe", "likely")
+		"Application accepts XML/SOAP input — XXE candidate (file read, SSRF, OOB); see offensive-xxe", "likely",
+		"XML/SOAP input: test XXE", "xxe")
 	add(reViewState.MatchString(out),
-		"ASP.NET __VIEWSTATE present — test ViewState deserialization / MAC-disabled and padding-oracle", "likely")
+		"ASP.NET __VIEWSTATE present — test ViewState deserialization / MAC-disabled and padding-oracle", "likely",
+		"ASP.NET ViewState: test deserialization", "deserialization")
 	add(reJavaSerial.MatchString(out),
-		"Java serialized object observed (rO0/AC ED) — insecure deserialization candidate (ysoserial); see offensive-deserialization", "likely")
+		"Java serialized object observed (rO0/AC ED) — insecure deserialization candidate (ysoserial); see offensive-deserialization", "likely",
+		"Java serialized data: test deserialization", "deserialization")
 	add(rePHPSerial.MatchString(out),
-		"PHP serialized data observed (O:/a:) — PHP object injection candidate; see offensive-deserialization", "tentative")
+		"PHP serialized data observed (O:/a:) — PHP object injection candidate; see offensive-deserialization", "tentative",
+		"PHP serialized data: test object injection", "deserialization")
 	add(reDotNetBF.MatchString(out),
-		".NET BinaryFormatter blob observed (AAEAAAD) — insecure deserialization candidate", "likely")
+		".NET BinaryFormatter blob observed (AAEAAAD) — insecure deserialization candidate", "likely",
+		".NET BinaryFormatter: test deserialization", "deserialization")
 	add(reGraphQL.MatchString(out) || reGraphQLPath.MatchString(out),
-		"GraphQL endpoint present — test introspection, batching and injection; see offensive-graphql", "likely")
+		"GraphQL endpoint present — test introspection, batching and injection; see offensive-graphql", "likely",
+		"GraphQL: test introspection/injection", "graphql")
 	return sigs
 }
 
@@ -273,6 +288,15 @@ func (e *Engine) ingestFunctionality(ctx context.Context, companyID, taskID stri
 	}
 	n := 0
 	for _, s := range sigs {
+		// Every signal also becomes a PENDING coverage-frontier item (deduped by
+		// label) so the planner has an explicit worklist of vuln classes to test
+		// and does not finish while surfaces remain untested.
+		if s.coverLabel != "" {
+			_, _ = e.Store.AddCoverage(ctx, domain.CoverageItem{
+				TaskID: taskID, Label: s.coverLabel, Kind: s.coverKind,
+				Status: domain.CoveragePending, Note: "auto-detected in " + toolName,
+			})
+		}
 		if exists, _ := e.Store.HasConclusion(ctx, taskID, s.statement); exists {
 			continue
 		}
@@ -290,5 +314,5 @@ func (e *Engine) ingestFunctionality(ctx context.Context, companyID, taskID stri
 	}
 	_ = e.Store.Audit(ctx, domain.AuditEvent{CompanyID: companyID, TaskID: taskID,
 		Kind: "functionality.detected", Message: toolName, Fields: map[string]string{"count": fmt.Sprint(n)}})
-	return fmt.Sprintf("\n[huitz] auto-detected %d functionality surface(s) — recorded as conclusions to reason vuln classes", n)
+	return fmt.Sprintf("\n[huitz] auto-detected %d functionality surface(s) — recorded as conclusions + coverage-frontier items to test", n)
 }

@@ -94,3 +94,16 @@ func indexOf(h, n string) int {
 	}
 	return -1
 }
+
+func TestSignalsCarryCoverageLabels(t *testing.T) {
+	ps := detectParams("https://t/x?file=a&id=2")
+	for _, s := range ps {
+		if s.coverLabel == "" || s.coverKind == "" {
+			t.Fatalf("param signal missing coverage label/kind: %+v", s)
+		}
+	}
+	fs := detectFunctionality(`enctype="multipart/form-data"`)
+	if len(fs) == 0 || fs[0].coverLabel == "" || fs[0].coverKind != "upload" {
+		t.Fatalf("functionality signal missing coverage label/kind: %+v", fs)
+	}
+}
