@@ -20,6 +20,16 @@ var i18n = map[string][2]string{
 	"nav.engagements": {"Engagements", "Compromisos"},
 	"nav.tasks":       {"Tasks", "Tareas"},
 	"nav.lang":        {"Language", "Idioma"},
+	"nav.users":       {"Users", "Usuarios"},
+
+	// users admin
+	"users.title":      {"Users", "Usuarios"},
+	"users.hint":       {"Accounts that can sign in. Members see only their own engagements; the rest of the platform (skills, agents, LLM config) is shared. Admins see the general state and manage users.", "Cuentas que pueden iniciar sesión. Los miembros solo ven sus propios compromisos; el resto de la plataforma (skills, agentes, config LLM) es compartido. Los admins ven el estado general y gestionan usuarios."},
+	"users.role":       {"Role", "Rol"},
+	"users.reset":      {"Reset", "Restablecer"},
+	"users.add":        {"Add a user", "Agregar usuario"},
+	"users.create":     {"Create user", "Crear usuario"},
+	"users.memberhint": {"A member can create and see only their own engagements; everything else is shared. New users must change their password on first sign-in.", "Un miembro puede crear y ver solo sus propios compromisos; todo lo demás es compartido. Los usuarios nuevos deben cambiar su contraseña al primer inicio de sesión."},
 
 	// common actions
 	"act.save":        {"Save", "Guardar"},

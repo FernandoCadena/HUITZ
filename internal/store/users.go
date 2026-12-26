@@ -12,14 +12,14 @@ import (
 // Users
 // ---------------------------------------------------------------------------
 
-const userCols = `id,username,password_hash,mfa_secret,mfa_enabled,must_change,failed_count,locked_until,created_at,updated_at`
+const userCols = `id,username,password_hash,mfa_secret,mfa_enabled,must_change,failed_count,locked_until,created_at,updated_at,role`
 
 func scanUser(sc interface{ Scan(...any) error }) (domain.User, error) {
 	var u domain.User
 	var mfaEnabled, mustChange int
 	var locked sql.NullTime
 	err := sc.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.MFASecret, &mfaEnabled, &mustChange,
-		&u.FailedCount, &locked, &u.CreatedAt, &u.UpdatedAt)
+		&u.FailedCount, &locked, &u.CreatedAt, &u.UpdatedAt, &u.Role)
 	if err != nil {
 		return u, err
 	}
@@ -40,11 +40,43 @@ func (s *Store) CreateUser(ctx context.Context, u domain.User) (domain.User, err
 	}
 	u.CreatedAt, u.UpdatedAt = now, now
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO users(id,username,password_hash,mfa_secret,mfa_enabled,must_change,failed_count,locked_until,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		INSERT INTO users(id,username,password_hash,mfa_secret,mfa_enabled,must_change,failed_count,locked_until,created_at,updated_at,role)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		u.ID, u.Username, u.PasswordHash, u.MFASecret, b2i(u.MFAEnabled), b2i(u.MustChange),
-		u.FailedCount, nullTime(u.LockedUntil), u.CreatedAt, u.UpdatedAt)
+		u.FailedCount, nullTime(u.LockedUntil), u.CreatedAt, u.UpdatedAt, u.Role)
 	return u, err
+}
+
+// ListUsers returns all users, oldest first (for the admin users page).
+func (s *Store) ListUsers(ctx context.Context) ([]domain.User, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+userCols+` FROM users ORDER BY created_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.User
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// SetUserRole updates a user's role ("admin" or "member").
+func (s *Store) SetUserRole(ctx context.Context, userID, role string) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE users SET role=?, updated_at=? WHERE id=?`, role, time.Now().UTC(), userID)
+	return err
+}
+
+// DeleteUser removes a user and their sessions.
+func (s *Store) DeleteUser(ctx context.Context, userID string) error {
+	_ = s.DeleteUserSessions(ctx, userID)
+	_, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE id=?`, userID)
+	return err
 }
 
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (domain.User, error) {

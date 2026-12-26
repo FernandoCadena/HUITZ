@@ -53,9 +53,9 @@ type navTask struct {
 
 // buildNav loads the sidebar's engagements + recent tasks. Best-effort: on any
 // store error it returns what it has so a page still renders.
-func (s *Server) buildNav(ctx context.Context) *navData {
+func (s *Server) buildNav(ctx context.Context, u *domain.User) *navData {
 	n := &navData{}
-	companies, _ := s.Store.ListCompanies(ctx)
+	companies, _ := s.scopeCompanies(ctx, u)
 	n.Companies = companies
 	name := map[string]string{}
 	for _, c := range companies {
@@ -83,8 +83,16 @@ func (s *Server) buildNav(ctx context.Context) *navData {
 			}
 		}
 	}
-	if pending, _ := s.Store.ListApprovals(ctx, "", true); len(pending) > 0 {
-		n.Pending = len(pending)
+	if u.IsAdmin() {
+		if pending, _ := s.Store.ListApprovals(ctx, "", true); len(pending) > 0 {
+			n.Pending = len(pending)
+		}
+	} else {
+		for _, t := range all {
+			if ap, _ := s.Store.ListApprovals(ctx, t.ID, true); len(ap) > 0 {
+				n.Pending += len(ap)
+			}
+		}
 	}
 	return n
 }
@@ -104,7 +112,7 @@ type findingsListData struct {
 // the operator has a single place to triage results.
 func (s *Server) getFindings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	companies, _ := s.Store.ListCompanies(ctx)
+	companies, _ := s.scopeCompanies(ctx, userFrom(r))
 	sevRank := map[domain.Severity]int{
 		domain.SevCritical: 0, domain.SevHigh: 1, domain.SevMedium: 2, domain.SevLow: 3, domain.SevInfo: 4,
 	}
@@ -141,7 +149,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, v v
 		http.SetCookie(w, &http.Cookie{Name: langCookie, Value: q, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	}
 	if v.User != nil && v.Nav == nil {
-		v.Nav = s.buildNav(r.Context())
+		v.Nav = s.buildNav(r.Context(), v.User)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := s.tmpl.ExecuteTemplate(w, name, v); err != nil {
@@ -384,11 +392,118 @@ func footholdDur(t domain.Task) string {
 	return t.FootholdAt.Sub(t.CreatedAt).Round(time.Second).String()
 }
 
+// scopeCompanies returns the engagements the user may see (admins: all; members:
+// their own) and a membership set for filtering tasks/findings.
+func (s *Server) scopeCompanies(ctx context.Context, u *domain.User) ([]domain.Company, map[string]bool) {
+	var companies []domain.Company
+	if u.IsAdmin() {
+		companies, _ = s.Store.ListCompanies(ctx)
+	} else {
+		companies, _ = s.Store.ListCompaniesByOwner(ctx, u.ID)
+	}
+	ids := make(map[string]bool, len(companies))
+	for _, c := range companies {
+		ids[c.ID] = true
+	}
+	return companies, ids
+}
+
+// authCompany loads an engagement and reports whether the user may access it.
+func (s *Server) authCompany(ctx context.Context, u *domain.User, id string) (domain.Company, bool) {
+	c, err := s.Store.GetCompany(ctx, id)
+	if err != nil {
+		return c, false
+	}
+	return c, u.IsAdmin() || c.OwnerID == u.ID
+}
+
+// needCompany / needTask / needFinding are authorization wrappers for routes with
+// an {id}: they 404 for a member who does not own the targeted engagement, so one
+// member can never read or act on another's engagement, tasks or findings.
+// requireAdmin gates admin-only routes (user management, global approve-all).
+func (s *Server) requireAdmin(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if u := userFrom(r); u == nil || !u.IsAdmin() {
+			s.renderError(w, r, http.StatusForbidden, "Admins only.")
+			return
+		}
+		h(w, r)
+	}
+}
+
+func (s *Server) needCompany(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.authCompany(r.Context(), userFrom(r), r.PathValue("id")); !ok {
+			s.renderError(w, r, http.StatusNotFound, "Engagement not found.")
+			return
+		}
+		h(w, r)
+	}
+}
+
+func (s *Server) needTask(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.authTask(r.Context(), userFrom(r), r.PathValue("id")); !ok {
+			s.renderError(w, r, http.StatusNotFound, "Task not found.")
+			return
+		}
+		h(w, r)
+	}
+}
+
+func (s *Server) needFinding(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u := userFrom(r)
+		f, err := s.Store.GetFinding(r.Context(), r.PathValue("id"))
+		if err != nil {
+			s.renderError(w, r, http.StatusNotFound, "Finding not found.")
+			return
+		}
+		if _, ok := s.authCompany(r.Context(), u, f.CompanyID); !ok {
+			s.renderError(w, r, http.StatusNotFound, "Finding not found.")
+			return
+		}
+		h(w, r)
+	}
+}
+
+// authTask loads a task and reports whether the user may access it (via its
+// owning engagement).
+func (s *Server) authTask(ctx context.Context, u *domain.User, id string) (domain.Task, bool) {
+	t, err := s.Store.GetTask(ctx, id)
+	if err != nil {
+		return t, false
+	}
+	if u.IsAdmin() {
+		return t, true
+	}
+	c, err := s.Store.GetCompany(ctx, t.CompanyID)
+	return t, err == nil && c.OwnerID == u.ID
+}
+
 func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	companies, _ := s.Store.ListCompanies(ctx)
-	tasks, _ := s.Store.ListTasks(ctx, "")
-	findings, _ := s.Store.ListFindings(ctx, "")
+	u := userFrom(r)
+	companies, visible := s.scopeCompanies(ctx, u)
+	allTasks, _ := s.Store.ListTasks(ctx, "")
+	allFindings, _ := s.Store.ListFindings(ctx, "")
+	// Members see only tasks/findings within their own engagements.
+	tasks := allTasks
+	findings := allFindings
+	if !u.IsAdmin() {
+		tasks = tasks[:0]
+		for _, t := range allTasks {
+			if visible[t.CompanyID] {
+				tasks = append(tasks, t)
+			}
+		}
+		findings = findings[:0]
+		for _, f := range allFindings {
+			if visible[f.CompanyID] {
+				findings = append(findings, f)
+			}
+		}
+	}
 	sev := map[string]int{}
 	for _, f := range findings {
 		sev[string(f.Severity)]++
@@ -501,6 +616,10 @@ func (s *Server) postCompany(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// The creator owns the engagement (members see only their own).
+	if u := userFrom(r); u != nil {
+		_ = s.Store.SetCompanyOwner(r.Context(), c.ID, u.ID)
+	}
 	redirect(w, r, "/companies/"+c.ID)
 }
 
@@ -508,6 +627,10 @@ func (s *Server) postCompany(w http.ResponseWriter, r *http.Request) {
 // the optional SAST code-review pass.
 func (s *Server) postCompanySource(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if _, ok := s.authCompany(r.Context(), userFrom(r), id); !ok {
+		s.renderError(w, r, http.StatusNotFound, "Engagement not found.")
+		return
+	}
 	dir := strings.TrimSpace(r.PostFormValue("source_dir"))
 	if err := s.Store.SetCompanySourceDir(r.Context(), id, dir); err != nil {
 		s.renderError(w, r, http.StatusInternalServerError, "Could not save the source directory.")
@@ -520,6 +643,10 @@ func (s *Server) postCompanySource(w http.ResponseWriter, r *http.Request) {
 // test the surface behind the login. Sensitive engagement data, stored locally.
 func (s *Server) postCompanyAuth(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if _, ok := s.authCompany(r.Context(), userFrom(r), id); !ok {
+		s.renderError(w, r, http.StatusNotFound, "Engagement not found.")
+		return
+	}
 	auth := &domain.AuthConfig{
 		LoginURL:      strings.TrimSpace(r.PostFormValue("login_url")),
 		Username:      strings.TrimSpace(r.PostFormValue("username")),
@@ -548,8 +675,8 @@ type companyData struct {
 func (s *Server) getCompany(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.PathValue("id")
-	c, err := s.Store.GetCompany(ctx, id)
-	if err != nil {
+	c, ok := s.authCompany(ctx, userFrom(r), id)
+	if !ok {
 		s.renderError(w, r, http.StatusNotFound, "Engagement not found.")
 		return
 	}
@@ -567,6 +694,10 @@ func (s *Server) getCompany(w http.ResponseWriter, r *http.Request) {
 func (s *Server) postScope(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.PathValue("id")
+	if _, ok := s.authCompany(ctx, userFrom(r), id); !ok {
+		s.renderError(w, r, http.StatusNotFound, "Engagement not found.")
+		return
+	}
 	kind := strings.TrimSpace(r.PostFormValue("kind"))
 	value := strings.TrimSpace(r.PostFormValue("value"))
 	note := strings.TrimSpace(r.PostFormValue("note"))
@@ -642,6 +773,10 @@ func (s *Server) postTask(w http.ResponseWriter, r *http.Request) {
 	goal := strings.TrimSpace(r.PostFormValue("goal"))
 	if companyID == "" || goal == "" {
 		s.renderError(w, r, http.StatusBadRequest, "Engagement and goal are required.")
+		return
+	}
+	if _, ok := s.authCompany(ctx, userFrom(r), companyID); !ok {
+		s.renderError(w, r, http.StatusNotFound, "Engagement not found.")
 		return
 	}
 	// A task cannot run without scope: refuse early with a clear message.
@@ -779,8 +914,8 @@ func buildLLMActivity(audit []domain.AuditEvent, taskState domain.TaskState) (ac
 func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.PathValue("id")
-	t, err := s.Store.GetTask(ctx, id)
-	if err != nil {
+	t, ok := s.authTask(ctx, userFrom(r), id)
+	if !ok {
 		s.renderError(w, r, http.StatusNotFound, "Task not found.")
 		return
 	}
@@ -1257,6 +1392,10 @@ func (s *Server) postDecide(w http.ResponseWriter, r *http.Request) {
 	approved := r.PostFormValue("decision") == "approve"
 	ap, err := s.Store.GetApproval(ctx, id)
 	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "Approval not found.")
+		return
+	}
+	if _, ok := s.authTask(ctx, userFrom(r), ap.TaskID); !ok {
 		s.renderError(w, r, http.StatusNotFound, "Approval not found.")
 		return
 	}
@@ -1911,4 +2050,145 @@ func (s *Server) getTaskStream(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		}
 	}
+}
+
+// ---- admin: user management ----
+
+type userRow struct {
+	ID       string
+	Username string
+	Role     string
+	MFA      bool
+	IsSelf   bool
+}
+
+type usersData struct {
+	Users []userRow
+}
+
+// getUsers lists accounts (admin only): create members, change roles, reset
+// passwords, delete. Members only ever see their own engagements; the rest of the
+// platform is shared, and admins see the general state.
+func (s *Server) getUsers(w http.ResponseWriter, r *http.Request) {
+	us, _ := s.Store.ListUsers(r.Context())
+	me := userFrom(r)
+	var rows []userRow
+	for _, u := range us {
+		role := u.Role
+		if role == "" {
+			role = "admin"
+		}
+		rows = append(rows, userRow{ID: u.ID, Username: u.Username, Role: role, MFA: u.MFAEnabled, IsSelf: me != nil && me.ID == u.ID})
+	}
+	s.render(w, r, "users", view{Title: "Users", Data: usersData{Users: rows}})
+}
+
+func (s *Server) postCreateUser(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	username := strings.TrimSpace(r.PostFormValue("username"))
+	pass := r.PostFormValue("password")
+	role := strings.TrimSpace(r.PostFormValue("role"))
+	if role != "admin" {
+		role = "member"
+	}
+	fail := func(msg string) { s.render(w, r, "users", view{Title: "Users", Err: msg, Data: s.usersData(ctx, r)}) }
+	if username == "" || len(pass) < 10 {
+		fail("Username is required and the password must be at least 10 characters.")
+		return
+	}
+	if _, err := s.Store.GetUserByUsername(ctx, username); err == nil {
+		fail("That username already exists.")
+		return
+	}
+	hash, err := webauth.HashPassword(pass)
+	if err != nil {
+		fail("Could not hash the password.")
+		return
+	}
+	if _, err := s.Store.CreateUser(ctx, domain.User{Username: username, PasswordHash: hash, Role: role, MustChange: true}); err != nil {
+		fail("Could not create the user.")
+		return
+	}
+	s.render(w, r, "users", view{Title: "Users", OK: "User created. They must change the password on first sign-in.", Data: s.usersData(ctx, r)})
+}
+
+func (s *Server) postUserRole(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id := r.PathValue("id")
+	role := strings.TrimSpace(r.PostFormValue("role"))
+	if role != "admin" {
+		role = "member"
+	}
+	// Do not let an admin demote the last admin (lock-out guard).
+	if role != "admin" {
+		if us, _ := s.Store.ListUsers(ctx); countAdmins(us, id) == 0 {
+			s.render(w, r, "users", view{Title: "Users", Err: "Cannot demote the last admin.", Data: s.usersData(ctx, r)})
+			return
+		}
+	}
+	_ = s.Store.SetUserRole(ctx, id, role)
+	redirect(w, r, "/admin/users")
+}
+
+func (s *Server) postResetUserPassword(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id := r.PathValue("id")
+	pass := r.PostFormValue("password")
+	if len(pass) < 10 {
+		s.render(w, r, "users", view{Title: "Users", Err: "New password must be at least 10 characters.", Data: s.usersData(ctx, r)})
+		return
+	}
+	hash, err := webauth.HashPassword(pass)
+	if err != nil {
+		s.render(w, r, "users", view{Title: "Users", Err: "Could not hash the password.", Data: s.usersData(ctx, r)})
+		return
+	}
+	_ = s.Store.SetPassword(ctx, id, hash)
+	_ = s.Store.DeleteUserSessions(ctx, id) // force re-login
+	redirect(w, r, "/admin/users")
+}
+
+func (s *Server) postDeleteUser(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id := r.PathValue("id")
+	me := userFrom(r)
+	if me != nil && me.ID == id {
+		s.render(w, r, "users", view{Title: "Users", Err: "You cannot delete your own account.", Data: s.usersData(ctx, r)})
+		return
+	}
+	if us, _ := s.Store.ListUsers(ctx); countAdmins(us, id) == 0 {
+		s.render(w, r, "users", view{Title: "Users", Err: "Cannot delete the last admin.", Data: s.usersData(ctx, r)})
+		return
+	}
+	_ = s.Store.DeleteUser(ctx, id)
+	redirect(w, r, "/admin/users")
+}
+
+// countAdmins counts admins that would remain if the user `excludeID` were
+// removed or demoted (empty role counts as admin).
+func countAdmins(us []domain.User, excludeID string) int {
+	n := 0
+	for _, u := range us {
+		if u.ID == excludeID {
+			continue
+		}
+		if u.Role == "" || u.Role == "admin" {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *Server) usersData(ctx context.Context, r *http.Request) usersData {
+	us, _ := s.Store.ListUsers(ctx)
+	me := userFrom(r)
+	var rows []userRow
+	for _, u := range us {
+		role := u.Role
+		if role == "" {
+			role = "admin"
+		}
+		rows = append(rows, userRow{ID: u.ID, Username: u.Username, Role: role, MFA: u.MFAEnabled, IsSelf: me != nil && me.ID == u.ID})
+	}
+	return usersData{Users: rows}
 }

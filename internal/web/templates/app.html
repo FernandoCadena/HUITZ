@@ -1062,3 +1062,62 @@
 </main>
 {{template "foot" .}}
 </body></html>{{end}}
+
+{{define "users"}}<!DOCTYPE html><html lang="{{if .Es}}es{{else}}en{{end}}">{{template "head" .}}<body>
+{{template "nav" .}}
+<main class="wrap">
+  {{template "flash" .}}
+  <section class="panel">
+    <h1>{{$.T "users.title"}}</h1>
+    <p class="hint">{{$.T "users.hint"}}</p>
+    {{if .Data.Users}}
+    <table class="list t-users">
+      <thead><tr><th>{{$.T "f.username"}}</th><th>{{$.T "users.role"}}</th><th>MFA</th><th>Actions</th></tr></thead>
+      <tbody>
+      {{range .Data.Users}}
+        <tr>
+          <td><strong>{{.Username}}</strong>{{if .IsSelf}} <span class="badge">you</span>{{end}}</td>
+          <td>
+            <form method="post" action="/admin/users/{{.ID}}/role" class="inline">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <select name="role" onchange="this.form.submit()">
+                <option value="member" {{if eq .Role "member"}}selected{{end}}>member</option>
+                <option value="admin" {{if eq .Role "admin"}}selected{{end}}>admin</option>
+              </select>
+            </form>
+          </td>
+          <td>{{if .MFA}}✓{{else}}—{{end}}</td>
+          <td>
+            <form method="post" action="/admin/users/{{.ID}}/password" class="inline">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <input type="password" name="password" placeholder="new password" minlength="10">
+              <button type="submit">{{$.T "users.reset"}}</button>
+            </form>
+            {{if not .IsSelf}}<form method="post" action="/admin/users/{{.ID}}/delete" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="danger">{{$.T "b.delete"}}</button></form>{{end}}
+          </td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{end}}
+
+    <h3>{{$.T "users.add"}}</h3>
+    <form method="post" action="/admin/users" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <div class="row">
+        <label>{{$.T "f.username"}} <input type="text" name="username" autocomplete="off" required></label>
+        <label>{{$.T "f.password"}} <span class="muted">(min 10)</span><input type="password" name="password" autocomplete="new-password" minlength="10" required></label>
+        <label>{{$.T "users.role"}}
+          <select name="role">
+            <option value="member" selected>member</option>
+            <option value="admin">admin</option>
+          </select>
+        </label>
+      </div>
+      <p class="hint">{{$.T "users.memberhint"}}</p>
+      <button type="submit" class="primary">{{$.T "users.create"}}</button>
+    </form>
+  </section>
+</main>
+{{template "foot" .}}
+</body></html>{{end}}

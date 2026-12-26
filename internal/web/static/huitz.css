@@ -152,11 +152,14 @@ table.t-loot td:nth-child(4){width:24%}
 table.t-profiles td:nth-child(1){width:7%}
 table.t-profiles td:nth-child(2){width:11%}
 table.t-profiles td:nth-child(3){width:9%}
-table.t-profiles td:nth-child(4){width:18%}
-table.t-profiles td:nth-child(5){width:13%}
-table.t-profiles td:nth-child(6){width:19%}
+table.t-profiles td:nth-child(4){width:16%}
+table.t-profiles td:nth-child(5){width:12%}
+table.t-profiles td:nth-child(6){width:17%}
 table.t-profiles td:nth-child(7){width:5%}
-table.t-profiles td:nth-child(8){width:18%}
+table.t-profiles td:nth-child(8){width:23%}
+/* compact action controls so Edit/Disable/Delete sit tidily in one cell */
+table.list td .inline{display:inline-block; margin:0 4px 4px 0}
+table.list td button,table.list td .btnlink{padding:3px 9px; font-size:.78em; white-space:nowrap}
 
 /* findings: Severity / Type / Title / Engagement / State / Found */
 table.t-findings td:nth-child(1){width:9%}
@@ -351,3 +354,9 @@ ol.chain::before { content: ""; position: absolute; left: 7px; top: 6px; bottom:
 .btnlink{display:inline-block; padding:3px 10px; border:1px solid var(--line); border-radius:6px;
   color:var(--ink); font-size:.82em; text-decoration:none; margin-right:4px}
 .btnlink:hover{border-color:var(--jade); color:var(--jade); text-decoration:none}
+
+/* users admin: Username / Role / MFA / Actions */
+table.t-users td:nth-child(1){width:26%}
+table.t-users td:nth-child(2){width:16%}
+table.t-users td:nth-child(3){width:8%}
+table.t-users td:nth-child(4){width:50%}

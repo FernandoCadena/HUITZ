@@ -18,6 +18,7 @@
     <a href="/"><span class="ico">▣</span> {{$.T "nav.dashboard"}}</a>
     <a href="/findings"><span class="ico">⚑</span> {{$.T "nav.findings"}}{{if .Nav}}{{if .Nav.OpenFindings}} <span class="navbadge">{{.Nav.OpenFindings}}</span>{{end}}{{end}}</a>
     {{if .Nav}}{{if .Nav.Pending}}<a href="/"><span class="ico">⧖</span> {{$.T "act.approve"}} <span class="navbadge warn">{{.Nav.Pending}}</span></a>{{end}}{{end}}
+    {{if .User}}{{if .User.IsAdmin}}<a href="/admin/users"><span class="ico">⚐</span> {{$.T "nav.users"}}</a>{{end}}{{end}}
     <a href="/settings"><span class="ico">⚙</span> {{$.T "nav.settings"}}</a>
   </nav>
   {{if .Nav}}

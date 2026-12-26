@@ -65,6 +65,8 @@ func migrate(db *sql.DB) error {
 		`ALTER TABLE findings ADD COLUMN cvss TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE findings ADD COLUMN remediation TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE companies ADD COLUMN auth_json TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE companies ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, q := range alters {
 		if _, err := db.Exec(q); err != nil && !strings.Contains(err.Error(), "duplicate column") {
@@ -111,12 +113,47 @@ func (s *Store) CreateCompany(ctx context.Context, name string) (domain.Company,
 
 func (s *Store) GetCompany(ctx context.Context, id string) (domain.Company, error) {
 	var c domain.Company
-	var authJSON string
+	var authJSON, owner string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id,name,source_dir,auth_json,created_at FROM companies WHERE id=?`, id).
-		Scan(&c.ID, &c.Name, &c.SourceDir, &authJSON, &c.CreatedAt)
+		`SELECT id,name,source_dir,auth_json,owner_id,created_at FROM companies WHERE id=?`, id).
+		Scan(&c.ID, &c.Name, &c.SourceDir, &authJSON, &owner, &c.CreatedAt)
 	c.Auth = parseAuth(authJSON)
+	c.OwnerID = owner
 	return c, err
+}
+
+// SetCompanyOwner records who created (owns) an engagement.
+func (s *Store) SetCompanyOwner(ctx context.Context, id, ownerID string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE companies SET owner_id=? WHERE id=?`, ownerID, id)
+	return err
+}
+
+// ListCompaniesByOwner returns only the engagements owned by ownerID, newest first.
+func (s *Store) ListCompaniesByOwner(ctx context.Context, ownerID string) ([]domain.Company, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id,name,source_dir,auth_json,owner_id,created_at FROM companies WHERE owner_id=? ORDER BY created_at DESC`, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanCompanyRows(rows)
+}
+
+// scanCompanyRows scans a companies query that selects
+// id,name,source_dir,auth_json,owner_id,created_at.
+func scanCompanyRows(rows *sql.Rows) ([]domain.Company, error) {
+	var out []domain.Company
+	for rows.Next() {
+		var c domain.Company
+		var authJSON, owner string
+		if err := rows.Scan(&c.ID, &c.Name, &c.SourceDir, &authJSON, &owner, &c.CreatedAt); err != nil {
+			return nil, err
+		}
+		c.Auth = parseAuth(authJSON)
+		c.OwnerID = owner
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 // parseAuth unmarshals a stored auth_json blob; "" or invalid -> nil.
@@ -151,22 +188,12 @@ func (s *Store) SetCompanySourceDir(ctx context.Context, id, dir string) error {
 
 func (s *Store) ListCompanies(ctx context.Context) ([]domain.Company, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id,name,source_dir,auth_json,created_at FROM companies ORDER BY created_at DESC`)
+		`SELECT id,name,source_dir,auth_json,owner_id,created_at FROM companies ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []domain.Company
-	for rows.Next() {
-		var c domain.Company
-		var authJSON string
-		if err := rows.Scan(&c.ID, &c.Name, &c.SourceDir, &authJSON, &c.CreatedAt); err != nil {
-			return nil, err
-		}
-		c.Auth = parseAuth(authJSON)
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	return scanCompanyRows(rows)
 }
 
 // ---------------------------------------------------------------------------

@@ -19,6 +19,9 @@ type Company struct {
 	// in this engagement may run a SAST (code-review) pass over it; the task's
 	// create form offers a toggle to enable that pass.
 	SourceDir string `json:"source_dir,omitempty"`
+	// OwnerID is the user id that created the engagement. Members see only their
+	// own; admins see all. Empty = unowned (legacy / API-created), admin-only.
+	OwnerID string `json:"owner_id,omitempty"`
 	// Auth, when set, lets the agent test the surface BEHIND a login: operator-
 	// provided credentials and/or a captured session cookie/header for the target.
 	Auth      *AuthConfig `json:"auth,omitempty"`
@@ -505,17 +508,25 @@ type Approval struct {
 
 // User is a web-UI operator account.
 type User struct {
-	ID           string     `json:"id"`
-	Username     string     `json:"username"`
-	PasswordHash string     `json:"-"` // never serialized
-	MFASecret    string     `json:"-"` // never serialized
-	MFAEnabled   bool       `json:"mfa_enabled"`
-	MustChange   bool       `json:"must_change"`
-	FailedCount  int        `json:"-"`
-	LockedUntil  *time.Time `json:"-"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	ID           string `json:"id"`
+	Username     string `json:"username"`
+	PasswordHash string `json:"-"` // never serialized
+	MFASecret    string `json:"-"` // never serialized
+	MFAEnabled   bool   `json:"mfa_enabled"`
+	// Role is "admin" (sees everything, manages users) or "member" (sees only
+	// their own engagements; the rest of the platform is shared). Empty is treated
+	// as admin for the legacy single-operator account.
+	Role        string     `json:"role,omitempty"`
+	MustChange  bool       `json:"must_change"`
+	FailedCount int        `json:"-"`
+	LockedUntil *time.Time `json:"-"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
 }
+
+// IsAdmin reports whether the user has full access. Empty role = admin, so the
+// legacy single-operator account keeps working after the role column is added.
+func (u *User) IsAdmin() bool { return u != nil && (u.Role == "" || u.Role == "admin") }
 
 // Session is an opaque server-side session. ID is the sha256 of the raw cookie
 // token; the raw token is never stored.
