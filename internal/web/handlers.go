@@ -103,35 +103,52 @@ type findingRow struct {
 	CompanyName string
 }
 
-type findingsListData struct {
-	Findings []findingRow
-	Counts   map[string]int // severity → count
+// engagementFindings groups one engagement's findings for the grouped view.
+type engagementFindings struct {
+	CompanyID   string
+	CompanyName string
+	Findings    []findingRow
+	Counts      map[string]int // severity → count within this engagement
 }
 
-// getFindings lists every finding across all engagements, most severe first, so
-// the operator has a single place to triage results.
+type findingsListData struct {
+	Groups []engagementFindings
+	Counts map[string]int // global severity → count (for the legend)
+	Total  int
+}
+
+// getFindings lists findings grouped into a container per engagement (not mixed),
+// each engagement's own findings sorted most-severe first.
 func (s *Server) getFindings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	companies, _ := s.scopeCompanies(ctx, userFrom(r))
 	sevRank := map[domain.Severity]int{
 		domain.SevCritical: 0, domain.SevHigh: 1, domain.SevMedium: 2, domain.SevLow: 3, domain.SevInfo: 4,
 	}
-	var rows []findingRow
-	counts := map[string]int{}
+	global := map[string]int{}
+	total := 0
+	var groups []engagementFindings
 	for _, c := range companies {
 		fs, _ := s.Store.ListFindings(ctx, c.ID)
+		if len(fs) == 0 {
+			continue // only show engagements that actually have findings
+		}
+		g := engagementFindings{CompanyID: c.ID, CompanyName: c.Name, Counts: map[string]int{}}
 		for _, f := range fs {
-			rows = append(rows, findingRow{Finding: f, CompanyName: c.Name})
-			counts[string(f.Severity)]++
+			g.Findings = append(g.Findings, findingRow{Finding: f, CompanyName: c.Name})
+			g.Counts[string(f.Severity)]++
+			global[string(f.Severity)]++
+			total++
 		}
+		sort.Slice(g.Findings, func(i, j int) bool {
+			if sevRank[g.Findings[i].Severity] != sevRank[g.Findings[j].Severity] {
+				return sevRank[g.Findings[i].Severity] < sevRank[g.Findings[j].Severity]
+			}
+			return g.Findings[i].CreatedAt.After(g.Findings[j].CreatedAt)
+		})
+		groups = append(groups, g)
 	}
-	sort.Slice(rows, func(i, j int) bool {
-		if sevRank[rows[i].Severity] != sevRank[rows[j].Severity] {
-			return sevRank[rows[i].Severity] < sevRank[rows[j].Severity]
-		}
-		return rows[i].CreatedAt.After(rows[j].CreatedAt)
-	})
-	s.render(w, r, "findings", view{Title: "Findings", Data: findingsListData{Findings: rows, Counts: counts}})
+	s.render(w, r, "findings", view{Title: "Findings", Data: findingsListData{Groups: groups, Counts: global, Total: total}})
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, v view) {

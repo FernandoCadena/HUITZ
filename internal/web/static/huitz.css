@@ -360,3 +360,10 @@ table.t-users td:nth-child(1){width:26%}
 table.t-users td:nth-child(2){width:16%}
 table.t-users td:nth-child(3){width:8%}
 table.t-users td:nth-child(4){width:50%}
+
+/* findings grouped per engagement: Severity / Type / Title / State / Found */
+table.t-findings2 td:nth-child(1){width:10%}
+table.t-findings2 td:nth-child(2){width:9%}
+table.t-findings2 td:nth-child(3){width:49%}
+table.t-findings2 td:nth-child(4){width:14%}
+table.t-findings2 td:nth-child(5){width:18%}
