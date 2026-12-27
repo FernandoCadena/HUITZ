@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HUITZ — Guía de uso</title>
+<style>
+  :root{
+    --obsidian:#101318; --panel:#171C22; --panel2:#1C232B;
+    --jade:#00C9A7; --cyan:#0FA6C9; --gold:#F5C542; --titanium:#B9C0C9; --ivory:#F5F5F0;
+    --ink:#F5F5F0; --line:#262e37; --muted:#9aa4af; --danger:#ff6b6b;
+    --head:"Inter",system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--obsidian);color:var(--ink);
+    font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    font-size:15.5px;line-height:1.65;display:flex}
+  a{color:var(--jade);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.88em;
+    background:#0a0d10;border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--jade)}
+  pre{background:#0a0d10;border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+    overflow:auto;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.55;color:#cdd6df}
+  pre code{background:none;border:none;padding:0;color:inherit}
+
+  /* sidebar TOC */
+  nav.toc{position:sticky;top:0;align-self:flex-start;height:100vh;overflow:auto;
+    width:270px;min-width:270px;background:var(--panel);border-right:1px solid var(--line);padding:22px 18px}
+  nav.toc .brand{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+  nav.toc .brand svg{width:38px;height:38px}
+  nav.toc .bn{font-family:var(--head);font-weight:800;letter-spacing:.14em;font-size:20px}
+  nav.toc .bs{color:var(--titanium);font-size:.62rem;text-transform:uppercase;letter-spacing:.2em;margin:2px 0 16px}
+  nav.toc a{display:block;color:var(--titanium);padding:5px 8px;border-radius:7px;font-size:.9rem;border-left:2px solid transparent}
+  nav.toc a:hover{background:var(--panel2);color:var(--ink);text-decoration:none}
+  nav.toc .sub{padding-left:16px;font-size:.84rem}
+  nav.toc .grp{color:var(--muted);text-transform:uppercase;letter-spacing:.12em;font-size:.64rem;margin:16px 8px 4px}
+
+  main{flex:1;min-width:0;padding:38px 48px 120px;max-width:1000px;margin:0 auto}
+  h1{font-family:var(--head);font-weight:800;font-size:2.1rem;margin:.2em 0 .1em}
+  h2{font-family:var(--head);font-weight:800;text-transform:uppercase;letter-spacing:.04em;
+    color:var(--jade);font-size:1.15rem;margin:2.2em 0 .6em;padding-top:10px;border-top:1px solid var(--line)}
+  h3{font-family:var(--head);font-weight:700;font-size:1.02rem;margin:1.4em 0 .4em;color:var(--ivory)}
+  p{margin:.5em 0}
+  ul,ol{margin:.4em 0 .8em;padding-left:1.4em}
+  li{margin:.25em 0}
+  .lead{color:var(--titanium);font-size:1.05rem}
+  .tag{display:inline-block;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--titanium);border:1px solid var(--line);border-radius:999px;padding:2px 10px}
+  .note{border-left:3px solid var(--jade);background:var(--panel);padding:10px 16px;border-radius:0 10px 10px 0;margin:14px 0}
+  .warn{border-left:3px solid var(--gold);background:var(--panel);padding:10px 16px;border-radius:0 10px 10px 0;margin:14px 0}
+  .danger{border-left:3px solid var(--danger);background:var(--panel);padding:10px 16px;border-radius:0 10px 10px 0;margin:14px 0}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:.92rem}
+  th,td{border-bottom:1px solid var(--line);text-align:left;padding:8px 10px;vertical-align:top}
+  th{color:var(--titanium);text-transform:uppercase;font-size:.72rem;letter-spacing:.05em}
+  .pill{display:inline-block;background:rgba(0,201,167,.14);color:var(--jade);border-radius:6px;padding:1px 8px;font-size:.8rem}
+  .step{counter-reset:none}
+  .hero{display:flex;align-items:center;gap:20px;margin-bottom:8px}
+  .hero svg{width:72px;height:72px}
+  img.shot{width:100%;border:1px solid var(--line);border-radius:12px;margin:10px 0}
+  footer{color:var(--muted);font-size:.85rem;margin-top:40px;border-top:1px solid var(--line);padding-top:16px}
+  @media(max-width:860px){nav.toc{display:none}main{padding:24px 18px 80px}}
+</style>
+</head>
+<body>
+
+<nav class="toc">
+  <div class="brand">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><g fill="#00C9A7"><polygon points="10,16 16,10 24,10 24,54 16,54 10,48"/><polygon points="54,16 48,10 40,10 40,54 48,54 54,48"/><rect x="22" y="28" width="20" height="8"/></g><circle cx="32" cy="32" r="7.5" fill="#101318"/><circle cx="32" cy="32" r="5.5" fill="none" stroke="#00C9A7" stroke-width="2"/><circle cx="32" cy="32" r="2.6" fill="#F5F5F0"/></svg>
+    <div><div class="bn">HUITZ</div></div>
+  </div>
+  <div class="bs">Guía de uso</div>
+  <div class="grp">Empezar</div>
+  <a href="#que-es">1. Qué es HUITZ</a>
+  <a href="#instalar">2. Instalación</a>
+  <a href="#acceso">3. Primer acceso</a>
+  <a href="#llm">4. Configurar el LLM</a>
+  <div class="grp">Operar</div>
+  <a href="#flujo">5. Flujo de un engagement</a>
+  <a href="#scope">6. Scope y SAST</a>
+  <a href="#auth-test">7. Testing autenticado</a>
+  <a href="#task">8. Lanzar una task</a>
+  <a href="#aprobaciones">9. Aprobaciones y dirección</a>
+  <div class="grp">Resultados</div>
+  <a href="#resultados">10. Leer los resultados</a>
+  <a href="#reporte">11. Reportes</a>
+  <div class="grp">Plataforma</div>
+  <a href="#usuarios">12. Usuarios y roles</a>
+  <a href="#api">13. API y API keys</a>
+  <a href="#guardrails">14. Guardrails</a>
+  <a href="#skills">15. Skills y herramientas</a>
+  <a href="#opsec">16. OpSec y modos</a>
+  <a href="#problemas">17. Problemas comunes</a>
+  <a href="#idioma">18. Idioma EN/ES</a>
+  <a href="#creditos">19. Créditos</a>
+</nav>
+
+<main>
+  <div class="hero">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><g fill="#00C9A7"><polygon points="10,16 16,10 24,10 24,54 16,54 10,48"/><polygon points="54,16 48,10 40,10 40,54 48,54 54,48"/><rect x="22" y="28" width="20" height="8"/></g><circle cx="32" cy="32" r="7.5" fill="#101318"/><circle cx="32" cy="32" r="5.5" fill="none" stroke="#00C9A7" stroke-width="2"/><circle cx="32" cy="32" r="2.6" fill="#F5F5F0"/></svg>
+    <div>
+      <h1 style="margin:0">HUITZ — Guía de uso</h1>
+      <div class="lead">Connected Intelligence · AI Security Platform · plataforma mexicana de pentesting ofensivo autónomo con IA.</div>
+    </div>
+  </div>
+
+  <div class="danger">
+    <strong>Solo para pruebas autorizadas.</strong> HUITZ se niega a actuar fuera del
+    scope declarado y nunca alcanza rangos internos/reservados. Las acciones
+    intrusivas y de credenciales requieren aprobación humana por diseño. Úsalo
+    únicamente contra objetivos para los que tengas permiso por escrito.
+  </div>
+
+  <h2 id="que-es">1. Qué es HUITZ</h2>
+  <p>HUITZ (del náhuatl <em>huitzitzilin</em>, colibrí) es un <strong>motor autónomo
+  de pentesting</strong> escrito en Go que conduce modelos de IA en un bucle con
+  frenos. Un agente planifica, ejecuta herramientas reales de Kali en un sandbox, y
+  escribe los resultados como <em>assets</em>, <em>findings</em>, <em>conclusiones</em> y
+  una <em>cadena de ataque</em> — cada acción pasa por scope, deny-gates, aprobación
+  humana, presupuestos y una bitácora de auditoría.</p>
+  <p>Piensa en él como un <strong>pentester + adversario persistente</strong>
+  asistido por IA, supervisado por ti.</p>
+
+  <h2 id="instalar">2. Instalación</h2>
+  <h3>Kali Linux (recomendado)</h3>
+  <p>HUITZ corre nativo en Kali y reutiliza su suite. Desde un checkout del repo:</p>
+  <pre><code>sudo ./deploy/install-kali.sh --privileged --arsenal</code></pre>
+  <ul>
+    <li>Instala en <code>/opt/huitz</code>, crea el usuario de servicio <code>huitz</code>,
+      estado en <code>/var/lib/huitz</code>, config en <code>/etc/huitz/huitz.env</code> y un servicio systemd.</li>
+    <li><code>--arsenal</code> instala las herramientas que falten (detecta antes de instalar).</li>
+    <li><code>--privileged</code> permite escaneos con raw-socket (nmap <code>-sS/-sU/-O</code>, masscan).</li>
+  </ul>
+  <p>Luego edita la config y arranca:</p>
+  <pre><code>sudo nano /etc/huitz/huitz.env     # LLM key, API token, HUITZ_ALLOW_TOOL_EXEC=1
+sudo systemctl start huitz
+journalctl -u huitz -f</code></pre>
+  <p>Comprueba qué herramientas del catálogo están presentes:</p>
+  <pre><code>/opt/huitz/huitz doctor</code></pre>
+
+  <h3>ARM64 / Apple Silicon (Kali ARM en Mac)</h3>
+  <p>HUITZ es Go puro (sin CGO), compila nativo en arm64. Usa la imagen Kali ARM64,
+  instala Go arm64, y para el LLM local apunta el <code>worker</code> al Ollama/LM Studio
+  del host Mac (no dentro de la VM).</p>
+
+  <h3>Actualizar</h3>
+  <pre><code>git pull
+sudo ./deploy/install-kali.sh --privileged --arsenal
+sudo systemctl restart huitz</code></pre>
+  <p>La base de datos se <strong>automigra</strong>: tus engagements, findings y el ledger
+  de evidencia siguen ahí. El desinstalador por defecto conserva datos y config;
+  <code>--purge</code> borra todo (irreversible).</p>
+
+  <h3>Desde fuente (sin systemd)</h3>
+  <pre><code>go build -o huitz ./cmd/huitz
+HUITZ_API_TOKEN=$(openssl rand -hex 24) \
+HUITZ_ALLOW_TOOL_EXEC=1 \
+./huitz serve</code></pre>
+
+  <h2 id="acceso">3. Primer acceso</h2>
+  <ol>
+    <li>Abre <code>http://127.0.0.1:8799</code> (o la IP/puerto que configuraste).</li>
+    <li>Entra con la credencial inicial <strong><code>kd3n4 / kd3n4</code></strong>.</li>
+    <li>La cuenta nace con <em>must-change</em>: define una contraseña nueva en el primer login.</li>
+    <li>Esta cuenta es <strong>admin</strong>: ve todo y gestiona usuarios.</li>
+  </ol>
+  <div class="note">MFA (TOTP) es opcional y está <strong>desactivado por defecto</strong>; puedes activarlo en <em>Configuración</em>.</div>
+
+  <h2 id="llm">4. Configurar el LLM</h2>
+  <p>HUITZ necesita al menos un modelo. Configúralo en <strong>Configuración → LLM</strong>
+  (recomendado) o por variables de entorno. Soporta <strong>Anthropic</strong>,
+  <strong>OpenAI-compatible</strong> (NVIDIA NIM, LM Studio, gateways) y <strong>Ollama</strong>.</p>
+
+  <h3>Cerebro + ejecutor (pool planner-worker)</h3>
+  <p>Lo ideal: un modelo fuerte que <strong>planifica</strong> (planner) y uno rápido que
+  <strong>ejecuta</strong> (worker). En <em>Configuración → Perfiles LLM</em> crea dos
+  perfiles y activa el orquestador <code>planner-worker</code>.</p>
+  <table>
+    <tr><th>Perfil</th><th>Provider</th><th>Base URL</th><th>Modelo (ejemplo)</th><th>Rol</th></tr>
+    <tr><td>planner</td><td>anthropic</td><td><em>(vacío)</em></td><td>claude-sonnet-4-5</td><td>planner, judge</td></tr>
+    <tr><td>worker</td><td>openai (NVIDIA NIM)</td><td>https://integrate.api.nvidia.com/v1</td><td>meta/llama-3.1-70b-instruct</td><td>worker</td></tr>
+  </table>
+  <div class="warn">
+    <strong>Anthropic:</strong> deja el <em>Base URL</em> <strong>vacío</strong> (no pongas
+    <code>/v1</code>; el cliente lo añade). <strong>NVIDIA:</strong> es
+    <code>provider: openai</code> con base <code>…/v1</code> y un <em>model id</em> real de NIM.
+    Edita cualquier perfil con el botón <strong>Editar</strong>; la API key en blanco conserva la actual.
+  </div>
+  <p>Por variable de entorno:</p>
+  <pre><code>HUITZ_ORCHESTRATOR=planner-worker
+HUITZ_LLM_POOL='[
+  {"name":"brain","provider":"anthropic","model":"claude-sonnet-4-5","api_key":"sk-ant-...","roles":["planner","judge"]},
+  {"name":"exec","provider":"openai","base_url":"https://integrate.api.nvidia.com/v1","model":"meta/llama-3.1-70b-instruct","api_key":"nvapi-...","roles":["worker"]}
+]'</code></pre>
+  <p>El panel de <strong>LLM activity</strong> en cada task muestra lo que se envía/recibe
+  del modelo, con una pista <em>→ cómo arreglarlo</em> si hay error (modelo inexistente,
+  key inválida, base mal, rate-limit).</p>
+
+  <h2 id="flujo">5. Flujo de un engagement</h2>
+  <ol>
+    <li><strong>Crea un engagement</strong> (empresa/objetivo) desde el panel.</li>
+    <li><strong>Define el scope</strong> autorizado (dominios/CIDR). Sin scope no corre.</li>
+    <li><em>(Opcional)</em> Añade <strong>código fuente</strong> para el SAST y/o
+      <strong>credenciales</strong> para testing autenticado.</li>
+    <li><strong>Lanza una task</strong> con un objetivo y skills.</li>
+    <li>El agente trabaja la <strong>metodología por fases</strong>; apruebas lo intrusivo.</li>
+    <li>Revisa <strong>hallazgos, cadena de ataque y loot</strong>; genera el <strong>reporte</strong>.</li>
+  </ol>
+
+  <h2 id="scope">6. Scope y SAST</h2>
+  <p>En la página del engagement:</p>
+  <ul>
+    <li><strong>Scope:</strong> agrega reglas <code>domain</code> (ej. <code>example.com</code> o
+      <code>*.example.com</code> para incluir subdominios) o <code>cidr</code>. La
+      <em>never-list</em> (loopback, RFC1918, metadata 169.254.169.254…) siempre gana.</li>
+    <li><strong>Source code (SAST):</strong> ruta a un árbol de código autorizado en el host.
+      Si lo pones, cada task puede activar una <strong>revisión de código</strong> previa
+      que dirige el pentest dinámico (DAST) hacia sinks reales.</li>
+  </ul>
+
+  <h2 id="auth-test">7. Testing autenticado</h2>
+  <p>En el engagement, la sección <strong>Pruebas autenticadas</strong> acepta: URL de
+  login, usuario/contraseña, cookie de sesión, cabecera de auth y una cadena de
+  "logged-in check". Con eso el agente prueba la <strong>superficie detrás del login</strong>
+  (IDOR, lógica de negocio, admin), no solo la pública. Son datos sensibles,
+  locales, nunca exfiltrados.</p>
+
+  <h2 id="task">8. Lanzar una task</h2>
+  <p>En el engagement, <strong>Lanzar tarea autónoma</strong>: escribe el objetivo
+  (ej. <em>"enumerar superficie web y triage, probar login y endpoints"</em>), elige
+  skills (déjalas sin marcar = todas), opcionalmente un perfil de agente, SAST, y
+  los toggles de auto-approve / omitir pre-check de sandbox.</p>
+  <p>El agente avanza por fases y <strong>no se queda en recon</strong> (auto-chequeo de
+  progreso): <span class="pill">code-review</span> → <span class="pill">recon</span> →
+  <span class="pill">vuln-analysis</span> → <span class="pill">exploitation</span> →
+  <span class="pill">lateral-movement</span> → <span class="pill">privesc</span> →
+  <span class="pill">reporting</span>.</p>
+
+  <h2 id="aprobaciones">9. Aprobaciones y dirección</h2>
+  <ul>
+    <li><strong>Aprobaciones:</strong> las acciones intrusivas se encolan; apruébalas una a
+      una, o usa <strong>Aprobar todo</strong> / <strong>auto-approve</strong> para el resto de la task.</li>
+    <li><strong>Chat de dirección (steering):</strong> envíale una pista o cambio de foco a
+      mitad de run; se aplica en cuanto lo mandas (interrumpe al worker y el planner
+      lo toma antes de seguir).</li>
+    <li><strong>Preguntas al operador:</strong> el agente puede pausar y preguntarte algo que
+      cambia el rumbo; respondes y el run se reanuda.</li>
+    <li><strong>Consola en vivo:</strong> la salida de los comandos se transmite por SSE en
+      tiempo real (se conserva al refrescar).</li>
+    <li><strong>Pausar/Reanudar</strong> task o engagement completo; <strong>reintentar</strong> una
+      task fallida.</li>
+  </ul>
+
+  <h2 id="resultados">10. Leer los resultados</h2>
+  <table>
+    <tr><th>Elemento</th><th>Qué es</th></tr>
+    <tr><td><strong>Hallazgos</strong></td><td>SAST (estáticos) y DAST (dinámicos, probados por efecto). Cada uno guarda payload, comandos que lo prueban, evidencia, CVSS y remediación. Botón <em>Re-verify</em>.</td></tr>
+    <tr><td><strong>Cadena de ataque</strong></td><td>El escenario de explotación paso a paso (planned/done/blocked), como grafo vertical.</td></tr>
+    <tr><td><strong>Loot</strong></td><td>Credenciales, tokens, rutas y logs recolectados; habilitan movimiento lateral. Sensible, local.</td></tr>
+    <tr><td><strong>Verdades (conclusiones)</strong></td><td>Hechos confirmados que cruzan fases (tech+versión, CVE, puertos, credenciales).</td></tr>
+    <tr><td><strong>Dead-ends</strong></td><td>Comandos que fallaron determinísticamente; se bloquea repetirlos.</td></tr>
+    <tr><td><strong>Cobertura</strong></td><td>Frontera de superficies por probar (pending/active/covered/skipped).</td></tr>
+    <tr><td><strong>Métricas</strong></td><td>Tiempo-a-foothold, tokens, turnos, conteos por tipo.</td></tr>
+    <tr><td><strong>Evidencia</strong></td><td>Ledger a prueba de manipulación: flujos HTTP capturados, hash-chain + firma; <em>Traffic evidence</em>.</td></tr>
+    <tr><td><strong>Grafo de plan</strong></td><td>Árbol de intents/decisiones y pipeline de metodología.</td></tr>
+  </table>
+
+  <h2 id="reporte">11. Reportes</h2>
+  <p>Desde el engagement, <strong>View report</strong>, o:</p>
+  <pre><code>huitz report &lt;company_id&gt; --format html --out informe.html
+# o por API:
+curl -s "localhost:8799/api/companies/&lt;id&gt;/report?format=md" -H "$TOK" -o informe.md</code></pre>
+  <p>Incluye resumen ejecutivo con rollup de severidad, hallazgos con recibos (comandos
+  + ledger), CVSS y remediación por hallazgo, cadena de ataque, botín, cobertura,
+  activos y una declaración de integridad de la evidencia. El HTML es autocontenido
+  (imprimible a PDF).</p>
+
+  <h2 id="usuarios">12. Usuarios y roles</h2>
+  <ul>
+    <li><strong>Admin:</strong> ve todo (estado general, todos los engagements), gestiona
+      usuarios en <strong>Usuarios</strong> (crear, cambiar rol, restablecer contraseña,
+      borrar), y aprueba en lote global.</li>
+    <li><strong>Member:</strong> ve y opera <strong>solo sus propios engagements</strong>; el resto
+      de la plataforma (skills, agentes, configuración LLM, catálogo) es compartido.</li>
+  </ul>
+  <p>El creador de un engagement es su dueño. Usuarios nuevos deben cambiar su
+  contraseña al primer login. (Admin → <em>Usuarios</em> → <em>Agregar usuario</em>.)</p>
+
+  <h2 id="api">13. API y API keys</h2>
+  <p>La API JSON vive bajo <code>/api/*</code>. Dos formas de autenticar:</p>
+  <ul>
+    <li><strong>Token admin estático</strong> (<code>HUITZ_API_TOKEN</code>): acceso total.</li>
+    <li><strong>API key por usuario</strong> (<code>hz_…</code>): la creas en <em>Configuración →
+      Claves API</em>; lleva <strong>tu rol y propiedad</strong> (un miembro solo toca sus
+      engagements). Se guarda solo el hash; se muestra una vez; revocable.</li>
+  </ul>
+  <pre><code>TOK="Authorization: Bearer hz_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+# 1) engagement + scope
+CO=$(curl -s -XPOST localhost:8799/api/companies -H "$TOK" -d '{"name":"acme"}' | jq -r .id)
+curl -s -XPOST localhost:8799/api/companies/$CO/scope -H "$TOK" \
+  -d '{"kind":"domain","value":"example.com","note":"autorizado"}'
+# 2) lanzar task
+curl -s -XPOST localhost:8799/api/tasks -H "$TOK" \
+  -d "{\"company_id\":\"$CO\",\"goal\":\"enumerar y triage\"}"
+# 3) aprobar
+curl -s localhost:8799/api/tasks/&lt;id&gt;/approvals?pending=true -H "$TOK"
+curl -s -XPOST localhost:8799/api/approvals/&lt;id&gt;/decide -H "$TOK" -d '{"approved":true}'</code></pre>
+
+  <h2 id="guardrails">14. Guardrails (frenos)</h2>
+  <ol>
+    <li><strong>Scope</strong> — cada acción se valida contra dominios/CIDR autorizados; la
+      never-list gana siempre.</li>
+    <li><strong>Guard</strong> — <code>deny</code> (destrucción, DoS, mass-targeting) inapelable;
+      <code>allow</code> solo por prefijo de argv bendecido; lo demás va a aprobación.</li>
+    <li><strong>Budgets</strong> — turnos, tokens, tool-calls y wall-clock por task.</li>
+    <li><strong>Sandbox</strong> — workdir por task, env limpio, rlimits, drop a usuario sin
+      privilegios, wrapper firejail/bwrap opcional. <code>HUITZ_ALLOW_TOOL_EXEC=0</code> por defecto.</li>
+    <li><strong>Egress proxy MITM</strong> — impone scope a nivel de red y captura todo el
+      tráfico como evidencia (<code>HUITZ_EGRESS_PROXY=1</code>).</li>
+    <li><strong>OOB webhook</strong> — prueba vulnerabilidades ciegas (SSRF/XXE/RCE) con
+      callbacks (<code>HUITZ_OOB_ENABLED=1</code>).</li>
+    <li><strong>Auditoría</strong> — bitácora inmutable de cada decisión, gate y comando.</li>
+  </ol>
+  <div class="warn">Los guardrails son <strong>no negociables</strong>: no se desactivan ni por
+  petición del agente. El toggle de "omitir pre-check de sandbox" solo salta la
+  heurística de scope del argv; el proxy de egreso sigue imponiendo el scope en red.</div>
+
+  <h2 id="skills">15. Skills y herramientas</h2>
+  <p><strong>Skills</strong> (130+): playbooks <code>SKILL.md</code> en <code>skills/library/</code>, se
+  activan por task y son <em>solo guía</em> (no relajan frenos). El agente carga las que
+  aplican a la superficie/fase con <code>load_skill</code>.</p>
+  <p><strong>Catálogo de herramientas</strong> (95): recon, web, contenido, binario/RE
+  (checksec, pwntools, angr…), cloud (prowler, trivy, kube-hunter…), forense
+  (binwalk, volatility3…), OSINT (spiderfoot, recon-ng…). <code>huitz doctor</code>
+  lista lo instalado.</p>
+
+  <h2 id="opsec">16. OpSec y modos de ejecución</h2>
+  <ul>
+    <li><strong>OpSec:</strong> el proxy reescribe un User-Agent genérico; el agente prefiere
+      payloads específicos y los <strong>muta ante WAF/403/429</strong> en vez de repetir.</li>
+    <li><strong>Modo de ejecución</strong> (<code>HUITZ_EXEC_MODE</code>): <code>sandbox</code>
+      (cada comando aislado) o <code>session</code> (shell persistente por task: <code>cd</code>,
+      variables y <code>&amp;</code> persisten — necesario para heredocs/pipelines).</li>
+    <li><strong>Wordlists:</strong> usa rutas reales (<code>/usr/share/seclists/…</code>,
+      <code>/usr/share/wordlists/…</code>); HUITZ detecta las disponibles.</li>
+  </ul>
+
+  <h2 id="problemas">17. Problemas comunes</h2>
+  <table>
+    <tr><th>Síntoma</th><th>Causa / solución</th></tr>
+    <tr><td><code>anthropic http 404 not_found</code></td><td>Base URL del perfil anthropic con <code>/v1</code>, o modelo inválido. Deja Base URL vacío y usa un modelo que tu key soporte.</td></tr>
+    <tr><td><code>openai 404 "Not found for account"</code></td><td>El model id de NVIDIA no existe en tu cuenta. Usa uno real (<code>meta/llama-3.1-70b-instruct</code>, <code>nvidia/llama-3.1-nemotron-70b-instruct</code>).</td></tr>
+    <tr><td><code>401 "Invalid JWT / Missing dot delimiter"</code></td><td>La API key del proveedor es inválida/placeholder. Pega una válida (<code>nvapi-…</code>, <code>sk-ant-…</code>).</td></tr>
+    <tr><td><code>tool execution is disabled</code></td><td><code>HUITZ_ALLOW_TOOL_EXEC=1</code> en la config y reinicia.</td></tr>
+    <tr><td><code>subfinder not found</code> / tool faltante</td><td><code>sudo ./deploy/install-kali.sh --arsenal</code>, o instala la tool; verifica con <code>huitz doctor</code>.</td></tr>
+    <tr><td>Un worker roto bloquea el run</td><td>Ya hay fallback a otro perfil sano; corrige el modelo/clave del worker o deshabilítalo.</td></tr>
+    <tr><td>Se queda en recon</td><td>El auto-chequeo de progreso avanza solo tras varios turnos sin hallazgos; verifica que el planner tenga un modelo que funcione.</td></tr>
+  </table>
+
+  <h2 id="idioma">18. Idioma EN/ES</h2>
+  <p>La interfaz es bilingüe. Cambia entre <strong>EN / ES</strong> con el selector al pie de
+  la barra lateral (se recuerda en una cookie).</p>
+
+  <h2 id="creditos">19. Créditos e ideas</h2>
+  <p>HUITZ es código propio, pero toma ideas, metodología y catálogos de:
+  <a href="https://github.com/BaaRai/ARTEX">ARTEX</a>,
+  <a href="https://github.com/JoasASantos/artex-arsenal-kit">ARTEX Arsenal Kit</a>,
+  <a href="https://github.com/axelrdz-4766/TALOS">TALOS</a>,
+  <a href="https://github.com/0x4m4/hexstrike-ai">HexStrike AI</a>,
+  <a href="https://github.com/SnailSploit/claude-red">claude-red</a> y
+  <a href="https://github.com/swisskyrepo/PayloadsAllTheThings">PayloadsAllTheThings</a>,
+  además de la suite de <strong>Kali Linux</strong> que orquesta. Detalle de licencias por
+  skill en <code>skills/library/CREDITS.md</code>.</p>
+
+  <footer>
+    HUITZ — Connected Intelligence · AI Security Platform. Hecho en México 🇲🇽 ·
+    Software empresarial. Solo para pruebas autorizadas.
+  </footer>
+</main>
+</body>
+</html>
