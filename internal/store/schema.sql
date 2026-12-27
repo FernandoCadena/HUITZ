@@ -390,3 +390,18 @@ CREATE TABLE IF NOT EXISTS chain_steps (
     UNIQUE(task_id, label)
 );
 CREATE INDEX IF NOT EXISTS idx_chain_task ON chain_steps(task_id);
+
+-- Per-user API keys for the HTTP API. Only the SHA-256 of the key is stored; the
+-- raw key is shown once at creation. A request authenticated with a member's key
+-- gets that member's role and ownership scope.
+CREATE TABLE IF NOT EXISTS api_keys (
+    id           TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL DEFAULT '',
+    prefix       TEXT NOT NULL DEFAULT '',
+    hash         TEXT NOT NULL UNIQUE,
+    revoked      INTEGER NOT NULL DEFAULT 0,
+    created_at   TIMESTAMP NOT NULL,
+    last_used_at TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_apikeys_user ON api_keys(user_id);

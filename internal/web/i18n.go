@@ -31,6 +31,17 @@ var i18n = map[string][2]string{
 	"users.create":     {"Create user", "Crear usuario"},
 	"users.memberhint": {"A member can create and see only their own engagements; everything else is shared. New users must change their password on first sign-in.", "Un miembro puede crear y ver solo sus propios compromisos; todo lo demás es compartido. Los usuarios nuevos deben cambiar su contraseña al primer inicio de sesión."},
 
+	// API keys
+	"apikeys.title":    {"API keys", "Claves API"},
+	"apikeys.hint":     {"Personal keys for the HTTP API. A key carries YOUR role and engagement scope — a member's key can only touch their own engagements. Only the hash is stored.", "Claves personales para la API HTTP. Una clave lleva TU rol y alcance — la clave de un miembro solo puede tocar sus propios compromisos. Solo se guarda el hash."},
+	"apikeys.copynow":  {"Copy this key now — it is shown only once:", "Copia esta clave ahora — se muestra solo una vez:"},
+	"apikeys.created":  {"Created", "Creada"},
+	"apikeys.lastused": {"Last used", "Último uso"},
+	"apikeys.revoke":   {"Revoke", "Revocar"},
+	"apikeys.create":   {"Create key", "Crear clave"},
+	"apikeys.nameph":   {"name (e.g. ci-pipeline)", "nombre (p. ej. ci-pipeline)"},
+	"apikeys.usage":    {"Use it on the API:", "Úsala en la API:"},
+
 	// common actions
 	"act.save":        {"Save", "Guardar"},
 	"act.launch":      {"Launch", "Lanzar"},

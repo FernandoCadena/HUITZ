@@ -2,6 +2,9 @@ package web
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -1631,6 +1634,20 @@ type settingsData struct {
 	// profile's values so the operator can edit it in place. The key is never
 	// pre-filled; leaving it blank keeps the stored one.
 	Edit *llmProfileView
+
+	// APIKeys are the current user's personal HTTP-API keys (hashes redacted).
+	APIKeys []apiKeyView
+	// NewAPIKey holds a freshly minted key, shown exactly once after creation.
+	NewAPIKey string
+}
+
+type apiKeyView struct {
+	ID       string
+	Name     string
+	Prefix   string
+	Created  time.Time
+	LastUsed *time.Time
+	Revoked  bool
 }
 
 // llmProfileView is one pool entry for display; the API key is reduced to a
@@ -1678,6 +1695,17 @@ func (s *Server) llmSettingsData(r *http.Request) settingsData {
 		d.Orchestrator = m
 	} else if s.Cfg.Orchestrator != "" {
 		d.Orchestrator = s.Cfg.Orchestrator
+	}
+	// The signed-in user's personal API keys (hashes never shown).
+	if u := userFrom(r); u != nil {
+		if ks, err := s.Store.ListAPIKeysByUser(r.Context(), u.ID); err == nil {
+			for _, k := range ks {
+				d.APIKeys = append(d.APIKeys, apiKeyView{
+					ID: k.ID, Name: k.Name, Prefix: k.Prefix,
+					Created: k.CreatedAt, LastUsed: k.LastUsedAt, Revoked: k.Revoked,
+				})
+			}
+		}
 	}
 	return d
 }
@@ -2208,4 +2236,68 @@ func (s *Server) usersData(ctx context.Context, r *http.Request) usersData {
 		rows = append(rows, userRow{ID: u.ID, Username: u.Username, Role: role, MFA: u.MFAEnabled, IsSelf: me != nil && me.ID == u.ID})
 	}
 	return usersData{Users: rows}
+}
+
+// ---- per-user API keys ----
+
+// postCreateAPIKey mints a personal API key for the signed-in user. The raw key
+// is shown exactly once (only its SHA-256 is stored). A member's key carries that
+// member's role and ownership scope on the HTTP API.
+func (s *Server) postCreateAPIKey(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	u := userFrom(r)
+	if u == nil {
+		s.renderError(w, r, http.StatusForbidden, "Sign in first.")
+		return
+	}
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	if name == "" {
+		name = "api key"
+	}
+	raw, err := newAPIKeyString()
+	if err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not generate a key.")
+		return
+	}
+	prefix := raw
+	if len(prefix) > 11 {
+		prefix = raw[:11]
+	}
+	if _, err := s.Store.CreateAPIKey(ctx, domain.APIKey{
+		UserID: u.ID, Name: name, Prefix: prefix, Hash: sha256HexWeb(raw),
+	}); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not save the key.")
+		return
+	}
+	d := s.llmSettingsData(r)
+	d.NewAPIKey = raw
+	s.render(w, r, "settings", view{Title: "Settings",
+		OK: "API key created — copy it now, it is shown only once.", Data: d})
+}
+
+// postRevokeAPIKey revokes one of the signed-in user's own keys.
+func (s *Server) postRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	u := userFrom(r)
+	k, err := s.Store.GetAPIKey(ctx, r.PathValue("id"))
+	if err != nil || u == nil || k.UserID != u.ID {
+		s.renderError(w, r, http.StatusNotFound, "Key not found.")
+		return
+	}
+	_ = s.Store.RevokeAPIKey(ctx, k.ID)
+	redirect(w, r, "/settings")
+}
+
+// newAPIKeyString returns a key like "hz_" + 40 hex chars from crypto/rand.
+func newAPIKeyString() (string, error) {
+	b := make([]byte, 20)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return "hz_" + hex.EncodeToString(b), nil
+}
+
+func sha256HexWeb(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
 }

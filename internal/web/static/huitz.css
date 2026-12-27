@@ -367,3 +367,10 @@ table.t-findings2 td:nth-child(2){width:9%}
 table.t-findings2 td:nth-child(3){width:49%}
 table.t-findings2 td:nth-child(4){width:14%}
 table.t-findings2 td:nth-child(5){width:18%}
+
+/* API keys: Name / Prefix / Created / Last used / Actions */
+table.t-apikeys td:nth-child(1){width:24%}
+table.t-apikeys td:nth-child(2){width:20%}
+table.t-apikeys td:nth-child(3){width:20%}
+table.t-apikeys td:nth-child(4){width:20%}
+table.t-apikeys td:nth-child(5){width:16%}

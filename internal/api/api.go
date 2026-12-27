@@ -7,6 +7,8 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -49,34 +51,34 @@ func (s *Server) Handler() http.Handler {
 	// Companies & scope.
 	mux.HandleFunc("POST /api/companies", s.auth(s.createCompany))
 	mux.HandleFunc("GET /api/companies", s.auth(s.listCompanies))
-	mux.HandleFunc("POST /api/companies/{id}/scope", s.auth(s.addScope))
-	mux.HandleFunc("GET /api/companies/{id}/scope", s.auth(s.listScope))
+	mux.HandleFunc("POST /api/companies/{id}/scope", s.auth(s.needCompanyAPI(s.addScope)))
+	mux.HandleFunc("GET /api/companies/{id}/scope", s.auth(s.needCompanyAPI(s.listScope)))
 	mux.HandleFunc("DELETE /api/scope/{id}", s.auth(s.deleteScope))
-	mux.HandleFunc("GET /api/companies/{id}/assets", s.auth(s.listAssets))
-	mux.HandleFunc("GET /api/companies/{id}/findings", s.auth(s.listFindings))
-	mux.HandleFunc("GET /api/companies/{id}/report", s.auth(s.engagementReport))
-	mux.HandleFunc("POST /api/findings/{id}/retest", s.auth(s.retestFinding))
-	mux.HandleFunc("GET /api/findings/{id}/retests", s.auth(s.listRetests))
+	mux.HandleFunc("GET /api/companies/{id}/assets", s.auth(s.needCompanyAPI(s.listAssets)))
+	mux.HandleFunc("GET /api/companies/{id}/findings", s.auth(s.needCompanyAPI(s.listFindings)))
+	mux.HandleFunc("GET /api/companies/{id}/report", s.auth(s.needCompanyAPI(s.engagementReport)))
+	mux.HandleFunc("POST /api/findings/{id}/retest", s.auth(s.needFindingAPI(s.retestFinding)))
+	mux.HandleFunc("GET /api/findings/{id}/retests", s.auth(s.needFindingAPI(s.listRetests)))
 
 	// Tasks.
 	mux.HandleFunc("POST /api/tasks", s.auth(s.createTask))
 	mux.HandleFunc("GET /api/tasks", s.auth(s.listTasks))
-	mux.HandleFunc("GET /api/tasks/{id}", s.auth(s.getTask))
-	mux.HandleFunc("GET /api/tasks/{id}/intents", s.auth(s.listIntents))
-	mux.HandleFunc("GET /api/tasks/{id}/commands", s.auth(s.listCommands))
-	mux.HandleFunc("GET /api/tasks/{id}/audit", s.auth(s.listAudit))
-	mux.HandleFunc("GET /api/tasks/{id}/approvals", s.auth(s.listApprovals))
-	mux.HandleFunc("GET /api/tasks/{id}/coverage", s.auth(s.listCoverage))
-	mux.HandleFunc("GET /api/tasks/{id}/questions", s.auth(s.listQuestions))
-	mux.HandleFunc("POST /api/questions/{id}/answer", s.auth(s.answerQuestion))
-	mux.HandleFunc("GET /api/tasks/{id}/evidence", s.auth(s.listTaskEvidence))
-	mux.HandleFunc("GET /api/tasks/{id}/oob", s.auth(s.listTaskOOB))
-	mux.HandleFunc("GET /api/tasks/{id}/directives", s.auth(s.listDirectives))
-	mux.HandleFunc("POST /api/tasks/{id}/directives", s.auth(s.postDirectiveAPI))
+	mux.HandleFunc("GET /api/tasks/{id}", s.auth(s.needTaskAPI(s.getTask)))
+	mux.HandleFunc("GET /api/tasks/{id}/intents", s.auth(s.needTaskAPI(s.listIntents)))
+	mux.HandleFunc("GET /api/tasks/{id}/commands", s.auth(s.needTaskAPI(s.listCommands)))
+	mux.HandleFunc("GET /api/tasks/{id}/audit", s.auth(s.needTaskAPI(s.listAudit)))
+	mux.HandleFunc("GET /api/tasks/{id}/approvals", s.auth(s.needTaskAPI(s.listApprovals)))
+	mux.HandleFunc("GET /api/tasks/{id}/coverage", s.auth(s.needTaskAPI(s.listCoverage)))
+	mux.HandleFunc("GET /api/tasks/{id}/questions", s.auth(s.needTaskAPI(s.listQuestions)))
+	mux.HandleFunc("POST /api/questions/{id}/answer", s.auth(s.needQuestionAPI(s.answerQuestion)))
+	mux.HandleFunc("GET /api/tasks/{id}/evidence", s.auth(s.needTaskAPI(s.listTaskEvidence)))
+	mux.HandleFunc("GET /api/tasks/{id}/oob", s.auth(s.needTaskAPI(s.listTaskOOB)))
+	mux.HandleFunc("GET /api/tasks/{id}/directives", s.auth(s.needTaskAPI(s.listDirectives)))
+	mux.HandleFunc("POST /api/tasks/{id}/directives", s.auth(s.needTaskAPI(s.postDirectiveAPI)))
 	mux.HandleFunc("GET /api/evidence/{id}/content", s.auth(s.getEvidenceContent))
 
 	// Approvals.
-	mux.HandleFunc("POST /api/approvals/{id}/decide", s.auth(s.decideApproval))
+	mux.HandleFunc("POST /api/approvals/{id}/decide", s.auth(s.needApprovalAPI(s.decideApproval)))
 
 	// Catalog.
 	mux.HandleFunc("GET /api/llm/pool", s.auth(s.llmPool))
@@ -100,18 +102,136 @@ func (s *Server) Handler() http.Handler {
 
 // ---- middleware ----
 
+// principal is the authenticated API caller: either the static admin token
+// (user nil, admin true) or a per-user API key (user set, scope = that user).
+type principal struct {
+	user  *domain.User
+	admin bool
+}
+
+func (p *principal) ownerID() string {
+	if p.user != nil {
+		return p.user.ID
+	}
+	return ""
+}
+
+type apiCtxKey int
+
+const ctxPrincipal apiCtxKey = iota
+
+func principalFrom(r *http.Request) *principal {
+	if p, ok := r.Context().Value(ctxPrincipal).(*principal); ok {
+		return p
+	}
+	return &principal{admin: true} // defensive: only reachable past auth
+}
+
+// auth accepts the static admin token OR a per-user API key ("hz_..."). It
+// attaches the resolved principal to the request so handlers apply the caller's
+// role and ownership scope, exactly like the web UI.
 func (s *Server) auth(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.token == "" {
-			writeErr(w, 503, "server has no API token configured")
+		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if got == "" {
+			writeErr(w, 401, "unauthorized")
 			return
 		}
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if subtleEqual(got, s.token) {
-			h(w, r)
+		// Static admin token (backward compatible, full access).
+		if s.token != "" && subtleEqual(got, s.token) {
+			ctx := context.WithValue(r.Context(), ctxPrincipal, &principal{admin: true})
+			h(w, r.WithContext(ctx))
 			return
+		}
+		// Per-user API key.
+		if strings.HasPrefix(got, "hz_") {
+			sum := sha256Hex(got)
+			if k, err := s.Store.GetAPIKeyByHash(r.Context(), sum); err == nil {
+				if u, err := s.Store.GetUser(r.Context(), k.UserID); err == nil {
+					s.Store.TouchAPIKey(r.Context(), k.ID)
+					uu := u
+					ctx := context.WithValue(r.Context(), ctxPrincipal, &principal{user: &uu, admin: u.IsAdmin()})
+					h(w, r.WithContext(ctx))
+					return
+				}
+			}
 		}
 		writeErr(w, 401, "unauthorized")
+	}
+}
+
+// --- API authorization: members may only touch their own engagements ---
+
+func (s *Server) canCompany(r *http.Request, companyID string) bool {
+	p := principalFrom(r)
+	if p.admin {
+		return true
+	}
+	c, err := s.Store.GetCompany(r.Context(), companyID)
+	return err == nil && c.OwnerID == p.user.ID
+}
+
+func (s *Server) needCompanyAPI(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.canCompany(r, r.PathValue("id")) {
+			writeErr(w, 404, "not found")
+			return
+		}
+		h(w, r)
+	}
+}
+
+func (s *Server) needTaskAPI(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		t, err := s.Store.GetTask(r.Context(), r.PathValue("id"))
+		if err != nil || !s.canCompany(r, t.CompanyID) {
+			writeErr(w, 404, "not found")
+			return
+		}
+		h(w, r)
+	}
+}
+
+func (s *Server) needFindingAPI(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		f, err := s.Store.GetFinding(r.Context(), r.PathValue("id"))
+		if err != nil || !s.canCompany(r, f.CompanyID) {
+			writeErr(w, 404, "not found")
+			return
+		}
+		h(w, r)
+	}
+}
+
+func (s *Server) needApprovalAPI(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ap, err := s.Store.GetApproval(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeErr(w, 404, "not found")
+			return
+		}
+		t, err := s.Store.GetTask(r.Context(), ap.TaskID)
+		if err != nil || !s.canCompany(r, t.CompanyID) {
+			writeErr(w, 404, "not found")
+			return
+		}
+		h(w, r)
+	}
+}
+
+func (s *Server) needQuestionAPI(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q, err := s.Store.GetQuestion(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeErr(w, 404, "not found")
+			return
+		}
+		t, err := s.Store.GetTask(r.Context(), q.TaskID)
+		if err != nil || !s.canCompany(r, t.CompanyID) {
+			writeErr(w, 404, "not found")
+			return
+		}
+		h(w, r)
 	}
 }
 
@@ -152,11 +272,23 @@ func (s *Server) createCompany(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	// A member's key owns the engagements it creates (admin token leaves it unowned).
+	if owner := principalFrom(r).ownerID(); owner != "" {
+		_ = s.Store.SetCompanyOwner(r.Context(), c.ID, owner)
+		c.OwnerID = owner
+	}
 	writeJSON(w, 201, c)
 }
 
 func (s *Server) listCompanies(w http.ResponseWriter, r *http.Request) {
-	cs, err := s.Store.ListCompanies(r.Context())
+	p := principalFrom(r)
+	var cs []domain.Company
+	var err error
+	if p.admin {
+		cs, err = s.Store.ListCompanies(r.Context())
+	} else {
+		cs, err = s.Store.ListCompaniesByOwner(r.Context(), p.user.ID)
+	}
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -242,6 +374,10 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "company_id and goal are required")
 		return
 	}
+	if !s.canCompany(r, in.CompanyID) {
+		writeErr(w, 404, "not found")
+		return
+	}
 	budget := s.Cfg.DefaultBudget
 	if in.Budget != nil {
 		budget = *in.Budget
@@ -277,6 +413,21 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	// Members see only tasks within their own engagements.
+	if p := principalFrom(r); !p.admin {
+		own, _ := s.Store.ListCompaniesByOwner(r.Context(), p.user.ID)
+		mine := make(map[string]bool, len(own))
+		for _, c := range own {
+			mine[c.ID] = true
+		}
+		filtered := ts[:0]
+		for _, t := range ts {
+			if mine[t.CompanyID] {
+				filtered = append(filtered, t)
+			}
+		}
+		ts = filtered
 	}
 	writeJSON(w, 200, ts)
 }
@@ -411,4 +562,10 @@ func subtleEqual(a, b string) bool {
 		v |= a[i] ^ b[i]
 	}
 	return v == 0
+}
+
+// sha256Hex returns the hex SHA-256 of s (how API keys are stored/looked up).
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
 }

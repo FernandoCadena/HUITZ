@@ -835,6 +835,36 @@
       </form>
     {{end}}
   </section>
+
+  <section class="panel">
+    <h2>{{$.T "apikeys.title"}}</h2>
+    <p class="hint">{{$.T "apikeys.hint"}}</p>
+    {{if .Data.NewAPIKey}}
+    <div class="flash ok">{{$.T "apikeys.copynow"}}<br><code class="codecell">{{.Data.NewAPIKey}}</code></div>
+    {{end}}
+    {{if .Data.APIKeys}}
+    <table class="list t-apikeys">
+      <thead><tr><th>{{$.T "f.name"}}</th><th>Prefix</th><th>{{$.T "apikeys.created"}}</th><th>{{$.T "apikeys.lastused"}}</th><th>Actions</th></tr></thead>
+      <tbody>
+      {{range .Data.APIKeys}}{{if not .Revoked}}
+        <tr>
+          <td><strong>{{.Name}}</strong></td>
+          <td><code>{{.Prefix}}…</code></td>
+          <td class="muted">{{fmtTime .Created}}</td>
+          <td class="muted">{{if .LastUsed}}{{fmtTime .LastUsed}}{{else}}—{{end}}</td>
+          <td><form method="post" action="/settings/apikeys/{{.ID}}/revoke" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="danger">{{$.T "apikeys.revoke"}}</button></form></td>
+        </tr>
+      {{end}}{{end}}
+      </tbody>
+    </table>
+    {{end}}
+    <form method="post" action="/settings/apikeys" class="row">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="text" name="name" placeholder="{{$.T "apikeys.nameph"}}" maxlength="60">
+      <button type="submit" class="primary">{{$.T "apikeys.create"}}</button>
+    </form>
+    <p class="hint">{{$.T "apikeys.usage"}} <code>Authorization: Bearer hz_…</code></p>
+  </section>
 </main>
 {{template "foot" .}}
 </body></html>{{end}}

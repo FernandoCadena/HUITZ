@@ -528,6 +528,21 @@ type User struct {
 // legacy single-operator account keeps working after the role column is added.
 func (u *User) IsAdmin() bool { return u != nil && (u.Role == "" || u.Role == "admin") }
 
+// APIKey is a per-user credential for the HTTP API. Only the SHA-256 of the key
+// is stored; the raw key is shown once at creation. A request authenticated with
+// a member's key gets that member's role and ownership scope, exactly like the web.
+type APIKey struct {
+	ID     string `json:"id"`
+	UserID string `json:"user_id"`
+	Name   string `json:"name"`
+	// Prefix is the first visible chars of the key, to identify it in the list.
+	Prefix     string     `json:"prefix"`
+	Hash       string     `json:"-"` // sha256 hex of the raw key; never serialized
+	Revoked    bool       `json:"revoked"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+}
+
 // Session is an opaque server-side session. ID is the sha256 of the raw cookie
 // token; the raw token is never stored.
 type Session struct {

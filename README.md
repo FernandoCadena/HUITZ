@@ -151,6 +151,15 @@ HUITZ_ALLOW_TOOL_EXEC=1 \
 
 Sin `HUITZ_API_TOKEN`, HUITZ genera un *setup token* y lo imprime una vez.
 
+**Autenticación de la API — dos modos:**
+- **Token admin estático** (`HUITZ_API_TOKEN`): acceso total, sin multiusuario.
+- **API keys por usuario** (`hz_…`): cada cuenta crea sus claves en *Configuración → Claves API*. Una clave lleva el **rol y la propiedad** de su dueño, igual que la web: un miembro solo ve/opera sus propios engagements. Solo se guarda el hash (SHA-256); la clave se muestra una sola vez.
+
+```bash
+# Con una API key por usuario:
+TOK="Authorization: Bearer hz_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+```
+
 ### Flujo mínimo (API)
 
 ```bash

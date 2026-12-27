@@ -138,6 +138,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /admin/users/{id}/role", s.protected(s.requireAdmin(s.postUserRole)))
 	mux.HandleFunc("POST /admin/users/{id}/password", s.protected(s.requireAdmin(s.postResetUserPassword)))
 	mux.HandleFunc("POST /admin/users/{id}/delete", s.protected(s.requireAdmin(s.postDeleteUser)))
+	mux.HandleFunc("POST /settings/apikeys", s.protected(s.postCreateAPIKey))
+	mux.HandleFunc("POST /settings/apikeys/{id}/revoke", s.protected(s.postRevokeAPIKey))
 	mux.HandleFunc("GET /settings", s.protected(s.getSettings))
 	mux.HandleFunc("POST /settings/password", s.protected(s.postSettingsPassword))
 	mux.HandleFunc("POST /settings/llm", s.protected(s.postSettingsLLM))
