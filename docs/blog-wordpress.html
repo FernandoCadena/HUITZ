@@ -1,0 +1,177 @@
+<!--
+==================================================================
+  HUITZ — Artículo para WordPress
+  Cómo pegarlo:
+   1. WordPress → Entradas → Añadir nueva.
+   2. Pega el contenido de abajo (desde "<!-- INICIO ARTÍCULO" hasta el final)
+      en un bloque "HTML personalizado" (Gutenberg) o en el editor "Texto"/HTML
+      del editor clásico. Los <h2>/<pre>/<figure> se convierten en bloques.
+   3. Sube las imágenes (banner + capturas de /docs) a la Biblioteca de medios y
+      reemplaza los src="REEMPLAZA_URL_...".
+
+  METADATOS SUGERIDOS
+   - Título:        Cómo construí HUITZ: un pentester autónomo con IA (y con frenos)
+   - Slug:          huitz-pentester-autonomo-ia
+   - Extracto:      La historia de ingeniería detrás de HUITZ, una plataforma
+                    mexicana de pentesting ofensivo autónomo con IA: arquitectura,
+                    guardrails, cómo se le enseñó a razonar como pentester, y las
+                    ideas que tomé de otros proyectos. Solo para pruebas autorizadas.
+   - Categoría:     Seguridad ofensiva / Proyectos
+   - Etiquetas:     pentesting, IA, LLM, ciberseguridad, Go, Kali Linux, automatización, red team
+   - Imagen destacada: el banner (docs/brand/huitz-banner.png)
+   - Lectura:       ~9 min
+==================================================================
+-->
+
+<!-- INICIO ARTÍCULO -->
+
+<figure>
+  <img src="REEMPLAZA_URL_BANNER" alt="HUITZ — Connected Intelligence · AI Security Platform">
+</figure>
+
+<p><em>Aviso: HUITZ es una herramienta para <strong>pruebas de intrusión autorizadas</strong>.
+Todo lo que describo aquí asume permiso explícito por escrito sobre el objetivo.
+La automatización no cambia la ética: sin autorización, no se toca nada.</em></p>
+
+<h2>El problema: un pentest tiene demasiados pasos mecánicos</h2>
+<p>Un pentest real es una mezcla de criterio experto y de trabajo repetitivo:
+enumerar la superficie, fingerprintear tecnologías, correlacionar versiones con
+CVEs, probar clases de vulnerabilidad una por una, encadenar lo que funciona y
+documentarlo con evidencia. El criterio es insustituible; lo mecánico, no. La
+pregunta que me hice fue: <strong>¿puede un modelo de IA conducir las partes
+mecánicas dentro de un bucle con frenos, mientras un humano mantiene el control
+de lo importante?</strong></p>
+<p>De ahí nació <strong>HUITZ</strong> (del náhuatl <em>huitzitzilin</em>, colibrí): una
+plataforma mexicana de <strong>pentesting ofensivo autónomo asistido por IA</strong>,
+pensada para correr nativa en Kali Linux y reutilizar su arsenal.</p>
+
+<h2>Punto de partida: inspirarse sin copiar</h2>
+<p>Partí de la <strong>arquitectura conceptual</strong> de proyectos previos del ecosistema
+(como ARTEX) para no reinventar la rueda: la idea de modelar un engagement con
+<strong>dos grafos</strong> —qué existe del objetivo y qué se ha intentado— y un bucle
+<strong>planner → worker</strong>. Pero el código es propio y el enfoque se simplificó a
+un backend sólido en <strong>Go</strong>, con una interfaz web server-rendered y una API.</p>
+
+<h2>Arquitectura en una imagen mental</h2>
+<ul>
+  <li><strong>Motor (Go):</strong> un bucle autónomo donde un agente planifica
+    <em>intents</em>, ejecuta herramientas reales y escribe los resultados de vuelta.</li>
+  <li><strong>Dos grafos + bitácora:</strong> <em>asset graph</em> (lo que existe),
+    <em>exploration graph</em> (lo que se intentó y por qué) y una auditoría
+    inmutable de cada decisión.</li>
+  <li><strong>Pool de LLMs:</strong> un modelo <strong>cerebro</strong> (planner) que decide y
+    corrige payloads, y uno <strong>ejecutor</strong> (worker) rápido/barato que corre los
+    comandos. Enrutado por rol, con salud y <em>fallback</em> si un proveedor falla.</li>
+  <li><strong>Persistencia:</strong> SQLite puro en Go (sin CGO), con migraciones aditivas
+    para no romper datos al actualizar.</li>
+</ul>
+
+<h2>Seguridad primero: los frenos no son negociables</h2>
+<p>Automatizar ataques sin frenos es una receta para el desastre. El diseño pone
+los guardrails <em>antes</em> que las capacidades:</p>
+<ul>
+  <li><strong>Scope + never-list:</strong> cada acción se valida contra dominios/CIDR
+    autorizados; rangos internos/reservados (loopback, RFC1918, metadata de nube)
+    están bloqueados pase lo que pase.</li>
+  <li><strong>Guard:</strong> clases destructivas (DoS, mass-targeting) son inapelables;
+    lo intrusivo va a <strong>aprobación humana</strong>.</li>
+  <li><strong>Presupuestos y sandbox:</strong> límites de turnos/tokens/tiempo y ejecución
+    acotada (workdir aislado, entorno limpio, drop de privilegios).</li>
+  <li><strong>Proxy de egreso MITM:</strong> impone el scope <em>a nivel de red</em> y captura
+    todo el tráfico como evidencia.</li>
+  <li><strong>Evidencia a prueba de manipulación:</strong> cada captura va encadenada por
+    hash y firmada; un finding trae sus "recibos" verificables.</li>
+</ul>
+
+<h2>Lo difícil: enseñarle a razonar como pentester</h2>
+<p>El salto de calidad no vino de agregar más herramientas, sino de cambiar
+<strong>cómo piensa</strong> el agente. En vez de quedarse en subdominios y directorios,
+el motor ahora:</p>
+<ul>
+  <li><strong>Fingerprintea el entorno completo</strong> y mapea <strong>versión → CVE</strong> de
+    forma automática.</li>
+  <li><strong>Detecta funcionalidad</strong> (subida de archivos, JSON/XML/datos serializados,
+    GraphQL) y <strong>parámetros sospechosos</strong> (apuntan a LFI, SSRF, IDOR…), y los
+    convierte en <strong>hipótesis rastreables</strong>.</li>
+  <li><strong>Razona las clases de vulnerabilidad</strong> que aplican al lenguaje/tecnología
+    y <strong>construye una cadena de ataque</strong> (por ejemplo: LFI → leer configuración →
+    subir webshell → ejecución de comandos).</li>
+  <li><strong>Recolecta <em>loot</em></strong> (credenciales, rutas, logs) para evidenciar impacto
+    y habilitar movimiento lateral.</li>
+  <li><strong>Prueba por efecto</strong>, no por código de salida: un hallazgo solo cuenta si
+    hay un efecto observable en el objetivo.</li>
+  <li><strong>No se estanca:</strong> un auto-chequeo de progreso lo hace avanzar de fase si
+    deja de producir hallazgos.</li>
+</ul>
+
+<figure>
+  <img src="REEMPLAZA_URL_CADENA" alt="Cadena de ataque y loot en la interfaz de HUITZ">
+  <figcaption>La cadena de ataque como objeto de primera clase, con el botín recolectado.</figcaption>
+</figure>
+
+<h2>De dónde salieron las ideas</h2>
+<p>Buena parte del valor fue <strong>destilar ideas de la comunidad</strong> y adaptarlas con
+disciplina (respetando licencias y créditos):</p>
+<ul>
+  <li><strong>Metodología y control de estado</strong> (evidencia por efecto, "callejones sin
+    salida" para no repetir fallos, métricas de tiempo-a-foothold) — inspirado en
+    proyectos tipo TALOS.</li>
+  <li><strong>Workflows y amplitud de catálogo</strong> (bug bounty, CTF, cloud, binario) —
+    ideas tomadas de HexStrike AI, sin su modelo de ejecución.</li>
+  <li><strong>Playbooks por clase de vulnerabilidad</strong> — de colecciones como claude-red.</li>
+  <li><strong>Base de conocimiento de payloads</strong> — PayloadsAllTheThings.</li>
+</ul>
+<p>La lección: no se trata de usar el "server" de otro proyecto, sino de tomar su
+<em>amplitud</em> y meterla bajo tus propios frenos.</p>
+
+<h2>De herramienta a plataforma de equipo</h2>
+<p>Una vez que el motor funcionaba, el foco pasó a que fuera usable por un equipo:</p>
+<ul>
+  <li><strong>Interfaz web</strong> server-rendered (sin SPA) para operar engagements, scope,
+    tasks, aprobaciones y hallazgos, con consola en vivo por SSE.</li>
+  <li><strong>Multiusuario con roles:</strong> un <em>admin</em> que ve el estado general y
+    gestiona cuentas, y <em>miembros</em> que solo ven sus propios engagements; el resto
+    de la plataforma es compartido.</li>
+  <li><strong>API con llaves por usuario</strong> que respetan rol y propiedad, además del
+    token de administración.</li>
+  <li><strong>Interfaz bilingüe EN/ES</strong> y una identidad de marca propia (el colibrí
+    como monograma, paleta jade/obsidiana).</li>
+</ul>
+
+<figure>
+  <img src="REEMPLAZA_URL_HALLAZGOS" alt="Hallazgos agrupados por engagement">
+  <figcaption>Hallazgos agrupados por engagement, severos primero.</figcaption>
+</figure>
+
+<h2>Cómo se construyó: iteración corta y verificable</h2>
+<p>El proyecto creció en <strong>incrementos pequeños y probados</strong>: cada capacidad
+nueva venía con build + pruebas en verde antes de seguir. Algunas prácticas que se
+pagaron solas:</p>
+<ul>
+  <li><strong>Migraciones aditivas</strong> de base de datos: actualizar nunca pierde datos.</li>
+  <li><strong>Mensajes de error accionables:</strong> cuando algo del LLM falla (modelo
+    inexistente, clave inválida, URL mal formada), la interfaz dice <em>cómo
+    arreglarlo</em>, no solo el código HTTP.</li>
+  <li><strong>Fallbacks</strong> para que un proveedor de IA roto no bloquee todo el run.</li>
+  <li><strong>Revisar la propia integración</strong> periódicamente en busca de conflictos de
+    lógica (por ejemplo, que el "cerebro" realmente viera las conclusiones).</li>
+</ul>
+
+<h2>Reflexión final</h2>
+<p>La IA no reemplaza al pentester: le quita el trabajo mecánico y lo deja decidir.
+El verdadero reto de construir algo así no es "conectar un LLM a unas
+herramientas", sino <strong>diseñar los frenos, la evidencia y el razonamiento</strong> para
+que el resultado sea confiable, auditable y seguro. Y, sobre todo, recordar que
+todo esto solo tiene sentido <strong>con autorización</strong>.</p>
+
+<hr>
+
+<p><strong>Créditos e ideas:</strong> HUITZ toma ideas de ARTEX, ARTEX Arsenal Kit, TALOS,
+HexStrike AI, claude-red y PayloadsAllTheThings, y orquesta la suite de Kali
+Linux. Gracias a sus autores. El detalle de licencias por componente está en el
+repositorio.</p>
+
+<p><em>¿Te interesa el enfoque "IA con frenos" para seguridad ofensiva? Déjame un
+comentario con tu caso de uso.</em></p>
+
+<!-- FIN ARTÍCULO -->
