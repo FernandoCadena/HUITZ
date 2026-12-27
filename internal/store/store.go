@@ -230,6 +230,15 @@ func (s *Store) ListScopeRules(ctx context.Context, companyID string) ([]domain.
 	return out, rows.Err()
 }
 
+// GetScopeRule returns one scope rule by id (to check ownership before deleting).
+func (s *Store) GetScopeRule(ctx context.Context, id string) (domain.ScopeRule, error) {
+	var r domain.ScopeRule
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id,company_id,kind,value,note,created_at FROM scope_rules WHERE id=?`, id).
+		Scan(&r.ID, &r.CompanyID, &r.Kind, &r.Value, &r.Note, &r.CreatedAt)
+	return r, err
+}
+
 func (s *Store) DeleteScopeRule(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM scope_rules WHERE id=?`, id)
 	return err

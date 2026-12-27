@@ -739,6 +739,16 @@ func (s *Server) postScope(w http.ResponseWriter, r *http.Request) {
 // postDeleteScope removes one authorized-scope rule from an engagement.
 func (s *Server) postDeleteScope(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	// Gate by engagement ownership: resolve the rule to its company.
+	rule, err := s.Store.GetScopeRule(r.Context(), id)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "Scope rule not found.")
+		return
+	}
+	if _, ok := s.authCompany(r.Context(), userFrom(r), rule.CompanyID); !ok {
+		s.renderError(w, r, http.StatusNotFound, "Scope rule not found.")
+		return
+	}
 	back := strings.TrimSpace(r.PostFormValue("company_id"))
 	if err := s.Store.DeleteScopeRule(r.Context(), id); err != nil {
 		s.renderError(w, r, http.StatusInternalServerError, err.Error())

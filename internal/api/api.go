@@ -331,7 +331,13 @@ func (s *Server) listScope(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteScope(w http.ResponseWriter, r *http.Request) {
-	if err := s.Store.DeleteScopeRule(r.Context(), r.PathValue("id")); err != nil {
+	// Resolve the rule to its engagement and gate by ownership.
+	rule, err := s.Store.GetScopeRule(r.Context(), r.PathValue("id"))
+	if err != nil || !s.canCompany(r, rule.CompanyID) {
+		writeErr(w, 404, "not found")
+		return
+	}
+	if err := s.Store.DeleteScopeRule(r.Context(), rule.ID); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
