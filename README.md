@@ -28,6 +28,48 @@ Inspirada en la arquitectura de [ARTEX](https://github.com/BaaRai/ARTEX)
 
 ---
 
+## Capacidades
+
+**Razonamiento de pentester + adversario persistente.** El motor no se queda en
+subdominios/directorios: hace *fingerprint* completo del entorno, mapea
+**versión → CVE automáticamente** (searchsploit local al registrar un
+producto+versión), **auto-detecta funcionalidad** (uploads, JSON/XML/serializado,
+GraphQL) y **parámetros sospechosos** (`file=`→LFI, `url=`→SSRF, `id=`→IDOR…) a
+partir de la salida de las tools y los convierte en *hipótesis rastreables* en la
+frontera de cobertura. Razona las **clases de vuln que aplican** al lenguaje/tech
+y **construye la cadena de ataque** paso a paso.
+
+- **Cadena de ataque** como objeto de primera clase + grafo visual (LFI → leer
+  config → subir webshell → RCE), y **loot** (credenciales, rutas, tokens, logs)
+  para evidenciar impacto y habilitar movimiento lateral.
+- **Testing autenticado**: credenciales/cookie de sesión por engagement para
+  atacar la superficie *detrás del login* (IDOR, lógica de negocio, admin).
+- **SAST → DAST**: revisión de código previa que dirige el pentest dinámico.
+- **Evidencia por efecto** + ledger a prueba de manipulación + proxy MITM que
+  **impone scope a nivel de red** y captura todo el tráfico.
+- **Auto-chequeo de progreso** (no se queda en recon) y **dead-ends** persistentes.
+- **Reporte** con CVSS, remediación y resumen ejecutivo (HTML/Markdown).
+- **Multiusuario**: rol *admin* (ve todo, gestiona usuarios) y *member* (solo sus
+  engagements; el resto de la plataforma es compartido), en web **y** API
+  (API keys por usuario). UI **bilingüe EN/ES**.
+- **Catálogo de 95 herramientas** Kali (recon, web, binario/RE, cloud, forense,
+  OSINT) + **130+ skills** cargables.
+
+<p align="center">
+  <img src="docs/screenshots/attack-chain.png" alt="Cadena de ataque + loot" width="90%">
+  <br><em>Cadena de ataque con estado por paso + botín (loot) recolectado.</em>
+</p>
+<p align="center">
+  <img src="docs/screenshots/findings.png" alt="Hallazgos agrupados por engagement" width="90%">
+  <br><em>Hallazgos agrupados por engagement, severos primero.</em>
+</p>
+<p align="center">
+  <img src="docs/screenshots/users.png" alt="Administración de usuarios" width="90%">
+  <br><em>Roles de usuario: admin gestiona cuentas; los miembros ven solo lo suyo.</em>
+</p>
+
+---
+
 ## Arquitectura
 
 ```
@@ -263,7 +305,7 @@ con *must-change* y **obliga a definir una contraseña nueva en el primer login*
 
 Las skills son *playbooks* independientes (`SKILL.md` con frontmatter) que se
 cargan desde `HUITZ_SKILLS_DIR` y se activan por task. Están **consolidadas en una
-sola carpeta genérica**, `skills/library/` (95 skills). Una skill es **solo guía**:
+sola carpeta genérica**, `skills/library/` (130+ skills). Una skill es **solo guía**:
 no relaja ningún guardrail — la ejecución sigue pasando por guard, scope, sandbox,
 budget y auditoría.
 
@@ -388,6 +430,39 @@ Varios playbooks de ARTEX están, a su vez, adaptados de terceros (p. ej.
 > (`<data>/ca/huitz-ca.pem`); el sandbox ya inyecta las variables de trust
 > (SSL_CERT_FILE, CURL_CA_BUNDLE, REQUESTS_CA_BUNDLE, GIT_SSL_CAINFO,
 > NODE_EXTRA_CA_CERTS) y el HTTP(S)_PROXY hacia el proxy del task.
+
+## Créditos e ideas
+
+HUITZ es código propio (no derivado), pero toma **ideas, metodología y catálogos**
+de varios proyectos y herramientas. Gracias a:
+
+**Proyectos (arquitectura, metodología y skills):**
+- [ARTEX](https://github.com/BaaRai/ARTEX) (BaaRai) — arquitectura de referencia:
+  dos grafos (assets + exploración), planner→worker, findings con evidencia,
+  frenos y aprobación. También 14 playbooks (AGPL-3.0).
+- [ARTEX Arsenal Kit](https://github.com/JoasASantos/artex-arsenal-kit) (Joas A
+  Santos) — 29 playbooks de web/API, bug bounty, cloud, AD, RE, C2… (MIT).
+- [TALOS](https://github.com/axelrdz-4766/TALOS) — metodología hecho-vs-intención,
+  evidencia por efecto, dead-ends, fingerprint-antes-de-explotar, boards de
+  privesc y métricas tiempo-a-foothold (PolyForm Noncommercial).
+- [HexStrike AI](https://github.com/0x4m4/hexstrike-ai) (OTT Cybersecurity) —
+  workflows de bug bounty/CTF/cloud, *parameter intelligence* por herramienta y la
+  amplitud de catálogo (binario/cloud/forense) — solo las ideas/secuencias, no su
+  servidor de ejecución (MIT).
+- [claude-red](https://github.com/SnailSploit/claude-red) — 79 playbooks
+  `offensive-*` por clase de vulnerabilidad (MIT).
+- [PayloadsAllTheThings](https://github.com/swisskyrepo/PayloadsAllTheThings) —
+  base de conocimiento del escáner SAST incluido (MIT).
+
+**Herramientas (se reutiliza la suite de Kali Linux):** nmap, httpx, nuclei,
+ffuf/feroxbuster/gobuster, subfinder/amass, whatweb/wafw00f, sqlmap, dalfox,
+wpscan, hydra/john/hashcat, netexec/impacket, searchsploit, bbot, y las de
+binario/cloud/forense/OSINT del catálogo (`huitz doctor`). HUITZ orquesta estas
+herramientas; el crédito de cada una es de sus autores.
+
+El detalle de licencias por skill está en
+[`skills/library/CREDITS.md`](skills/library/CREDITS.md); cada `SKILL.md` conserva
+las atribuciones de terceros.
 
 ## Licencia
 
