@@ -1204,9 +1204,6 @@ func (a *agent) autoLookupExploits(ctx context.Context, statement string) int {
 // worker path (doRecordConclusion) and the planner (recordConclusion), so a
 // product+version fact gets its Exploit-DB candidates whoever records it.
 func (e *Engine) lookupExploits(ctx context.Context, task domain.Task, runner sandbox.Runner, statement string) int {
-	if !tools.Present("searchsploit") || runner == nil {
-		return 0
-	}
 	m := productVersionRe.FindStringSubmatch(statement)
 	if m == nil {
 		return 0
@@ -1222,23 +1219,30 @@ func (e *Engine) lookupExploits(ctx context.Context, task domain.Task, runner sa
 	if parts := strings.Split(version, "."); len(parts) >= 2 {
 		mm = parts[0] + "." + parts[1]
 	}
+	// Online CVE/exploit research runs for EVERY fingerprinted version when a search
+	// provider is configured — independent of whether searchsploit is installed.
+	n := e.autoWebCVE(ctx, task, product, mm)
+	// Offline Exploit-DB lookup needs searchsploit + a runner.
+	if !tools.Present("searchsploit") || runner == nil {
+		return n
+	}
 	res, err := runner.Run(ctx, sandbox.Request{
 		TaskID: task.ID, Argv: []string{"searchsploit", "--disable-colour", "-j", product, mm},
 		SkipScopeCheck: true,
 	})
 	if err != nil || res.Refused != "" {
-		return 0
+		return n
 	}
 	cmd, _ := e.Store.RecordCommand(ctx, res.Command) // keep it in the evidence log
 	var parsed struct {
 		Results []edbResult `json:"RESULTS_EXPLOIT"`
 	}
 	if json.Unmarshal([]byte(res.Command.Stdout), &parsed) != nil || len(parsed.Results) == 0 {
-		return 0
+		return n
 	}
-	n := 0
+	sploit := 0
 	for _, r := range parsed.Results {
-		if r.Title == "" || n >= 8 {
+		if r.Title == "" || sploit >= 8 {
 			break
 		}
 		stmt := fmt.Sprintf("Exploit-DB candidate for %s %s: %s (EDB-ID %s)", product, mm, strings.TrimSpace(r.Title), r.EDBID)
@@ -1250,12 +1254,13 @@ func (e *Engine) lookupExploits(ctx context.Context, task domain.Task, runner sa
 			Statement: stmt, Confidence: "tentative",
 			Basis: "searchsploit " + product + " " + mm + " (cmd " + cmd.ID + ")",
 		}); err == nil {
-			n++
+			sploit++
 		}
 	}
-	if n > 0 {
+	n += sploit
+	if sploit > 0 {
 		e.audit(ctx, task, "exploits.looked_up", product+" "+mm,
-			map[string]string{"count": fmt.Sprint(n), "command_id": cmd.ID})
+			map[string]string{"count": fmt.Sprint(sploit), "command_id": cmd.ID})
 		// Complement the static Exploit-DB lookup with a DYNAMIC validation
 		// hypothesis: queue a coverage-frontier item to run nuclei's CVE templates
 		// for this tech against the live target, so the candidates get confirmed.
@@ -1264,6 +1269,44 @@ func (e *Engine) lookupExploits(ctx context.Context, task domain.Task, runner sa
 			Label:  "Validate " + product + " " + mm + " CVEs with nuclei (-tags " + product + " / matching CVE templates)",
 			Status: domain.CoveragePending, Note: "auto: dynamic CVE validation",
 		})
+	}
+	return n
+}
+
+// autoWebCVE forces an open-internet lookup of known CVEs/exploits for a
+// fingerprinted product+version whenever a search provider is configured. Results
+// are recorded as tentative conclusions (untrusted background) so the brain has
+// online intel without having to call web_search itself. Deduped; best-effort.
+func (e *Engine) autoWebCVE(ctx context.Context, task domain.Task, product, mm string) int {
+	if e.Search == nil {
+		return 0
+	}
+	query := product + " " + mm + " vulnerabilities CVE exploit"
+	sctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	results, err := e.Search.Search(sctx, query, 5)
+	if err != nil || len(results) == 0 {
+		return 0
+	}
+	n := 0
+	for _, r := range results {
+		if strings.TrimSpace(r.Title) == "" || n >= 5 {
+			break
+		}
+		stmt := fmt.Sprintf("Web intel for %s %s: %s — %s", product, mm, strings.TrimSpace(r.Title), r.URL)
+		if exists, _ := e.Store.HasConclusion(ctx, task.ID, stmt); exists {
+			continue
+		}
+		if _, err := e.Store.AddConclusion(ctx, domain.Conclusion{
+			TaskID: task.ID, CompanyID: task.CompanyID, Phase: task.Phase,
+			Statement: stmt, Confidence: "tentative",
+			Basis: "auto web_search (untrusted): " + query,
+		}); err == nil {
+			n++
+		}
+	}
+	if n > 0 {
+		e.audit(ctx, task, "web.research", query, map[string]string{"count": fmt.Sprint(n)})
 	}
 	return n
 }
