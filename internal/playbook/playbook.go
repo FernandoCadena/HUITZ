@@ -44,25 +44,42 @@ func Plan(phase domain.Phase, t Targets, privileged bool) []Step {
 
 func reconSteps(t Targets, privileged bool) []Step {
 	var s []Step
+	// 1) Breadth: enumerate the full namespace of each in-scope domain from many
+	// sources (passive first), so no subdomain/host is missed. Optional tools are
+	// filtered to what's installed by the caller.
 	for _, d := range t.Domains {
 		s = append(s,
-			Step{[]string{"subfinder", "-d", d, "-silent"}, "enumerate subdomains of " + d},
+			Step{[]string{"subfinder", "-d", d, "-silent", "-all"}, "enumerate subdomains of " + d + " (all passive sources)"},
+			Step{[]string{"amass", "enum", "-passive", "-d", d, "-timeout", "5"}, "passive subdomain enumeration of " + d},
+			Step{[]string{"curl", "-s", "--max-time", "20", "https://crt.sh/?q=" + d + "&output=json"}, "certificate-transparency subdomains of " + d + " (crt.sh)"},
+			Step{[]string{"dnsrecon", "-d", d, "-t", "std"}, "standard DNS records of " + d},
 			Step{[]string{"host", d}, "resolve " + d + " to its IP (enters scope)"},
+			Step{[]string{"gau", "--subs", d}, "historical URLs/params for " + d + " (GAU / Wayback)"},
 		)
 	}
-	// Port + web fingerprint on each concrete host.
+	// 2) Depth on each concrete host: broad port coverage (top 1000, not top 100).
 	for _, h := range t.Hosts {
 		if privileged {
-			s = append(s, Step{[]string{"nmap", "-sV", "-Pn", "-n", "-F", h}, "service/version scan of " + h})
+			s = append(s, Step{[]string{"nmap", "-sV", "-Pn", "-n", "--top-ports", "1000", h}, "service/version scan of " + h + " (top 1000 ports)"})
 		} else {
-			s = append(s, Step{[]string{"nmap", "-sT", "-Pn", "-n", "-F", h}, "TCP connect port scan of " + h})
+			s = append(s, Step{[]string{"nmap", "-sT", "-Pn", "-n", "--top-ports", "1000", h}, "TCP connect scan of " + h + " (top 1000 ports)"})
 		}
 	}
+	// 3) Web surface on each endpoint: fingerprint, WAF, probe, crawl, and bounded
+	// content discovery so hidden paths/params enter the attack surface.
 	for _, u := range t.WebURLs {
 		s = append(s,
 			Step{[]string{"whatweb", u}, "fingerprint web tech at " + u},
 			Step{[]string{"curl", "-skI", "--max-time", "10", u}, "read response headers of " + u},
+			Step{[]string{"wafw00f", u}, "detect WAF/CDN in front of " + u},
+			Step{[]string{"httpx", "-u", u, "-silent", "-title", "-td", "-status-code", "-server", "-ip"}, "probe " + u + " (title, tech, status, server)"},
+			Step{[]string{"katana", "-u", u, "-silent", "-d", "2", "-jc"}, "crawl " + u + " for endpoints (depth 2, incl. JS)"},
 		)
+		if t.Wordlist != "" {
+			s = append(s, Step{[]string{"ffuf", "-u", u + "/FUZZ", "-w", t.Wordlist,
+				"-mc", "200,204,301,302,307,401,403", "-t", "40", "-maxtime", "180", "-s"},
+				"content discovery on " + u + " (bounded)"})
+		}
 	}
 	return s
 }

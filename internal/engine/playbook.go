@@ -11,6 +11,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/domain"
 	"github.com/fernandocadena/huitz/internal/llm"
 	"github.com/fernandocadena/huitz/internal/playbook"
+	"github.com/fernandocadena/huitz/internal/tools"
 )
 
 // doRunPlaybook executes the deterministic step sequence for a phase against the
@@ -38,6 +39,24 @@ func (a *agent) doRunPlaybook(ctx context.Context, input json.RawMessage) (strin
 	if len(steps) == 0 {
 		return "No deterministic playbook for the " + domain.PhaseLabel(phase) + " phase (it is context-specific): drive it by hand with run_tool.", ctrlContinue
 	}
+	// Keep only steps whose tool is installed, so the exhaustive recon plan runs
+	// clean on hosts that lack the optional tools (amass, gau, httpx, katana, ...).
+	skipped := map[string]bool{}
+	var avail []playbook.Step
+	for _, st := range steps {
+		if len(st.Argv) == 0 {
+			continue
+		}
+		if tools.Present(st.Argv[0]) {
+			avail = append(avail, st)
+		} else {
+			skipped[st.Argv[0]] = true
+		}
+	}
+	steps = avail
+	if len(steps) == 0 {
+		return "The " + domain.PhaseLabel(phase) + " playbook needs tools that are not installed here. Run `huitz doctor`, install them, or drive the phase by hand with run_tool.", ctrlContinue
+	}
 
 	a.eng.audit(ctx, a.task, "playbook.run", string(phase),
 		map[string]string{"steps": fmt.Sprint(len(steps))})
@@ -60,6 +79,14 @@ func (a *agent) doRunPlaybook(ctx context.Context, input json.RawMessage) (strin
 			b.WriteString("(stopped: tool-call budget reached)\n")
 			break
 		}
+	}
+	if len(skipped) > 0 {
+		var names []string
+		for n := range skipped {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		fmt.Fprintf(&b, "(skipped — not installed: %s; run `huitz doctor` to add them for wider coverage)\n", strings.Join(names, ", "))
 	}
 	fmt.Fprintf(&b, "Ran %d step(s). Results are in the asset graph and findings — review them, record_conclusion for what's solid, then advance_phase when the phase is done.", ran)
 	return b.String(), ctrlContinue
@@ -126,6 +153,7 @@ func (e *Engine) buildTargets(ctx context.Context, companyID string) playbook.Ta
 	// has something to probe before any ports are known.
 	for _, d := range t.Domains {
 		addURL("https://" + d)
+		addURL("http://" + d)
 	}
 	t.Wordlist = firstWordlistFile()
 

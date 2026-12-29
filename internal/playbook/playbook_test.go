@@ -17,7 +17,7 @@ func TestReconPlanUnprivilegedVsPrivileged(t *testing.T) {
 	if !strings.Contains(joined, "subfinder -d example.com") {
 		t.Error("recon should enumerate subdomains")
 	}
-	if !strings.Contains(joined, "nmap -sT -Pn -n -F 10.0.0.1") {
+	if !strings.Contains(joined, "nmap -sT -Pn -n --top-ports 1000 10.0.0.1") {
 		t.Errorf("unprivileged recon should use connect scan, got:\n%s", joined)
 	}
 	pr := Plan(domain.PhaseRecon, tg, true)
@@ -25,7 +25,7 @@ func TestReconPlanUnprivilegedVsPrivileged(t *testing.T) {
 	for _, s := range pr {
 		pj += strings.Join(s.Argv, " ") + "\n"
 	}
-	if !strings.Contains(pj, "nmap -sV -Pn -n -F 10.0.0.1") {
+	if !strings.Contains(pj, "nmap -sV -Pn -n --top-ports 1000 10.0.0.1") {
 		t.Errorf("privileged recon should use -sV, got:\n%s", pj)
 	}
 }
@@ -48,5 +48,41 @@ func TestVulnPlan(t *testing.T) {
 func TestExploitPlanEmpty(t *testing.T) {
 	if s := Plan(domain.PhaseExploit, Targets{WebURLs: []string{"https://x"}}, false); s != nil {
 		t.Fatalf("exploitation is manual; expected no fixed steps, got %v", s)
+	}
+}
+
+func TestReconPlanExhaustive(t *testing.T) {
+	tg := Targets{
+		Domains:  []string{"example.com"},
+		WebURLs:  []string{"https://example.com"},
+		Wordlist: "/usr/share/wordlists/dirb/common.txt",
+	}
+	var j string
+	for _, s := range Plan(domain.PhaseRecon, tg, false) {
+		j += strings.Join(s.Argv, " ") + "\n"
+	}
+	// breadth sources
+	for _, want := range []string{
+		"subfinder -d example.com -silent -all",
+		"amass enum -passive -d example.com",
+		"crt.sh/?q=example.com",
+		"gau --subs example.com",
+		// web depth
+		"wafw00f https://example.com",
+		"httpx -u https://example.com",
+		"katana -u https://example.com",
+		"ffuf -u https://example.com/FUZZ -w /usr/share/wordlists/dirb/common.txt",
+	} {
+		if !strings.Contains(j, want) {
+			t.Errorf("exhaustive recon missing %q, got:\n%s", want, j)
+		}
+	}
+	// without a wordlist, no content-discovery step
+	var j2 string
+	for _, s := range Plan(domain.PhaseRecon, Targets{WebURLs: []string{"https://x.com"}}, false) {
+		j2 += strings.Join(s.Argv, " ") + "\n"
+	}
+	if strings.Contains(j2, "ffuf") {
+		t.Errorf("no wordlist should mean no ffuf step, got:\n%s", j2)
 	}
 }
