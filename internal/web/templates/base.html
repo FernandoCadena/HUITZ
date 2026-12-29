@@ -22,25 +22,27 @@
     <a href="/settings"><span class="ico">⚙</span> {{$.T "nav.settings"}}</a>
   </nav>
   {{if .Nav}}
-  {{if .Nav.Companies}}
+  {{if .Nav.Engagements}}
   <div class="sidegroup">
     <div class="sidelabel">{{$.T "nav.engagements"}}</div>
-    {{range .Nav.Companies}}
-    <div class="sidetask">
-      <a class="sidelink" href="/companies/{{.ID}}">{{.Name}}</a>
-      <a class="sidegraph" href="/companies/{{.ID}}/report" title="Report">▦</a>
-    </div>
-    {{end}}
-  </div>
-  {{end}}
-  {{if .Nav.Tasks}}
-  <div class="sidegroup">
-    <div class="sidelabel">Recent tasks</div>
-    {{range .Nav.Tasks}}
-    <div class="sidetask">
-      <a class="sidelink" href="/tasks/{{.ID}}" title="{{.Goal}}"><span class="dot {{.State}}"></span>{{.Goal}}</a>
-      <a class="sidegraph" href="/tasks/{{.ID}}/graph" title="Plan graph">⤳</a>
-    </div>
+    {{range .Nav.Engagements}}
+    <details class="engdrop">
+      <summary>
+        <span class="engname"><a class="sidelink" href="/companies/{{.ID}}">{{.Name}}</a></span>
+        <span class="engcount">{{len .Tasks}}</span>
+      </summary>
+      <div class="engtaskswrap">
+        {{range .Tasks}}
+        <div class="sidetask">
+          <a class="sidelink" href="/tasks/{{.ID}}" title="{{.Goal}}"><span class="dot {{.State}}"></span>{{.Goal}}</a>
+          <a class="sidegraph" href="/tasks/{{.ID}}/graph" title="Plan graph">⤳</a>
+        </div>
+        {{else}}
+        <div class="sidetask muted">{{$.T "nav.notasks"}}</div>
+        {{end}}
+        <a class="sidegraph engreport" href="/companies/{{.ID}}/report" title="Report">▦ {{$.T "act.report"}}</a>
+      </div>
+    </details>
     {{end}}
   </div>
   {{end}}

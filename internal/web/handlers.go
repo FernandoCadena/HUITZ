@@ -41,17 +41,23 @@ type view struct {
 // navData feeds the sidebar: the engagements and most-recent tasks so the
 // operator can jump straight to any of them (or its plan graph).
 type navData struct {
-	Companies    []domain.Company
-	Tasks        []navTask
+	// Engagements each carry their own tasks, so the sidebar shows a collapsible
+	// dropdown per engagement instead of a flat list of tasks.
+	Engagements  []navEngagement
 	OpenFindings int
 	Pending      int
 }
 
+type navEngagement struct {
+	ID    string
+	Name  string
+	Tasks []navTask
+}
+
 type navTask struct {
-	ID      string
-	Goal    string
-	Company string
-	State   string
+	ID    string
+	Goal  string
+	State string
 }
 
 // buildNav loads the sidebar's engagements + recent tasks. Best-effort: on any
@@ -59,22 +65,20 @@ type navTask struct {
 func (s *Server) buildNav(ctx context.Context, u *domain.User) *navData {
 	n := &navData{}
 	companies, _ := s.scopeCompanies(ctx, u)
-	n.Companies = companies
-	name := map[string]string{}
-	for _, c := range companies {
-		name[c.ID] = c.Name
-	}
 	var all []domain.Task
 	for _, c := range companies {
 		ts, _ := s.Store.ListTasks(ctx, c.ID)
 		all = append(all, ts...)
-	}
-	sort.Slice(all, func(i, j int) bool { return all[i].CreatedAt.After(all[j].CreatedAt) })
-	for i, t := range all {
-		if i >= 8 {
-			break
+		// newest-first within the engagement, cap per engagement
+		sort.Slice(ts, func(i, j int) bool { return ts[i].CreatedAt.After(ts[j].CreatedAt) })
+		eng := navEngagement{ID: c.ID, Name: c.Name}
+		for i, t := range ts {
+			if i >= 10 {
+				break
+			}
+			eng.Tasks = append(eng.Tasks, navTask{ID: t.ID, Goal: t.Goal, State: string(t.State)})
 		}
-		n.Tasks = append(n.Tasks, navTask{ID: t.ID, Goal: t.Goal, Company: name[t.CompanyID], State: string(t.State)})
+		n.Engagements = append(n.Engagements, eng)
 	}
 	// Counts for sidebar badges: open findings across all engagements, and
 	// operator approvals waiting on a decision.

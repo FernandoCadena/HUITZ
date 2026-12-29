@@ -21,6 +21,7 @@ var i18n = map[string][2]string{
 	"nav.tasks":       {"Tasks", "Tareas"},
 	"nav.lang":        {"Language", "Idioma"},
 	"nav.users":       {"Users", "Usuarios"},
+	"nav.notasks":     {"No tasks yet", "Sin tareas aún"},
 
 	// users admin
 	"users.title":      {"Users", "Usuarios"},

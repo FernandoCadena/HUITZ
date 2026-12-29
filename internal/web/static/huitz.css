@@ -374,3 +374,19 @@ table.t-apikeys td:nth-child(2){width:20%}
 table.t-apikeys td:nth-child(3){width:20%}
 table.t-apikeys td:nth-child(4){width:20%}
 table.t-apikeys td:nth-child(5){width:16%}
+
+/* Sidebar: collapsible engagement dropdown (native <details>, no JS) */
+.engdrop{border-bottom:1px solid var(--line)}
+.engdrop>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;
+  padding:7px 6px;border-radius:7px;color:var(--ink)}
+.engdrop>summary::-webkit-details-marker{display:none}
+.engdrop>summary::before{content:"▸";color:var(--muted,#9aa4af);font-size:.75em;transition:transform .12s}
+.engdrop[open]>summary::before{transform:rotate(90deg)}
+.engdrop>summary:hover{background:var(--panel2)}
+.engname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.engname a{color:inherit}
+.engcount{font-size:.72rem;color:var(--muted,#9aa4af);background:var(--panel2);border-radius:999px;padding:0 7px}
+.engtaskswrap{padding:2px 0 6px 14px;border-left:1px solid var(--line);margin-left:9px}
+.sidetask.muted{color:var(--muted,#9aa4af);font-size:.82rem;padding:4px 6px}
+.engreport{display:inline-block;font-size:.78rem;color:var(--muted,#9aa4af);padding:3px 6px}
+.engreport:hover{color:var(--jade)}
