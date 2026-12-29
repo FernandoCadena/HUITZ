@@ -372,6 +372,17 @@ type dashboardData struct {
 	Stats            statsData
 	Active           []activeTaskView
 	Engagements      []engagementCard
+	RecentIntel      []intelView
+}
+
+// intelView is one background CVE/exploit research result (a tentative conclusion)
+// surfaced on the dashboard so the operator sees the research stream.
+type intelView struct {
+	TaskID    string
+	Company   string
+	Statement string
+	Kind      string // "web" or "exploit-db"
+	When      string
 }
 
 // engagementCard groups an engagement with its own tasks for the dashboard's
@@ -406,6 +417,20 @@ type statsData struct {
 	TaskStates map[string]int
 	Footholds  int    // tasks that reached a foothold
 	Foothold   string // median time-to-foothold, human-readable ("—" if none)
+	Intel      int    // background CVE/exploit intel items gathered
+}
+
+// cveIntelKind classifies a conclusion statement as background CVE research, or
+// returns "" when it is an ordinary conclusion. These prefixes are written by the
+// engine's autoWebCVE / lookupExploits research.
+func cveIntelKind(stmt string) string {
+	switch {
+	case strings.HasPrefix(stmt, "Web intel for "):
+		return "web"
+	case strings.HasPrefix(stmt, "Exploit-DB candidate "):
+		return "exploit-db"
+	}
+	return ""
 }
 
 // footholdDur is the time-to-foothold for a task ("" if not reached).
@@ -612,6 +637,28 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	// Background CVE/exploit research stream: count intel items and surface the most
+	// recent few so the operator sees fingerprint→version→CVE research as it lands.
+	var intel []intelView
+	for _, c := range companies {
+		concls, _ := s.Store.ListConclusionsForCompany(ctx, c.ID)
+		for _, cc := range concls {
+			kind := cveIntelKind(cc.Statement)
+			if kind == "" {
+				continue
+			}
+			stats.Intel++
+			intel = append(intel, intelView{
+				TaskID: cc.TaskID, Company: cname[cc.CompanyID], Statement: cc.Statement,
+				Kind: kind, When: cc.CreatedAt.Format("15:04"),
+			})
+		}
+	}
+	sort.Slice(intel, func(i, j int) bool { return intel[i].When > intel[j].When })
+	if len(intel) > 10 {
+		intel = intel[:10]
+	}
+
 	if len(tasks) > 10 {
 		tasks = tasks[:10]
 	}
@@ -626,6 +673,7 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request) {
 		Companies: companies, Tasks: tasks, Findings: findings, SevCount: sev,
 		Skills: s.Skills.List(), Agents: agents, Lessons: lessons,
 		PendingApprovals: len(pending), Stats: stats, Active: active, Engagements: cards,
+		RecentIntel: intel,
 	}})
 }
 

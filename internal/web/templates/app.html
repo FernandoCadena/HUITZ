@@ -56,6 +56,7 @@
       <div class="tile"><span class="num">{{.Data.PendingApprovals}}</span><span class="lbl">{{$.T "dash.pending"}}</span></div>
       <div class="tile"><span class="num">{{.Data.Stats.Footholds}}</span><span class="lbl">{{$.T "dash.footholds"}}</span></div>
       <div class="tile"><span class="num">{{.Data.Stats.Foothold}}</span><span class="lbl">{{$.T "dash.medfoothold"}}</span></div>
+      <div class="tile"><span class="num">{{.Data.Stats.Intel}}</span><span class="lbl">{{$.T "dash.intel"}}</span></div>
     </div>
     <p class="muted">
       Findings by severity:
@@ -66,6 +67,26 @@
       {{range $k, $v := .Data.Stats.TaskStates}}<span class="badge {{$k}}">{{$k}} {{$v}}</span> {{end}}
     </p>
   </section>
+
+  {{if .Data.RecentIntel}}
+  <section class="panel">
+    <h2>{{$.T "dash.intelresearch"}}</h2>
+    <p class="muted">{{$.T "dash.intelhint"}}</p>
+    <table class="list t-intel">
+      <thead><tr><th>{{$.T "dash.intelsource"}}</th><th>{{$.T "col.detail"}}</th><th>{{$.T "col.engagement"}}</th><th>{{$.T "col.time"}}</th></tr></thead>
+      <tbody>
+      {{range .Data.RecentIntel}}
+        <tr>
+          <td>{{if eq .Kind "web"}}<span class="badge sev-info">web</span>{{else}}<span class="badge">Exploit-DB</span>{{end}}</td>
+          <td><a href="/tasks/{{.TaskID}}">{{.Statement}}</a></td>
+          <td>{{.Company}}</td>
+          <td class="muted">{{.When}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </section>
+  {{end}}
 
   <section class="panel">
     <div class="row space">

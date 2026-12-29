@@ -390,3 +390,11 @@ table.t-apikeys td:nth-child(5){width:16%}
 .sidetask.muted{color:var(--muted,#9aa4af);font-size:.82rem;padding:4px 6px}
 .engreport{display:inline-block;font-size:.78rem;color:var(--muted,#9aa4af);padding:3px 6px}
 .engreport:hover{color:var(--jade)}
+
+/* dashboard CVE-intel table */
+table.t-intel{table-layout:fixed;width:100%}
+table.t-intel td:nth-child(1),table.t-intel th:nth-child(1){width:16%;white-space:nowrap}
+table.t-intel td:nth-child(1) .badge{white-space:nowrap}
+table.t-intel td:nth-child(2),table.t-intel th:nth-child(2){width:56%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+table.t-intel td:nth-child(3),table.t-intel th:nth-child(3){width:18%;overflow:hidden;text-overflow:ellipsis}
+table.t-intel td:nth-child(4),table.t-intel th:nth-child(4){width:10%}
