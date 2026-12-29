@@ -167,3 +167,38 @@ func TestUtilityReconHostsAllowed(t *testing.T) {
 		t.Error("in-scope target should be allowed")
 	}
 }
+
+func TestAllowDiscoveredHost(t *testing.T) {
+	// apex-only rule → subdomain auto-expands
+	p, err := Compile([]domain.ScopeRule{{Kind: "domain", Value: "example.com"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.AllowHost("api.example.com").Allowed {
+		t.Fatal("subdomain should start out of scope under an apex-only rule")
+	}
+	added, h := p.AllowDiscoveredHost("api.example.com")
+	if !added || h != "api.example.com" {
+		t.Fatalf("expected api.example.com added, got added=%v h=%q", added, h)
+	}
+	if !p.AllowHost("api.example.com").Allowed {
+		t.Fatal("subdomain should be in scope after auto-expand")
+	}
+	// idempotent
+	if added, _ := p.AllowDiscoveredHost("api.example.com"); added {
+		t.Fatal("re-adding should be a no-op")
+	}
+	// unrelated domain never auto-scoped
+	if added, _ := p.AllowDiscoveredHost("evil.com"); added {
+		t.Fatal("unrelated registrable domain must not auto-scope")
+	}
+	// an IP is handled elsewhere
+	if added, _ := p.AllowDiscoveredHost("1.2.3.4"); added {
+		t.Fatal("IPs are not host-auto-scoped here")
+	}
+	// wildcard rule already covers subdomains → no-op
+	pw, _ := Compile([]domain.ScopeRule{{Kind: "domain", Value: "*.wild.com"}}, nil)
+	if added, _ := pw.AllowDiscoveredHost("a.wild.com"); added {
+		t.Fatal("wildcard already covers subdomains")
+	}
+}

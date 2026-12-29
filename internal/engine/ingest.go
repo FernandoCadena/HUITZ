@@ -45,6 +45,19 @@ func (e *Engine) ingestCommand(ctx context.Context, companyID, taskID string, ph
 				}
 			}
 		}
+		// Auto-expand scope to a discovered subdomain of an already-in-scope domain
+		// (so a bare example.com rule comes to cover api.example.com as recon finds
+		// it). Never widens to an unrelated registrable domain; gated by config.
+		if policy != nil && e.Cfg.AutoScopeSubdomains {
+			if host := scopeHostOf(cand); host != "" {
+				if added, h := policy.AllowDiscoveredHost(host); added {
+					if _, err := e.Store.AddScopeRule(ctx, companyID, "domain", h, "auto: subdomain of in-scope domain"); err == nil {
+						_ = e.Store.Audit(ctx, domain.AuditEvent{CompanyID: companyID, TaskID: taskID,
+							Kind: "scope.autoadded", Message: h, Fields: map[string]string{"subdomain": h}})
+					}
+				}
+			}
+		}
 		if host := scopeHostOf(cand); host != "" && policy != nil {
 			if d := policy.AllowHost(host); !d.Allowed {
 				continue // out of scope: drop silently

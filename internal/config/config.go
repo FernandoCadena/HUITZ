@@ -112,6 +112,14 @@ type Config struct {
 	// privilege comes from the host (file capabilities / systemd / sudoers).
 	Privileged bool
 
+	// AutoScopeSubdomains, when true (default), auto-expands scope to a subdomain
+	// of an already-in-scope domain as recon discovers it, so a bare `example.com`
+	// rule comes to cover `api.example.com`, `dev.example.com`, ... It never widens
+	// to an unrelated registrable domain, and the never-list still blocks
+	// reserved/internal addresses. Set HUITZ_AUTOSCOPE_SUBDOMAINS=0 to require the
+	// operator to add each subdomain by hand.
+	AutoScopeSubdomains bool
+
 	// Orchestrator selects how the engine drives a task: "single" (one agent
 	// loop, the default) or "planner-worker" (a planner picks the next surface
 	// from the coverage frontier and dispatches a bounded worker to explore it).
@@ -282,14 +290,15 @@ func Load() (Config, error) {
 			APIKey:    strings.TrimSpace(os.Getenv("HUITZ_LLM_API_KEY")),
 			MaxTokens: envInt("HUITZ_LLM_MAX_TOKENS", 4096),
 		},
-		LLMPool:       parseLLMPool(os.Getenv("HUITZ_LLM_POOL")),
-		AllowToolExec: envBool("HUITZ_ALLOW_TOOL_EXEC", false),
-		Privileged:    envBool("HUITZ_PRIVILEGED", false),
-		RunUser:       strings.TrimSpace(os.Getenv("HUITZ_RUN_USER")),
-		SandboxWrap:   strings.ToLower(env("HUITZ_SANDBOX_WRAP", "none")),
-		AllowPrefixes: parsePrefixes(os.Getenv("HUITZ_ALLOW_PREFIXES")),
-		EgressProxy:   envBool("HUITZ_EGRESS_PROXY", true),
-		ExecMode:      strings.ToLower(env("HUITZ_EXEC_MODE", "sandbox")),
+		LLMPool:             parseLLMPool(os.Getenv("HUITZ_LLM_POOL")),
+		AllowToolExec:       envBool("HUITZ_ALLOW_TOOL_EXEC", false),
+		Privileged:          envBool("HUITZ_PRIVILEGED", false),
+		AutoScopeSubdomains: envBool("HUITZ_AUTOSCOPE_SUBDOMAINS", true),
+		RunUser:             strings.TrimSpace(os.Getenv("HUITZ_RUN_USER")),
+		SandboxWrap:         strings.ToLower(env("HUITZ_SANDBOX_WRAP", "none")),
+		AllowPrefixes:       parsePrefixes(os.Getenv("HUITZ_ALLOW_PREFIXES")),
+		EgressProxy:         envBool("HUITZ_EGRESS_PROXY", true),
+		ExecMode:            strings.ToLower(env("HUITZ_EXEC_MODE", "sandbox")),
 
 		Orchestrator:       strings.ToLower(env("HUITZ_ORCHESTRATOR", "single")),
 		WorkerToolCalls:    envInt("HUITZ_WORKER_TOOL_CALLS", 6),

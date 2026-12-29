@@ -17,7 +17,7 @@ import (
 
 // Policy is a compiled, immutable scope decision function for one company.
 type Policy struct {
-	mu      sync.RWMutex // guards cidrs (grows when IPs are auto-scoped)
+	mu      sync.RWMutex // guards cidrs and domains (both grow when scope auto-expands)
 	domains []domainRule
 	cidrs   []netip.Prefix
 	never   []netip.Prefix
@@ -135,15 +135,19 @@ func (p *Policy) AllowHost(host string) Decision {
 		return p.AllowIP(ip)
 	}
 	// Domain name.
+	p.mu.RLock()
 	for _, d := range p.domains {
 		if host == d.suffix {
+			p.mu.RUnlock()
 			return Decision{Allowed: true}
 		}
 		// A wildcard rule (*.example.com) covers the apex AND every subdomain.
 		if d.wildcard && strings.HasSuffix(host, "."+d.suffix) {
+			p.mu.RUnlock()
 			return Decision{Allowed: true}
 		}
 	}
+	p.mu.RUnlock()
 	// Read-only recon/OSINT sources are reachable for queries even out of scope.
 	for _, u := range p.utility {
 		if host == u.suffix || strings.HasSuffix(host, "."+u.suffix) {
@@ -201,6 +205,42 @@ func (p *Policy) AllowDiscoveredIP(ipStr string) (bool, string) {
 	}
 	p.cidrs = append(p.cidrs, pfx.Masked())
 	return true, pfx.String()
+}
+
+// AllowDiscoveredHost adds a hostname discovered during recon into the live scope
+// WHEN it is a subdomain of a domain already in scope — so a bare `example.com`
+// rule auto-expands to cover `api.example.com`, `dev.example.com`, ... as recon
+// finds them. It never widens to an unrelated registrable domain, and it is a
+// no-op for a host already in scope (e.g. under a wildcard rule). Returns (added,
+// host): added is false when the host is already in scope or is not a subdomain of
+// any in-scope domain.
+func (p *Policy) AllowDiscoveredHost(host string) (bool, string) {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return false, ""
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return false, "" // IPs go through AllowDiscoveredIP
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	// Already covered (exact apex, or a wildcard parent)?
+	for _, d := range p.domains {
+		if host == d.suffix {
+			return false, ""
+		}
+		if d.wildcard && strings.HasSuffix(host, "."+d.suffix) {
+			return false, ""
+		}
+	}
+	// A strict subdomain of an in-scope apex domain → promote it.
+	for _, d := range p.domains {
+		if strings.HasSuffix(host, "."+d.suffix) {
+			p.domains = append(p.domains, domainRule{suffix: host})
+			return true, host
+		}
+	}
+	return false, "" // unrelated to any in-scope domain: never auto-scope
 }
 
 // AllowAddr decides a "host:port" or bare host string.
