@@ -76,9 +76,14 @@ func reconSteps(t Targets, privileged bool) []Step {
 			Step{[]string{"katana", "-u", u, "-silent", "-d", "2", "-jc"}, "crawl " + u + " for endpoints (depth 2, incl. JS)"},
 		)
 		if t.Wordlist != "" {
+			// -ac (auto-calibration) makes ffuf probe the target with random inputs,
+			// measure the catch-all/wildcard response (size/words/lines) and auto-filter
+			// it — so a server that answers every path with 200/400/403 does not flood
+			// the results with false positives. -mc all lets the size/words/lines
+			// calibration, not the status code, decide what is a real hit.
 			s = append(s, Step{[]string{"ffuf", "-u", u + "/FUZZ", "-w", t.Wordlist,
-				"-mc", "200,204,301,302,307,401,403", "-t", "40", "-maxtime", "180", "-s"},
-				"content discovery on " + u + " (bounded)"})
+				"-ac", "-mc", "all", "-fc", "404", "-t", "40", "-maxtime", "180", "-s"},
+				"content discovery on " + u + " (bounded, wildcard-safe auto-calibration)"})
 		}
 	}
 	return s

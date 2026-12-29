@@ -374,6 +374,14 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 		a.eng.audit(ctx, a.task, "tool.bad_wordlist", msg, map[string]string{"argv": strings.Join(in.Argv, " ")})
 		return msg, ctrlContinue
 	}
+	// Wildcard safety net: an ffuf FUZZ run with no size/words/lines calibration is
+	// useless against a catch-all host (every path returns the same code). Inject
+	// -ac (auto-calibration) so ffuf measures the wildcard baseline and filters it
+	// by size/words/lines instead of status code.
+	if norm, note := ensureFuzzCalibration(in.Argv); note != "" {
+		in.Argv = norm
+		a.eng.audit(ctx, a.task, "tool.calibrated", note, map[string]string{"argv": strings.Join(in.Argv, " ")})
+	}
 
 	// Tool-call budget.
 	if a.task.Budget.ToolCalls > 0 && a.task.Spent.ToolCalls >= a.task.Budget.ToolCalls {
@@ -932,6 +940,41 @@ var wordlistTools = map[string]bool{"ffuf": true, "gobuster": true, "feroxbuster
 // preflightWordlist returns a corrective message when a content-discovery tool is
 // given an inline word list instead of a wordlist FILE path (the usual weak-model
 // mistake: `ffuf -w admin,login,manage`). "" means the command looks fine.
+// ensureFuzzCalibration adds ffuf's -ac (auto-calibration) to a FUZZ run that has
+// no size/words/lines-aware filter, so a wildcard/catch-all target (which answers
+// every path with the same status) is filtered by response size instead of code.
+// It leaves the command alone if the operator already set a calibration or
+// size/words/lines filter, and only touches ffuf. Returns the (possibly) new argv
+// and a human note when it changed something.
+func ensureFuzzCalibration(argv []string) ([]string, string) {
+	if len(argv) == 0 || baseExe(argv[0]) != "ffuf" {
+		return argv, ""
+	}
+	hasFuzz := false
+	for _, a := range argv {
+		if strings.Contains(a, "FUZZ") {
+			hasFuzz = true
+			break
+		}
+	}
+	if !hasFuzz {
+		return argv, ""
+	}
+	// Already calibrated or filtering by size/words/lines? Leave it.
+	for _, a := range argv {
+		switch {
+		case a == "-ac" || a == "-acc" ||
+			a == "-fs" || a == "-fw" || a == "-fl" ||
+			a == "-ms" || a == "-mw" || a == "-ml" ||
+			strings.HasPrefix(a, "-fs=") || strings.HasPrefix(a, "-fw=") || strings.HasPrefix(a, "-fl=") ||
+			strings.HasPrefix(a, "-ms=") || strings.HasPrefix(a, "-mw=") || strings.HasPrefix(a, "-ml="):
+			return argv, ""
+		}
+	}
+	out := append(append([]string{}, argv...), "-ac")
+	return out, "added ffuf -ac (auto-calibration) so a wildcard/catch-all target is filtered by response size, not status code"
+}
+
 func preflightWordlist(argv []string) string {
 	if len(argv) == 0 || !wordlistTools[strings.ToLower(baseExe(argv[0]))] {
 		return ""
