@@ -56,6 +56,9 @@ func (m *Model) Markdown() string {
 		if f.CVSS != "" {
 			p("- **CVSS:** %s\n", f.CVSS)
 		}
+		if f.Validates != "" {
+			p("- **Valida sink SAST:** `%s` (enlace estático↔dinámico)\n", mdCell(f.Validates))
+		}
 		if len(fv.Assets) > 0 {
 			var vals []string
 			for _, a := range fv.Assets {

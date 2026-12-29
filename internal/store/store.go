@@ -67,6 +67,7 @@ func migrate(db *sql.DB) error {
 		`ALTER TABLE companies ADD COLUMN auth_json TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE companies ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE findings ADD COLUMN validates TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, q := range alters {
 		if _, err := db.Exec(q); err != nil && !strings.Contains(err.Error(), "duplicate column") {

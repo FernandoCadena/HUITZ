@@ -252,16 +252,16 @@ func (s *Store) UpsertFinding(ctx context.Context, f domain.Finding) (domain.Fin
 	}
 	f.CreatedAt, f.UpdatedAt = now, now
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO findings(id,company_id,task_id,title,severity,state,kind,summary,evidence,effect,verify_cmd,fingerprint,asset_ids,command_ids,evidence_ids,created_at,updated_at,cvss,remediation)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		INSERT INTO findings(id,company_id,task_id,title,severity,state,kind,summary,evidence,effect,verify_cmd,fingerprint,asset_ids,command_ids,evidence_ids,created_at,updated_at,cvss,remediation,validates)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(company_id,fingerprint) DO UPDATE SET
 			title=excluded.title, severity=excluded.severity, kind=excluded.kind, summary=excluded.summary,
 			evidence=excluded.evidence, effect=excluded.effect, verify_cmd=excluded.verify_cmd, asset_ids=excluded.asset_ids,
 			command_ids=excluded.command_ids, evidence_ids=excluded.evidence_ids,
-			cvss=excluded.cvss, remediation=excluded.remediation,
+			cvss=excluded.cvss, remediation=excluded.remediation, validates=excluded.validates,
 			updated_at=excluded.updated_at`,
 		f.ID, f.CompanyID, f.TaskID, f.Title, f.Severity, f.State, string(f.Kind), f.Summary, f.Evidence, f.Effect, f.VerifyCmd,
-		f.Fingerprint, mustJSON(f.AssetIDs), mustJSON(f.CommandIDs), mustJSON(f.EvidenceIDs), f.CreatedAt, f.UpdatedAt, f.CVSS, f.Remediation)
+		f.Fingerprint, mustJSON(f.AssetIDs), mustJSON(f.CommandIDs), mustJSON(f.EvidenceIDs), f.CreatedAt, f.UpdatedAt, f.CVSS, f.Remediation, f.Validates)
 	if err != nil {
 		return domain.Finding{}, err
 	}
@@ -273,14 +273,14 @@ func (s *Store) getFindingByFingerprint(ctx context.Context, companyID, fp strin
 		`SELECT `+findingCols+` FROM findings WHERE company_id=? AND fingerprint=?`, companyID, fp))
 }
 
-const findingCols = `id,company_id,task_id,title,severity,state,kind,summary,evidence,effect,verify_cmd,fingerprint,asset_ids,command_ids,evidence_ids,created_at,updated_at,cvss,remediation`
+const findingCols = `id,company_id,task_id,title,severity,state,kind,summary,evidence,effect,verify_cmd,fingerprint,asset_ids,command_ids,evidence_ids,created_at,updated_at,cvss,remediation,validates`
 
 func scanFinding(sc interface{ Scan(...any) error }) (domain.Finding, error) {
 	var f domain.Finding
 	var assetIDs, cmdIDs, evIDs, kind string
 	err := sc.Scan(&f.ID, &f.CompanyID, &f.TaskID, &f.Title, &f.Severity, &f.State, &kind,
 		&f.Summary, &f.Evidence, &f.Effect, &f.VerifyCmd, &f.Fingerprint, &assetIDs, &cmdIDs, &evIDs, &f.CreatedAt, &f.UpdatedAt,
-		&f.CVSS, &f.Remediation)
+		&f.CVSS, &f.Remediation, &f.Validates)
 	if err != nil {
 		return f, err
 	}
@@ -411,4 +411,28 @@ func nullTime(t *time.Time) any {
 		return nil
 	}
 	return *t
+}
+
+// MarkSASTValidated marks the SAST finding(s) for a sink ("<file>:<line>") as
+// confirmed, recording which DAST finding proved them. The SAST fingerprint is
+// "sast:<rule>:<file>:<line>", so matching the "<file>:<line>" suffix links them.
+// Returns how many SAST findings were confirmed.
+func (s *Store) MarkSASTValidated(ctx context.Context, companyID, sinkKey, byDASTID string) (int, error) {
+	if sinkKey == "" {
+		return 0, nil
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE findings SET state=?, validates=?, updated_at=?
+		WHERE company_id=? AND kind='sast' AND fingerprint LIKE '%' || ?`,
+		string(domain.FindingConfirmed), "dast:"+byDASTID, time.Now().UTC(), companyID, sinkKey)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
+// GetFindingByFingerprintExport exposes the fingerprint lookup for tests.
+func (s *Store) GetFindingByFingerprintExport(ctx context.Context, companyID, fp string) (domain.Finding, error) {
+	return s.getFindingByFingerprint(ctx, companyID, fp)
 }

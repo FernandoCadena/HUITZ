@@ -289,6 +289,10 @@ type Finding struct {
 	CVSS string `json:"cvss,omitempty"`
 	// Remediation is the concrete fix recommended for this finding.
 	Remediation string `json:"remediation,omitempty"`
+	// Validates, on a DAST finding, is the SAST sink key ("<file>:<line>") it
+	// proves dynamically — the structural SAST→DAST link. When set, the matching
+	// SAST finding is marked confirmed.
+	Validates string `json:"validates,omitempty"`
 	// Fingerprint deduplicates equivalent findings across retests.
 	Fingerprint string   `json:"fingerprint"`
 	AssetIDs    []string `json:"asset_ids,omitempty"`

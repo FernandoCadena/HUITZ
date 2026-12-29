@@ -95,7 +95,7 @@ func buildToolSpecs() []llm.ToolSpec {
 		},
 		{
 			Name:        "record_finding",
-			Description: "Propose a finding bound to the commands that prove it. Severity is one of info, low, medium, high, critical. Success is an EFFECT on the target, not an exit code: a 500 with the file written is success; a 200 with no effect is not. State `effect` as the observable predicate that proves impact (a file that now exists, a leaked DB name/row, an OOB callback, a changed mtime/size/hash) and, when you can, `verify_cmd`, the command that checks that predicate independently of the exploit. For the report, also set `cvss` (a CVSS v3.1 vector and/or base score, e.g. \"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H (9.8)\") and `remediation` (the concrete fix).",
+			Description: "Propose a finding bound to the commands that prove it. Severity is one of info, low, medium, high, critical. Success is an EFFECT on the target, not an exit code: a 500 with the file written is success; a 200 with no effect is not. State `effect` as the observable predicate that proves impact (a file that now exists, a leaked DB name/row, an OOB callback, a changed mtime/size/hash) and, when you can, `verify_cmd`, the command that checks that predicate independently of the exploit. For the report, also set `cvss` (a CVSS v3.1 vector and/or base score, e.g. \"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H (9.8)\") and `remediation` (the concrete fix). If this DAST finding dynamically PROVES a SAST sink, set `validates` to that sink's \"<file>:<line>\" — HUITZ confirms the matching SAST finding and links them in the report.",
 			Schema: obj(map[string]any{
 				"title":       str,
 				"severity":    str,
@@ -105,6 +105,7 @@ func buildToolSpecs() []llm.ToolSpec {
 				"verify_cmd":  str,
 				"cvss":        str,
 				"remediation": str,
+				"validates":   str,
 				"command_ids": strArr,
 				"asset_ids":   strArr,
 			}, "title", "severity", "summary"),
@@ -646,6 +647,7 @@ func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (str
 		VerifyCmd   string   `json:"verify_cmd"`
 		CVSS        string   `json:"cvss"`
 		Remediation string   `json:"remediation"`
+		Validates   string   `json:"validates"`
 		CommandIDs  []string `json:"command_ids"`
 		AssetIDs    []string `json:"asset_ids"`
 	}
@@ -674,7 +676,7 @@ func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (str
 	f, err := a.eng.Store.UpsertFinding(ctx, domain.Finding{
 		CompanyID: a.task.CompanyID, TaskID: a.task.ID, Title: in.Title, Severity: sev,
 		Summary: in.Summary, Evidence: in.Evidence, Effect: in.Effect, VerifyCmd: in.VerifyCmd,
-		CVSS: in.CVSS, Remediation: in.Remediation,
+		CVSS: in.CVSS, Remediation: in.Remediation, Validates: strings.TrimSpace(in.Validates),
 		AssetIDs: in.AssetIDs, CommandIDs: in.CommandIDs,
 		EvidenceIDs: evIDs,
 		Fingerprint: fingerprint(a.task.CompanyID, in.Title, sev, in.AssetIDs),
@@ -687,7 +689,15 @@ func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (str
 		a.eng.markFoothold(ctx, a.task)
 	}
 	a.eng.audit(ctx, a.task, "finding.proposed", in.Title, map[string]string{"finding_id": f.ID, "severity": string(sev)})
-	return "finding recorded: " + f.ID, ctrlContinue
+	msg := "finding recorded: " + f.ID
+	// Structural SAST→DAST link: confirm the SAST sink this dynamic finding proves.
+	if sink := strings.TrimSpace(in.Validates); sink != "" && f.Kind != domain.FindingSAST {
+		if n, _ := a.eng.Store.MarkSASTValidated(ctx, a.task.CompanyID, sink, f.ID); n > 0 {
+			a.eng.audit(ctx, a.task, "sast.validated", sink, map[string]string{"dast_finding": f.ID, "count": fmt.Sprint(n)})
+			msg += fmt.Sprintf(" — confirmed %d SAST sink(s) at %s (static↔dynamic linked).", n, sink)
+		}
+	}
+	return msg, ctrlContinue
 }
 
 func (a *agent) doAskOperator(ctx context.Context, input json.RawMessage) (string, control) {
@@ -1372,6 +1382,7 @@ func (a *agent) doRunSAST(ctx context.Context, input json.RawMessage) (string, c
 		cwe := strings.Join(f.CWE, "/")
 		title := fmt.Sprintf("%s in %s:%d", f.Category, filepath.Base(f.File), f.Line)
 		fp := fmt.Sprintf("sast:%s:%s:%d", f.RuleID, f.File, f.Line)
+		sink := fmt.Sprintf("%s:%d", f.File, f.Line)
 		_, _ = a.eng.Store.UpsertFinding(ctx, domain.Finding{
 			TaskID: a.task.ID, CompanyID: a.task.CompanyID,
 			Title: title, Severity: domain.Severity(f.Severity),
@@ -1379,6 +1390,14 @@ func (a *agent) doRunSAST(ctx context.Context, input json.RawMessage) (string, c
 			Summary:     fmt.Sprintf("%s (%s, %s). %s", f.Message, cwe, f.OWASP, f.SafeFix),
 			Evidence:    fmt.Sprintf("%s:%d\n%s", f.File, f.Line, strings.TrimSpace(f.Code)),
 			Fingerprint: fp,
+		})
+		// Structural SAST→DAST link: queue a pending coverage hypothesis per sink so
+		// the dynamic pentest must validate it; it is confirmed when a DAST finding
+		// is recorded with validates="<file>:<line>".
+		_, _ = a.eng.Store.AddCoverage(ctx, domain.CoverageItem{
+			TaskID: a.task.ID, Kind: "sast-validate",
+			Label:  fmt.Sprintf("Validate SAST sink dynamically: %s (%s) at %s", f.Category, f.Severity, sink),
+			Status: domain.CoveragePending, Note: "auto: SAST→DAST",
 		})
 		recorded++
 	}
@@ -1403,7 +1422,7 @@ func (a *agent) doRunSAST(ctx context.Context, input json.RawMessage) (string, c
 		fmt.Fprintf(&b, "  - [%s] %s %s:%d — %s (%s)\n", f.Severity, f.Category, f.File, f.Line, f.Message, strings.Join(f.CWE, "/"))
 		shown++
 	}
-	b.WriteString("Use these to prioritize the dynamic pentest: confirm each reachable sink against the running target (e.g. a SQL sink on a request parameter → test SQLi on that parameter/endpoint).")
+	b.WriteString("Use these to prioritize the dynamic pentest: confirm each reachable sink against the running target (e.g. a SQL sink on a request parameter → test SQLi on that parameter/endpoint). When a DAST finding PROVES one of these sinks, record_finding with validates=\"<file>:<line>\" (the sink shown above) — HUITZ then marks that SAST finding as confirmed and links them in the report. Each sink is also a pending coverage item; do not finish while SAST sinks remain unvalidated.")
 	return b.String(), ctrlContinue
 }
 

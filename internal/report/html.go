@@ -110,6 +110,9 @@ footer{margin-top:40px;padding-top:18px;border-top:1px solid #222a33;color:var(-
 		if f.CVSS != "" {
 			p(" · CVSS: %s", esc(f.CVSS))
 		}
+		if f.Validates != "" {
+			p(" · valida SAST %s", esc(f.Validates))
+		}
 		if len(fv.Assets) > 0 {
 			var vals []string
 			for _, a := range fv.Assets {
