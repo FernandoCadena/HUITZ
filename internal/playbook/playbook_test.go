@@ -72,6 +72,9 @@ func TestReconPlanExhaustive(t *testing.T) {
 		"httpx -u https://example.com",
 		"katana -u https://example.com",
 		"ffuf -u https://example.com/FUZZ -w /usr/share/wordlists/dirb/common.txt",
+		// vhost + parameter discovery
+		"ffuf -u https://example.com -H Host: FUZZ.example.com",
+		"arjun -u https://example.com",
 	} {
 		if !strings.Contains(j, want) {
 			t.Errorf("exhaustive recon missing %q, got:\n%s", want, j)

@@ -56,6 +56,14 @@ func reconSteps(t Targets, privileged bool) []Step {
 			Step{[]string{"host", d}, "resolve " + d + " to its IP (enters scope)"},
 			Step{[]string{"gau", "--subs", d}, "historical URLs/params for " + d + " (GAU / Wayback)"},
 		)
+		// Virtual-host discovery: brute the Host header to find vhosts served by the
+		// same server that DNS does not expose. -ac auto-calibrates so a catch-all
+		// vhost response is filtered by size, not status code.
+		if t.Wordlist != "" {
+			s = append(s, Step{[]string{"ffuf", "-u", "https://" + d, "-H", "Host: FUZZ." + d,
+				"-w", t.Wordlist, "-ac", "-mc", "all", "-fc", "404", "-t", "40", "-maxtime", "150", "-s"},
+				"virtual-host discovery on " + d + " (Host header fuzzing)"})
+		}
 	}
 	// 2) Depth on each concrete host: broad port coverage (top 1000, not top 100).
 	for _, h := range t.Hosts {
@@ -74,6 +82,7 @@ func reconSteps(t Targets, privileged bool) []Step {
 			Step{[]string{"wafw00f", u}, "detect WAF/CDN in front of " + u},
 			Step{[]string{"httpx", "-u", u, "-silent", "-title", "-td", "-status-code", "-server", "-ip"}, "probe " + u + " (title, tech, status, server)"},
 			Step{[]string{"katana", "-u", u, "-silent", "-d", "2", "-jc"}, "crawl " + u + " for endpoints (depth 2, incl. JS)"},
+			Step{[]string{"arjun", "-u", u, "-q"}, "discover hidden query/body parameters on " + u + " (arjun)"},
 		)
 		if t.Wordlist != "" {
 			// -ac (auto-calibration) makes ffuf probe the target with random inputs,

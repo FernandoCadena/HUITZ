@@ -236,6 +236,8 @@ if [[ $ARSENAL -eq 1 ]]; then
                binwalk:binwalk foremost:foremost exiftool:exiftool steghide:steghide \
                checksec:checksec ropgadget:ROPgadget binutils:strings \
                spiderfoot:spiderfoot recon-ng:recon-ng sherlock:sherlock \
+               ffuf:ffuf feroxbuster:feroxbuster wafw00f:wafw00f amass:amass \
+               subfinder:subfinder katana:katana gau:gau \
                trivy:trivy; do
     pkg="${entry%%:*}"; bin="${entry##*:}"
     if command -v "$bin" >/dev/null 2>&1; then
@@ -251,7 +253,7 @@ if [[ $ARSENAL -eq 1 ]]; then
     apt-get install -y "$pkg" >/dev/null 2>&1 && echo "    apt: installed $pkg" || echo "    (apt: $pkg not available)"
   done
   # pipx tools (isolated, global so the service user can run them). "tool:binary".
-  for entry in certipy-ad:certipy semgrep:semgrep prowler:prowler scoutsuite:scout checkov:checkov; do
+  for entry in certipy-ad:certipy semgrep:semgrep prowler:prowler scoutsuite:scout checkov:checkov arjun:arjun; do
     t="${entry%%:*}"; bin="${entry##*:}"
     if command -v "$bin" >/dev/null 2>&1; then
       echo "    found: $bin ($(command -v "$bin")) — skip $t"
