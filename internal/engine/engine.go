@@ -88,6 +88,11 @@ type Engine struct {
 	webPoolMu  sync.Mutex
 	webPoolSig string
 	webPoolVal *llm.Pool
+
+	// cveResearched dedups CVE/exploit research per task+product+version across the
+	// run (key "taskID|product|mm"), so the same fingerprint is not researched twice
+	// whether it came from recon output or a recorded conclusion.
+	cveResearched sync.Map
 }
 
 // New builds an Engine with default wiring from config.

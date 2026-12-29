@@ -120,6 +120,13 @@ type Config struct {
 	// operator to add each subdomain by hand.
 	AutoScopeSubdomains bool
 
+	// AutoCVEResearch, when true (default), auto-detects product+version pairs in
+	// recon output (nmap -sV, whatweb, httpx, ...) and researches their CVEs /
+	// exploits in the background, in parallel, as tentative intel. Set
+	// HUITZ_AUTO_CVE_RESEARCH=0 to only research versions the model explicitly
+	// records as conclusions.
+	AutoCVEResearch bool
+
 	// Orchestrator selects how the engine drives a task: "single" (one agent
 	// loop, the default) or "planner-worker" (a planner picks the next surface
 	// from the coverage frontier and dispatches a bounded worker to explore it).
@@ -294,6 +301,7 @@ func Load() (Config, error) {
 		AllowToolExec:       envBool("HUITZ_ALLOW_TOOL_EXEC", false),
 		Privileged:          envBool("HUITZ_PRIVILEGED", false),
 		AutoScopeSubdomains: envBool("HUITZ_AUTOSCOPE_SUBDOMAINS", true),
+		AutoCVEResearch:     envBool("HUITZ_AUTO_CVE_RESEARCH", true),
 		RunUser:             strings.TrimSpace(os.Getenv("HUITZ_RUN_USER")),
 		SandboxWrap:         strings.ToLower(env("HUITZ_SANDBOX_WRAP", "none")),
 		AllowPrefixes:       parsePrefixes(os.Getenv("HUITZ_ALLOW_PREFIXES")),

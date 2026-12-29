@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fernandocadena/huitz/internal/domain"
@@ -1238,6 +1240,11 @@ func (e *Engine) recordChainStep(ctx context.Context, task domain.Task, input js
 // loose: the last word before a version token is treated as the product.
 var productVersionRe = regexp.MustCompile(`([A-Za-z][A-Za-z0-9_+.-]{1,40})\s+v?(\d+\.\d+(?:\.\d+)*)`)
 
+// reconVersionRe is looser than productVersionRe: it also accepts the "/" form
+// that scanners print (nginx/1.18.0, PHP/7.4.3, Apache/2.4.49), so versions are
+// pulled straight from banners and Server: headers.
+var reconVersionRe = regexp.MustCompile(`([A-Za-z][A-Za-z0-9_+.-]{1,40})[\s/]v?(\d+\.\d+(?:\.\d+)*)`)
+
 type edbResult struct {
 	Title string `json:"Title"`
 	EDBID string `json:"EDB-ID"`
@@ -1253,6 +1260,30 @@ func (a *agent) autoLookupExploits(ctx context.Context, statement string) int {
 	return a.eng.lookupExploits(ctx, a.task, a.runner, statement)
 }
 
+// pv is a fingerprinted product + major.minor version pair to research.
+type pv struct{ product, mm string }
+
+// noiseProduct is the set of words that precede a version token but are not a
+// product name, so researching them returns junk.
+var noiseProduct = map[string]bool{
+	"version": true, "the": true, "a": true, "an": true, "on": true, "is": true,
+	"and": true, "with": true, "cve": true, "port": true, "v": true, "ver": true,
+}
+
+// parsePV turns a raw "<product> <version>" match into a normalized pair, or
+// returns ok=false for noise.
+func parsePV(product, version string) (pv, bool) {
+	product = strings.ToLower(strings.TrimSpace(product))
+	if noiseProduct[product] || product == "" {
+		return pv{}, false
+	}
+	mm := version
+	if parts := strings.Split(version, "."); len(parts) >= 2 {
+		mm = parts[0] + "." + parts[1]
+	}
+	return pv{product: product, mm: mm}, true
+}
+
 // lookupExploits is the engine-level implementation shared by the single-agent /
 // worker path (doRecordConclusion) and the planner (recordConclusion), so a
 // product+version fact gets its Exploit-DB candidates whoever records it.
@@ -1261,16 +1292,21 @@ func (e *Engine) lookupExploits(ctx context.Context, task domain.Task, runner sa
 	if m == nil {
 		return 0
 	}
-	product, version := strings.ToLower(m[1]), m[2]
-	// Skip generic/noise product words that would return junk.
-	switch product {
-	case "version", "the", "a", "an", "on", "is", "and", "with", "cve", "port":
+	p, ok := parsePV(m[1], m[2])
+	if !ok {
 		return 0
 	}
-	// Search product + major.minor (full patch versions rarely appear in titles).
-	mm := version
-	if parts := strings.Split(version, "."); len(parts) >= 2 {
-		mm = parts[0] + "." + parts[1]
+	return e.researchOne(ctx, task, runner, p.product, p.mm)
+}
+
+// researchOne runs CVE/exploit research for ONE fingerprinted product+version:
+// online web intel (when a search provider is set) and offline Exploit-DB
+// (searchsploit, when installed with a runner). It is deduped per task so the same
+// pair is never researched twice. Safe to call concurrently.
+func (e *Engine) researchOne(ctx context.Context, task domain.Task, runner sandbox.Runner, product, mm string) int {
+	key := task.ID + "|" + product + "|" + mm
+	if _, loaded := e.cveResearched.LoadOrStore(key, true); loaded {
+		return 0 // already researched this pair for this task
 	}
 	// Online CVE/exploit research runs for EVERY fingerprinted version when a search
 	// provider is configured — independent of whether searchsploit is installed.
@@ -1362,6 +1398,68 @@ func (e *Engine) autoWebCVE(ctx context.Context, task domain.Task, product, mm s
 		e.audit(ctx, task, "web.research", query, map[string]string{"count": fmt.Sprint(n)})
 	}
 	return n
+}
+
+// cveResearchWorkers bounds how many product+version pairs are researched at once.
+func (e *Engine) cveResearchWorkers() int {
+	if n := e.Cfg.MaxParallelWorkers; n > 0 && n <= 8 {
+		return n
+	}
+	return 4
+}
+
+// researchVersions researches several fingerprinted product+version pairs
+// CONCURRENTLY (bounded), so a host running many services gets CVE/exploit intel
+// for all of them at once instead of one per turn. Dedup is handled by researchOne.
+// Returns the total number of intel items recorded.
+func (e *Engine) researchVersions(ctx context.Context, task domain.Task, runner sandbox.Runner, pairs []pv) int {
+	if len(pairs) == 0 {
+		return 0
+	}
+	sem := make(chan struct{}, e.cveResearchWorkers())
+	var wg sync.WaitGroup
+	var total int64
+	for _, p := range pairs {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(p pv) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			atomic.AddInt64(&total, int64(e.researchOne(ctx, task, runner, p.product, p.mm)))
+		}(p)
+	}
+	wg.Wait()
+	return int(total)
+}
+
+// detectVersionPairs extracts fingerprinted product+version pairs from a recon
+// tool's output (nmap -sV, whatweb, httpx, a Server: header, ...), so CVE research
+// fires automatically from the scan — not only when the model writes a conclusion.
+// Deduped and capped to keep background research bounded.
+func detectVersionPairs(toolName, stdout string) []pv {
+	switch strings.ToLower(baseExe(toolName)) {
+	case "nmap", "whatweb", "httpx", "curl", "nikto", "wafw00f", "nuclei", "wpscan":
+	default:
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []pv
+	for _, m := range reconVersionRe.FindAllStringSubmatch(stdout, -1) {
+		p, ok := parsePV(m[1], m[2])
+		if !ok {
+			continue
+		}
+		k := p.product + "|" + p.mm
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, p)
+		if len(out) >= 12 {
+			break
+		}
+	}
+	return out
 }
 
 // doRunSAST runs the bundled static analyzer over the authorized source tree

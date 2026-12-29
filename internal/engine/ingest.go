@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/fernandocadena/huitz/internal/domain"
 	"github.com/fernandocadena/huitz/internal/ingest"
@@ -26,6 +27,20 @@ func (e *Engine) ingestCommand(ctx context.Context, companyID, taskID string, ph
 		return ""
 	}
 	fn := e.ingestFunctionality(ctx, companyID, taskID, phase, toolName, cmd)
+	// Fingerprint→version→CVE: pull every product+version pair out of the recon
+	// output and research their CVEs/exploits in the BACKGROUND, in parallel, so the
+	// brain gets intel for all fingerprinted services at once — not one per turn, and
+	// without waiting on the network mid-turn. Deduped per task by researchOne.
+	if e.Cfg.AutoCVEResearch {
+		if pairs := detectVersionPairs(toolName, cmd.Stdout); len(pairs) > 0 {
+			bgTask := domain.Task{ID: taskID, CompanyID: companyID, Phase: phase}
+			go func() {
+				bg, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+				defer cancel()
+				_ = e.researchVersions(bg, bgTask, nil, pairs)
+			}()
+		}
+	}
 	res := ingest.Parse(toolName, cmd.Stdout)
 	if len(res.Assets) == 0 && len(res.Findings) == 0 {
 		return fn
