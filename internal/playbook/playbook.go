@@ -17,6 +17,11 @@ type Targets struct {
 	Hosts    []string // hostnames / IPs to scan
 	WebURLs  []string // scheme://host[:port] endpoints to probe
 	Wordlist string   // a content-discovery wordlist that exists on the host, or ""
+	// Tags are fingerprinted technologies/products (nginx, wordpress, apache, php,
+	// ...) used to focus nuclei with -tags. CVEs are specific CVE ids found during
+	// vuln analysis, used to confirm/exploit with nuclei -id in the exploitation phase.
+	Tags []string
+	CVEs []string
 }
 
 // Step is one planned invocation with a human rationale.
@@ -34,10 +39,11 @@ func Plan(phase domain.Phase, t Targets, privileged bool) []Step {
 		return reconSteps(t, privileged)
 	case domain.PhaseVuln:
 		return vulnSteps(t)
+	case domain.PhaseExploit:
+		return exploitSteps(t)
 	default:
-		// Exploitation, lateral movement and privilege escalation are
-		// context-specific and intrusive: the agent drives them by hand rather
-		// than from a fixed recipe.
+		// Lateral movement and privilege escalation are context-specific and
+		// intrusive: the agent drives them by hand rather than from a fixed recipe.
 		return nil
 	}
 }
@@ -100,14 +106,61 @@ func reconSteps(t Targets, privileged bool) []Step {
 
 func vulnSteps(t Targets) []Step {
 	var s []Step
+	tags := strings.Join(dedupLower(t.Tags), ",")
 	for _, u := range t.WebURLs {
+		// Tag-aware nuclei: when the stack is fingerprinted, focus templates on it
+		// (far faster + fewer false negatives than a blind full scan); otherwise run
+		// the broad severity scan.
+		nu := []string{"nuclei", "-u", u, "-jsonl", "-severity", "low,medium,high,critical"}
+		rationale := "template-based vuln scan of " + u
+		if tags != "" {
+			nu = append(nu, "-tags", tags)
+			rationale = "fingerprint-targeted nuclei (-tags " + tags + ") of " + u
+		}
 		s = append(s,
-			Step{[]string{"nuclei", "-u", u, "-jsonl", "-severity", "low,medium,high,critical"}, "template-based vuln scan of " + u},
+			Step{nu, rationale},
 			Step{[]string{"nikto", "-host", u}, "web server misconfig scan of " + u},
 		)
 		if t.Wordlist != "" {
-			s = append(s, Step{[]string{"ffuf", "-u", strings.TrimRight(u, "/") + "/FUZZ", "-w", t.Wordlist, "-mc", "200,204,301,302,307,401,403"}, "content discovery on " + u})
+			s = append(s, Step{[]string{"ffuf", "-u", strings.TrimRight(u, "/") + "/FUZZ", "-w", t.Wordlist, "-ac", "-mc", "all", "-fc", "404"}, "content discovery on " + u})
 		}
 	}
 	return s
+}
+
+// exploitSteps is the deterministic part of the exploitation phase: for each CVE
+// found during vuln analysis, confirm/exploit it against the live target with that
+// CVE's nuclei template (proof the target IS vulnerable). Full weaponization
+// (sqlmap, PoCs) stays manual and approval-gated — this just turns "a CVE applies"
+// into "the CVE is confirmed exploitable here". Every step still passes the guard,
+// scope and approval gates when the engine runs it.
+func exploitSteps(t Targets) []Step {
+	cves := dedupLower(t.CVEs)
+	if len(cves) == 0 || len(t.WebURLs) == 0 {
+		return nil
+	}
+	ids := strings.Join(cves, ",")
+	var s []Step
+	for _, u := range t.WebURLs {
+		s = append(s, Step{
+			[]string{"nuclei", "-u", u, "-jsonl", "-id", ids},
+			"confirm/exploit the identified CVEs (" + ids + ") against " + u,
+		})
+	}
+	return s
+}
+
+// dedupLower lowercases, trims and de-duplicates a list, dropping empties.
+func dedupLower(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, v := range in {
+		v = strings.ToLower(strings.TrimSpace(v))
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
 }

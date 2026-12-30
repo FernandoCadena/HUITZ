@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -34,7 +35,7 @@ func (a *agent) doRunPlaybook(ctx context.Context, input json.RawMessage) (strin
 		return "unknown phase " + in.Phase + "; valid: recon, vuln-analysis, exploitation, lateral-movement, privesc", ctrlContinue
 	}
 
-	targets := a.eng.buildTargets(ctx, a.task.CompanyID)
+	targets := a.eng.buildTargets(ctx, a.task.CompanyID, a.task.ID)
 	steps := playbook.Plan(phase, targets, a.eng.Cfg.Privileged)
 	if len(steps) == 0 {
 		return "No deterministic playbook for the " + domain.PhaseLabel(phase) + " phase (it is context-specific): drive it by hand with run_tool.", ctrlContinue
@@ -94,7 +95,7 @@ func (a *agent) doRunPlaybook(ctx context.Context, input json.RawMessage) (strin
 
 // buildTargets assembles the planning inputs from the scope rules and the asset
 // graph: registrable domains, concrete hosts/IPs, and web endpoints to probe.
-func (e *Engine) buildTargets(ctx context.Context, companyID string) playbook.Targets {
+func (e *Engine) buildTargets(ctx context.Context, companyID, taskID string) playbook.Targets {
 	var t playbook.Targets
 	domSeen, hostSeen, urlSeen := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	addDomain := func(d string) {
@@ -157,11 +158,37 @@ func (e *Engine) buildTargets(ctx context.Context, companyID string) playbook.Ta
 	}
 	t.Wordlist = firstWordlistFile()
 
+	// Fingerprinted tags + identified CVEs from this task's conclusions: focus
+	// nuclei with -tags in vuln-analysis, and confirm the CVEs with -id in the
+	// exploitation phase. Bounded so the flag lists stay sane.
+	tagSeen, cveSeen := map[string]bool{}, map[string]bool{}
+	concls, _ := e.Store.ListConclusions(ctx, taskID)
+	for _, c := range concls {
+		for _, m := range productVersionRe.FindAllStringSubmatch(c.Statement, -1) {
+			if p, ok := parsePV(m[1], m[2]); ok && !tagSeen[p.product] && len(t.Tags) < 10 {
+				tagSeen[p.product] = true
+				t.Tags = append(t.Tags, p.product)
+			}
+		}
+		for _, cve := range cveRe.FindAllString(c.Statement, -1) {
+			cve = strings.ToUpper(cve)
+			if !cveSeen[cve] && len(t.CVEs) < 25 {
+				cveSeen[cve] = true
+				t.CVEs = append(t.CVEs, cve)
+			}
+		}
+	}
+
 	sort.Strings(t.Domains)
 	sort.Strings(t.Hosts)
 	sort.Strings(t.WebURLs)
+	sort.Strings(t.Tags)
+	sort.Strings(t.CVEs)
 	return t
 }
+
+// cveRe matches CVE identifiers in free text, e.g. CVE-2021-44228.
+var cveRe = regexp.MustCompile(`(?i)CVE-\d{4}-\d{4,7}`)
 
 // firstWordlistFile returns a content-discovery wordlist file that exists on the
 // host, or "" when none is found (then the playbook skips ffuf).

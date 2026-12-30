@@ -570,7 +570,7 @@ func TestRunPlaybookExecutesPhaseSteps(t *testing.T) {
 	eng := &Engine{Store: st, Cfg: config.Config{AllowToolExec: false}, Skills: skills.NewRegistry(),
 		Guard:  guard.Rules{DenyExecutables: guard.DefaultDenyExecutables},
 		Runner: func(*scope.Policy, []string) sandbox.Runner { return &fakeRunner{} }}
-	tg := eng.buildTargets(ctx, co.ID)
+	tg := eng.buildTargets(ctx, co.ID, task.ID)
 	if len(tg.Domains) != 1 || tg.Domains[0] != "example.com" {
 		t.Fatalf("buildTargets domains = %v, want [example.com]", tg.Domains)
 	}

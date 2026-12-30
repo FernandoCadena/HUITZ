@@ -89,3 +89,31 @@ func TestReconPlanExhaustive(t *testing.T) {
 		t.Errorf("no wordlist should mean no ffuf step, got:\n%s", j2)
 	}
 }
+
+func TestVulnTagsAndExploitCVEs(t *testing.T) {
+	tg := Targets{
+		WebURLs: []string{"https://example.com"},
+		Tags:    []string{"nginx", "WordPress", "nginx"}, // deduped + lowered
+		CVEs:    []string{"CVE-2021-44228", "cve-2017-5638"},
+	}
+	// vuln: nuclei focused by -tags
+	var v string
+	for _, s := range Plan(domain.PhaseVuln, tg, false) {
+		v += strings.Join(s.Argv, " ") + "\n"
+	}
+	if !strings.Contains(v, "nuclei -u https://example.com -jsonl -severity low,medium,high,critical -tags nginx,wordpress") {
+		t.Fatalf("expected tag-focused nuclei, got:\n%s", v)
+	}
+	// exploitation: nuclei -id with the CVEs
+	var e string
+	for _, s := range Plan(domain.PhaseExploit, tg, false) {
+		e += strings.Join(s.Argv, " ") + "\n"
+	}
+	if !strings.Contains(e, "nuclei -u https://example.com -jsonl -id cve-2021-44228,cve-2017-5638") {
+		t.Fatalf("expected CVE-id exploitation step, got:\n%s", e)
+	}
+	// no CVEs → no deterministic exploitation steps
+	if s := Plan(domain.PhaseExploit, Targets{WebURLs: []string{"https://x"}}, false); s != nil {
+		t.Fatalf("no CVEs should yield no exploit steps, got %v", s)
+	}
+}
