@@ -123,6 +123,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /tasks/{id}/auto-approve", s.protected(s.needTask(s.postAutoApprove)))
 	mux.HandleFunc("POST /tasks/{id}/say", s.protected(s.needTask(s.postDirective)))
 	mux.HandleFunc("POST /tasks/{id}/retry", s.protected(s.needTask(s.postRetryTask)))
+	mux.HandleFunc("POST /tasks/{id}/advance", s.protected(s.needTask(s.postAdvanceTaskPhase)))
 	mux.HandleFunc("POST /tasks/{id}/pause", s.protected(s.needTask(s.postPauseTask)))
 	mux.HandleFunc("POST /tasks/{id}/resume", s.protected(s.needTask(s.postResumeTask)))
 	mux.HandleFunc("POST /companies/{id}/pause", s.protected(s.needCompany(s.postPauseCompany)))

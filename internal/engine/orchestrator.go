@@ -45,6 +45,12 @@ func (e *Engine) runPlannerWorker(ctx context.Context, p *planner) error {
 			e.closeSessionIfDone(context.WithoutCancel(ctx), p.task.ID)
 			return nil
 		}
+		// Pick up an operator-forced phase change (the "force advance phase" button)
+		// so the planner dispatches workers for the new phase.
+		if t, err := e.Store.GetTask(ctx, p.task.ID); err == nil && t.Phase != "" && t.Phase != p.task.Phase {
+			p.task.Phase = t.Phase
+			p.turnsInPhase = 0
+		}
 		// Inject any pending operator steering ("chat") before deciding the next
 		// move, so the human can redirect the planner mid-run.
 		p.drainDirectives(ctx)

@@ -377,6 +377,12 @@
     </form>
     {{end}}
     {{if or (eq (printf "%s" .Data.Task.State) "running") (eq (printf "%s" .Data.Task.State) "blocked") (eq (printf "%s" .Data.Task.State) "pending")}}
+    {{if .Data.NextPhase}}
+    <form method="post" action="/tasks/{{.Data.Task.ID}}/advance" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" title="{{$.T "b.advance_hint"}}">{{$.T "b.advance_phase"}} → {{.Data.NextPhaseLabel}}</button>
+    </form>
+    {{end}}
     <form method="post" action="/tasks/{{.Data.Task.ID}}/pause" class="inline">
       <input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">{{$.T "b.pause_task"}}</button>
     </form>

@@ -966,6 +966,10 @@ type taskData struct {
 	Loot        []domain.Loot
 	Chain       []domain.ChainStep
 	FootholdDur string // time from task start to foothold ("" if not reached)
+	// NextPhase is the phase the "force advance" button would move to ("" at the
+	// last phase); NextPhaseLabel is its human label.
+	NextPhase      string
+	NextPhaseLabel string
 }
 
 // buildLLMActivity extracts the recent model traffic from the audit log and
@@ -1053,6 +1057,15 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 			retests[f.ID] = rs
 		}
 	}
+	curPhase := t.Phase
+	if curPhase == "" {
+		curPhase = domain.PhaseRecon
+	}
+	nextPhase := domain.NextPhase(curPhase)
+	nextPhaseLabel := ""
+	if nextPhase != "" {
+		nextPhaseLabel = domain.PhaseLabel(nextPhase)
+	}
 	coverage, _ := s.Store.ListCoverage(ctx, id)
 	deadEnds, _ := s.Store.ListDeadEnds(ctx, id)
 	loot, _ := s.Store.ListLoot(ctx, id)
@@ -1094,6 +1107,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		Conclusions: conclusions, Transitions: transitions, HasPendingApprovals: hasPending,
 		LLMActivity: llmActs, LLMWaiting: llmWaiting, LLMWaitSecs: llmWaitSecs, LLMLast: llmLast,
 		ConsoleTail: consoleTail, DeadEnds: deadEnds, Loot: loot, Chain: chain, FootholdDur: footholdDur(t),
+		NextPhase: string(nextPhase), NextPhaseLabel: nextPhaseLabel,
 	}})
 }
 
@@ -1524,6 +1538,42 @@ func (s *Server) postRetryTask(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("web: retry ended with error", "task", id, "err", err.Error())
 		}
 	}(t.Skills)
+	redirect(w, r, "/tasks/"+id)
+}
+
+// postAdvanceTaskPhase forces a task to the next methodology phase (or a given
+// one). The running loop picks the new phase up at its next turn. Operator control
+// for a run that is stuck analyzing and not moving to exploitation.
+func (s *Server) postAdvanceTaskPhase(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	t, err := s.Store.GetTask(r.Context(), id)
+	if err != nil {
+		s.renderError(w, r, http.StatusNotFound, "Task not found.")
+		return
+	}
+	from := t.Phase
+	if from == "" {
+		from = domain.PhaseRecon
+	}
+	to := domain.Phase(strings.ToLower(strings.TrimSpace(r.FormValue("to"))))
+	if to == "" {
+		to = domain.NextPhase(from) // default: the next phase
+	}
+	if to == "" || !domain.ValidPhase(to) {
+		s.renderError(w, r, http.StatusBadRequest, "No next phase to advance to.")
+		return
+	}
+	_, _ = s.Store.AddPhaseTransition(r.Context(), domain.PhaseTransition{
+		TaskID: id, From: from, To: to,
+		Rationale: "operator forced advance from the dashboard",
+		Plan:      "Operator decided this phase was done; act on what is known in " + domain.PhaseLabel(to) + ".",
+	})
+	if err := s.Store.SetTaskPhase(r.Context(), id, to); err != nil {
+		s.renderError(w, r, http.StatusInternalServerError, "Could not advance phase: "+err.Error())
+		return
+	}
+	_ = s.Store.Audit(r.Context(), domain.AuditEvent{CompanyID: t.CompanyID, TaskID: id,
+		Kind: "phase.operator_advance", Message: string(from) + " → " + string(to)})
 	redirect(w, r, "/tasks/"+id)
 }
 

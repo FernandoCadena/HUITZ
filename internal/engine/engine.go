@@ -432,6 +432,13 @@ func (a *agent) loop(ctx context.Context) error {
 			return nil // leave the operator-set state as-is (resumable if paused)
 		}
 
+		// Pick up an operator-forced phase change (the "force advance phase" button
+		// writes it to the store) at the turn boundary, so a stuck run can be steered
+		// into the next phase live.
+		if t, err := e.Store.GetTask(ctx, a.task.ID); err == nil && t.Phase != "" && t.Phase != a.task.Phase {
+			a.task.Phase = t.Phase
+		}
+
 		// When the phase changed (model- or auto-advanced), rebuild the system
 		// prompt so the methodology section and the ★ skill relevance track the
 		// new phase, and reset the per-phase turn counter.

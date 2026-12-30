@@ -61,6 +61,8 @@ var i18n = map[string][2]string{
 	"dash.engagements":   {"Engagements", "Compromisos"},
 	"dash.newengagement": {"New engagement", "Nuevo compromiso"},
 	"dash.footholds":     {"Footholds reached", "Footholds logrados"},
+	"b.advance_phase":    {"Force advance", "Forzar avance"},
+	"b.advance_hint":     {"Move this task to the next methodology phase now (it applies at the next turn).", "Mueve esta tarea a la siguiente fase de la metodología ahora (se aplica en el próximo turno)."},
 	"dash.intel":         {"CVE intel", "Intel CVE"},
 	"dash.intelresearch": {"CVE research (recent)", "Investigación CVE (reciente)"},
 	"dash.intelhint":     {"Automatic fingerprint→version→CVE lookups (tentative background intel — verify before acting).", "Búsquedas automáticas fingerprint→versión→CVE (intel tentativa de fondo — verifícala antes de actuar)."},
