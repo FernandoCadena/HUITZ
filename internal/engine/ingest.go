@@ -107,7 +107,7 @@ func (e *Engine) ingestCommand(ctx context.Context, companyID, taskID string, ph
 				continue
 			}
 		}
-		_, err := e.Store.UpsertFinding(ctx, domain.Finding{
+		saved, err := e.Store.UpsertFinding(ctx, domain.Finding{
 			CompanyID: companyID, TaskID: taskID, Title: f.Title,
 			Severity: domain.Severity(f.Severity), Summary: f.Summary,
 			Evidence: f.Evidence, CommandIDs: []string{cmd.ID}, State: domain.FindingProposed,
@@ -115,6 +115,7 @@ func (e *Engine) ingestCommand(ctx context.Context, companyID, taskID string, ph
 		})
 		if err == nil {
 			nf++
+			e.notifyFinding(ctx, companyID, taskID, saved)
 		}
 	}
 	if nf > 0 {

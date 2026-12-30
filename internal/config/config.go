@@ -134,6 +134,17 @@ type Config struct {
 	ThrottleMS       int
 	ThrottleJitterMS int
 
+	// Notifications: alert the operator when a task reaches a foothold or a
+	// high/critical finding lands. NotifyWebhook is a generic JSON POST target
+	// (Slack/Discord/Mattermost compatible). SMTP* enable email. All optional.
+	NotifyWebhook string
+	SMTPHost      string
+	SMTPPort      string
+	SMTPUser      string
+	SMTPPass      string
+	SMTPFrom      string
+	SMTPTo        string
+
 	// Orchestrator selects how the engine drives a task: "single" (one agent
 	// loop, the default) or "planner-worker" (a planner picks the next surface
 	// from the coverage frontier and dispatches a bounded worker to explore it).
@@ -311,6 +322,13 @@ func Load() (Config, error) {
 		AutoCVEResearch:     envBool("HUITZ_AUTO_CVE_RESEARCH", true),
 		ThrottleMS:          envInt("HUITZ_THROTTLE_MS", 0),
 		ThrottleJitterMS:    envInt("HUITZ_THROTTLE_JITTER_MS", 0),
+		NotifyWebhook:       strings.TrimSpace(os.Getenv("HUITZ_NOTIFY_WEBHOOK")),
+		SMTPHost:            strings.TrimSpace(os.Getenv("HUITZ_SMTP_HOST")),
+		SMTPPort:            env("HUITZ_SMTP_PORT", "587"),
+		SMTPUser:            strings.TrimSpace(os.Getenv("HUITZ_SMTP_USER")),
+		SMTPPass:            os.Getenv("HUITZ_SMTP_PASS"),
+		SMTPFrom:            strings.TrimSpace(os.Getenv("HUITZ_SMTP_FROM")),
+		SMTPTo:              strings.TrimSpace(os.Getenv("HUITZ_SMTP_TO")),
 		RunUser:             strings.TrimSpace(os.Getenv("HUITZ_RUN_USER")),
 		SandboxWrap:         strings.ToLower(env("HUITZ_SANDBOX_WRAP", "none")),
 		AllowPrefixes:       parsePrefixes(os.Getenv("HUITZ_ALLOW_PREFIXES")),

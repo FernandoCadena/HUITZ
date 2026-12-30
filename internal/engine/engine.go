@@ -27,6 +27,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/evidence"
 	"github.com/fernandocadena/huitz/internal/guard"
 	"github.com/fernandocadena/huitz/internal/llm"
+	"github.com/fernandocadena/huitz/internal/notify"
 	"github.com/fernandocadena/huitz/internal/oob"
 	"github.com/fernandocadena/huitz/internal/proxy"
 	"github.com/fernandocadena/huitz/internal/sandbox"
@@ -81,6 +82,10 @@ type Engine struct {
 	// Search, when set, gives the agent an open-internet knowledge lookup via the
 	// web_search tool (research, not scope-limited).
 	Search websearch.Searcher
+
+	// Notify, when set, alerts the operator on notable events (foothold reached,
+	// high/critical finding). Nil disables notifications.
+	Notify *notify.Notifier
 
 	// webPool caches the Pool built from the web-configured profiles, keyed by a
 	// signature of that list, so it is rebuilt only when the operator edits it —
@@ -933,5 +938,25 @@ func (e *Engine) markFoothold(ctx context.Context, task domain.Task) {
 	}
 	if err := e.Store.SetTaskFoothold(ctx, task.ID); err == nil {
 		e.audit(ctx, task, "task.foothold", "foothold reached", nil)
+		cname := ""
+		if c, err := e.Store.GetCompany(ctx, task.CompanyID); err == nil {
+			cname = c.Name
+		}
+		e.Notify.Send(notify.Event{Kind: "foothold", Title: task.Goal, Company: cname, TaskID: task.ID})
 	}
+}
+
+// notifyFinding alerts the operator when a high/critical finding is recorded.
+func (e *Engine) notifyFinding(ctx context.Context, companyID, taskID string, f domain.Finding) {
+	if e.Notify == nil {
+		return
+	}
+	if f.Severity != domain.SevHigh && f.Severity != domain.SevCritical {
+		return
+	}
+	cname := ""
+	if c, err := e.Store.GetCompany(ctx, companyID); err == nil {
+		cname = c.Name
+	}
+	e.Notify.Send(notify.Event{Kind: "finding", Severity: string(f.Severity), Title: f.Title, Company: cname, TaskID: taskID})
 }

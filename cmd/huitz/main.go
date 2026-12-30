@@ -24,6 +24,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/engine"
 	"github.com/fernandocadena/huitz/internal/evidence"
 	"github.com/fernandocadena/huitz/internal/llm"
+	"github.com/fernandocadena/huitz/internal/notify"
 	"github.com/fernandocadena/huitz/internal/oob"
 	"github.com/fernandocadena/huitz/internal/proxy"
 	"github.com/fernandocadena/huitz/internal/report"
@@ -151,6 +152,11 @@ func buildEngine(cfg config.Config, st *store.Store, reg *skills.Registry) (*eng
 	eng.Stream = stream.New()
 	eng.Search = websearch.New(websearch.Config{
 		Provider: cfg.SearchProvider, APIKey: cfg.SearchAPIKey, BaseURL: cfg.SearchURL,
+	})
+	eng.Notify = notify.New(notify.Config{
+		WebhookURL: cfg.NotifyWebhook,
+		SMTPHost:   cfg.SMTPHost, SMTPPort: cfg.SMTPPort, SMTPUser: cfg.SMTPUser,
+		SMTPPass: cfg.SMTPPass, SMTPFrom: cfg.SMTPFrom, SMTPTo: cfg.SMTPTo,
 	})
 	led, err := evidence.New(st, evidenceDir(cfg))
 	if err != nil {

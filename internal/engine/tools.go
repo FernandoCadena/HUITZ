@@ -704,6 +704,7 @@ func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (str
 		a.eng.markFoothold(ctx, a.task)
 	}
 	a.eng.audit(ctx, a.task, "finding.proposed", in.Title, map[string]string{"finding_id": f.ID, "severity": string(sev)})
+	a.eng.notifyFinding(ctx, a.task.CompanyID, a.task.ID, f)
 	msg := "finding recorded: " + f.ID
 	// Structural SAST→DAST link: confirm the SAST sink this dynamic finding proves.
 	if sink := strings.TrimSpace(in.Validates); sink != "" && f.Kind != domain.FindingSAST {
