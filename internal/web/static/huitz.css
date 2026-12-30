@@ -144,9 +144,10 @@ table.engtasks td:nth-child(5){width:8%}
 
 /* loot: Kind / Value / Source / Notes */
 table.t-loot td:nth-child(1){width:12%}
-table.t-loot td:nth-child(2){width:40%}
-table.t-loot td:nth-child(3){width:24%}
-table.t-loot td:nth-child(4){width:24%}
+table.t-loot td:nth-child(2){width:38%}
+table.t-loot td:nth-child(3){width:22%}
+table.t-loot td:nth-child(4){width:20%}
+table.t-loot td:nth-child(5){width:8%}
 
 /* LLM profiles: State/Name/Provider/Model/Roles/BaseURL/Key/Actions */
 table.t-profiles td:nth-child(1){width:7%}

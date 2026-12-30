@@ -742,6 +742,16 @@ type companyData struct {
 	Findings []domain.Finding
 	Skills   []skills.Skill
 	Agents   []domain.AgentProfile
+	// Loot aggregates credentials/secrets/paths harvested across all of the
+	// engagement's tasks, so the operator can reuse them and include them in the
+	// report without opening each task.
+	Loot []lootView
+}
+
+// lootView is one loot item with the task it came from, for the engagement view.
+type lootView struct {
+	domain.Loot
+	TaskID string
 }
 
 func (s *Server) getCompany(w http.ResponseWriter, r *http.Request) {
@@ -757,9 +767,24 @@ func (s *Server) getCompany(w http.ResponseWriter, r *http.Request) {
 	tasks, _ := s.Store.ListTasks(ctx, id)
 	findings, _ := s.Store.ListFindings(ctx, id)
 	agents, _ := s.Store.ListAgents(ctx)
+	// Aggregate loot across the engagement's tasks for a single credentials/secrets
+	// view (newest tasks first, bounded).
+	var loot []lootView
+	for _, t := range tasks {
+		ls, _ := s.Store.ListLoot(ctx, t.ID)
+		for _, l := range ls {
+			loot = append(loot, lootView{Loot: l, TaskID: t.ID})
+			if len(loot) >= 200 {
+				break
+			}
+		}
+		if len(loot) >= 200 {
+			break
+		}
+	}
 	s.render(w, r, "company", view{Title: c.Name, Data: companyData{
 		Company: c, Scope: scope, Assets: assets, Tasks: tasks, Findings: findings,
-		Skills: s.Skills.List(), Agents: agents,
+		Skills: s.Skills.List(), Agents: agents, Loot: loot,
 	}})
 }
 

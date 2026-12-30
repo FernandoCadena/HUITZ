@@ -344,6 +344,25 @@
       {{range .Data.Findings}}<li><span class="badge sev-{{.Severity}}">{{.Severity}}</span> <a href="/findings/{{.ID}}"><strong>{{.Title}}</strong></a> <span class="muted">{{.State}}</span></li>{{else}}<li class="muted">No findings yet.</li>{{end}}
     </ul>
   </section>
+
+  {{with .Data.Loot}}
+  <section class="panel">
+    <h2>{{$.T "task.loot"}} <span class="muted">({{len .}})</span></h2>
+    <p class="hint">{{$.T "loot.enghint"}}</p>
+    <table class="list t-loot">
+      <thead><tr><th>{{$.T "loot.kind"}}</th><th>{{$.T "loot.value"}}</th><th>{{$.T "loot.source"}}</th><th>{{$.T "col.detail"}}</th><th>{{$.T "col.time"}}</th></tr></thead>
+      <tbody>
+      {{range .}}<tr>
+        <td><span class="badge">{{.Kind}}</span></td>
+        <td><code class="codecell">{{.Value}}</code></td>
+        <td class="muted">{{.Source}}</td>
+        <td class="muted"><a href="/tasks/{{.TaskID}}">{{.Notes}}</a></td>
+        <td class="muted">{{fmtTime .CreatedAt}}</td>
+      </tr>{{end}}
+      </tbody>
+    </table>
+  </section>
+  {{end}}
 </main>
 {{template "foot" .}}
 </body></html>{{end}}
