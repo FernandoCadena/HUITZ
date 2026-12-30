@@ -1260,6 +1260,13 @@ func (a *agent) autoLookupExploits(ctx context.Context, statement string) int {
 	return a.eng.lookupExploits(ctx, a.task, a.runner, statement)
 }
 
+// isBackgroundIntel reports whether a conclusion statement was written by HUITZ's
+// own automatic CVE/exploit research (not by the agent). Progress/stall detection
+// must ignore these so the constant background stream does not mask a real stall.
+func isBackgroundIntel(stmt string) bool {
+	return strings.HasPrefix(stmt, "Web intel for ") || strings.HasPrefix(stmt, "Exploit-DB candidate ")
+}
+
 // pv is a fingerprinted product + major.minor version pair to research.
 type pv struct{ product, mm string }
 

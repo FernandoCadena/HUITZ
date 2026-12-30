@@ -143,7 +143,18 @@ const stallTurns = 4
 func (p *planner) progressCheck(ctx context.Context) string {
 	concl, _ := p.eng.Store.ListConclusions(ctx, p.task.ID)
 	finds, _ := p.eng.Store.ListFindings(ctx, p.task.CompanyID)
-	cur := len(concl) + len(finds)
+	// Count only REAL agent progress: findings plus conclusions that are not the
+	// background CVE/exploit research HUITZ writes on its own. Otherwise the
+	// automatic "Web intel for ..." / "Exploit-DB candidate ..." stream inflates the
+	// signal every turn and the stall detector never fires — so a phase that is
+	// actually stuck looks productive and the run never advances to exploitation.
+	real := len(finds)
+	for _, c := range concl {
+		if !isBackgroundIntel(c.Statement) {
+			real++
+		}
+	}
+	cur := real
 	if cur > p.lastSignals {
 		p.lastSignals = cur
 		p.stalled = 0
@@ -158,22 +169,32 @@ func (p *planner) progressCheck(ctx context.Context) string {
 	if phase == "" {
 		phase = domain.PhaseRecon
 	}
-	// In recon, a stall means the surface is mapped — move on to test it.
-	if phase == domain.PhaseRecon {
+	// In recon AND vuln-analysis, a stall means "stop analyzing, start acting":
+	// advance to the next phase (recon→vuln→exploitation) so the run reaches
+	// exploitation instead of looping on validation.
+	if phase == domain.PhaseRecon || phase == domain.PhaseVuln {
 		next := domain.NextPhase(phase)
 		if next != "" {
 			_, _ = p.eng.Store.AddPhaseTransition(ctx, domain.PhaseTransition{
 				TaskID: p.task.ID, From: phase, To: next,
-				Rationale: fmt.Sprintf("progress stalled: %d turns with no new truth/finding in recon — surface is mapped, moving to test it", stallTurns),
+				Rationale: fmt.Sprintf("progress stalled: %d turns with no new real finding/truth in %s — advancing to act on what is known", stallTurns, phase),
 				Plan:      autoAdvancePlan(next),
 			})
 			_ = p.eng.Store.SetTaskPhase(ctx, p.task.ID, next)
 			p.task.Phase = next
+			if next == domain.PhaseExploit {
+				p.eng.markFoothold(ctx, p.task)
+			}
 			p.turnsInPhase = 0
 			p.eng.audit(ctx, p.task, "phase.progress_advance", string(phase)+" → "+string(next), nil)
-			return "No new truths or findings for several turns in recon — the surface is mapped. Methodology advanced to " +
+			if phase == domain.PhaseRecon {
+				return "No new truths or findings for several turns in recon — the surface is mapped. Methodology advanced to " +
+					domain.PhaseLabel(next) + ". " + autoAdvancePlan(next) +
+					" Stop re-enumerating; start TESTING the mapped surface and the pending coverage-frontier items."
+			}
+			return "No new findings for several turns in vulnerability analysis — stop researching and START EXPLOITING. Methodology advanced to " +
 				domain.PhaseLabel(next) + ". " + autoAdvancePlan(next) +
-				" Stop re-enumerating; start TESTING the mapped surface and the pending coverage-frontier items."
+				" Take the validated CVEs / Exploit-DB candidates and the pending coverage items and attempt a working exploit to prove impact."
 		}
 	}
 	p.eng.audit(ctx, p.task, "progress.stalled", string(phase),
