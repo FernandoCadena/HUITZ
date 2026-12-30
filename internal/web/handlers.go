@@ -2159,6 +2159,49 @@ func (s *Server) getTaskStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// getDashboardStream emits a Server-Sent "changed" event whenever engagement
+// activity happens (polls a cheap ActivitySignal), so the dashboard refreshes
+// promptly without a blind timer. No per-task hub needed — it reflects global
+// activity the viewer is allowed to see.
+func (s *Server) getDashboardStream(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprint(w, ": connected\n\n")
+	flusher.Flush()
+
+	ctx := r.Context()
+	last, _ := s.Store.ActivitySignal(ctx)
+	tick := time.NewTicker(4 * time.Second)
+	defer tick.Stop()
+	keepalive := time.NewTicker(20 * time.Second)
+	defer keepalive.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-keepalive.C:
+			fmt.Fprint(w, ": keepalive\n\n")
+			flusher.Flush()
+		case <-tick.C:
+			sig, err := s.Store.ActivitySignal(ctx)
+			if err != nil || sig == last {
+				continue
+			}
+			last = sig
+			fmt.Fprint(w, "event: changed\ndata: {}\n\n")
+			flusher.Flush()
+		}
+	}
+}
+
 // ---- admin: user management ----
 
 type userRow struct {

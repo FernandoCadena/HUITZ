@@ -340,6 +340,19 @@ func (s *Store) Audit(ctx context.Context, e domain.AuditEvent) error {
 	return err
 }
 
+// ActivitySignal returns a cheap value that changes whenever engagement activity
+// happens: the number of audit events and the latest event time. The dashboard SSE
+// polls it to decide when to tell the browser to refresh, instead of a blind timer.
+func (s *Store) ActivitySignal(ctx context.Context) (string, error) {
+	var n int64
+	var last sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), MAX(at) FROM audit_events`).Scan(&n, &last)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d|%s", n, last.String), nil
+}
+
 func (s *Store) ListAudit(ctx context.Context, taskID string, limit int) ([]domain.AuditEvent, error) {
 	if limit <= 0 {
 		limit = 200

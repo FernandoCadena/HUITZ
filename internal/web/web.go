@@ -101,6 +101,7 @@ func (s *Server) Routes() http.Handler {
 
 	// App.
 	mux.HandleFunc("GET /{$}", s.protected(s.getDashboard))
+	mux.HandleFunc("GET /dashboard/stream", s.protected(s.getDashboardStream))
 	mux.HandleFunc("POST /companies", s.protected(s.postCompany))
 	mux.HandleFunc("POST /companies/{id}/source", s.protected(s.needCompany(s.postCompanySource)))
 	mux.HandleFunc("POST /companies/{id}/auth", s.protected(s.needCompany(s.postCompanyAuth)))
