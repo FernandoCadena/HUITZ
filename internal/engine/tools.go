@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math/rand"
 	"net/netip"
+	"net/url"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -452,6 +454,9 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 func (a *agent) runAllowed(ctx context.Context, in runToolInput, fields map[string]string) (string, control) {
 	argvStr := strings.Join(in.Argv, " ")
 	dkey := deadEndKey(in.Argv)
+	// OPSEC throttle: space out tool runs against the same host (min interval +
+	// jitter) so parallel work does not hammer a target or trip rate-limits/WAFs.
+	a.eng.throttleHost(ctx, argvTargetHost(in.Argv))
 	a.publishStream(stream.Event{Type: "command_start", Argv: argvStr})
 	req := sandbox.Request{TaskID: a.task.ID, IntentID: in.IntentID, Argv: in.Argv,
 		SkipScopeCheck: a.task.SkipScopePrecheck}
@@ -1258,6 +1263,71 @@ type edbResult struct {
 // writes are "Exploit-DB:" lines, which carry no product+version pair.
 func (a *agent) autoLookupExploits(ctx context.Context, statement string) int {
 	return a.eng.lookupExploits(ctx, a.task, a.runner, statement)
+}
+
+// throttleHost spaces out tool runs against the same host by ThrottleMS (plus up
+// to ThrottleJitterMS of jitter). It is a no-op when throttling is disabled or no
+// host is known. Best-effort OPSEC: it reduces burstiness against a target and
+// across parallel workers; it does not throttle a tool's own internal requests.
+func (e *Engine) throttleHost(ctx context.Context, host string) {
+	if host == "" || e.Cfg.ThrottleMS <= 0 {
+		return
+	}
+	base := time.Duration(e.Cfg.ThrottleMS) * time.Millisecond
+	e.throttleMu.Lock()
+	if e.throttleLast == nil {
+		e.throttleLast = map[string]time.Time{}
+	}
+	now := time.Now()
+	next := now
+	if last, ok := e.throttleLast[host]; ok {
+		if earliest := last.Add(base); earliest.After(next) {
+			next = earliest
+		}
+	}
+	if e.Cfg.ThrottleJitterMS > 0 {
+		next = next.Add(time.Duration(rand.Intn(e.Cfg.ThrottleJitterMS)) * time.Millisecond)
+	}
+	e.throttleLast[host] = next
+	wait := next.Sub(now)
+	e.throttleMu.Unlock()
+	if wait <= 0 {
+		return
+	}
+	select {
+	case <-time.After(wait):
+	case <-ctx.Done():
+	}
+}
+
+// argvTargetHost extracts the host a tool argv targets (from a URL argument, or a
+// bare hostname/IP), for per-host throttling. Returns "" when none is evident.
+func argvTargetHost(argv []string) string {
+	for _, a := range argv {
+		if strings.Contains(a, "://") {
+			if u, err := url.Parse(a); err == nil && u.Hostname() != "" {
+				return strings.ToLower(u.Hostname())
+			}
+		}
+	}
+	for i, a := range argv {
+		if i == 0 || a == "" || strings.HasPrefix(a, "-") || strings.ContainsAny(a, "/ ") {
+			continue // skip the program, flags, paths
+		}
+		if _, err := netip.ParseAddr(a); err == nil {
+			return strings.ToLower(a)
+		}
+		switch {
+		case strings.HasSuffix(a, ".txt"), strings.HasSuffix(a, ".lst"),
+			strings.HasSuffix(a, ".json"), strings.HasSuffix(a, ".xml"),
+			strings.HasSuffix(a, ".html"), strings.HasSuffix(a, ".conf"):
+			continue // a filename, not a host
+		}
+		if strings.Contains(a, ".") {
+			return strings.ToLower(a)
+		}
+	}
+	return ""
 }
 
 // isBackgroundIntel reports whether a conclusion statement was written by HUITZ's

@@ -127,6 +127,13 @@ type Config struct {
 	// records as conclusions.
 	AutoCVEResearch bool
 
+	// ThrottleMS is the minimum milliseconds between tool runs against the SAME host
+	// (0 = off). ThrottleJitterMS adds up to that many random extra milliseconds, so
+	// requests are spaced and jittered — OPSEC: avoids hammering a target or tripping
+	// rate-limits/WAFs, especially with parallel workers.
+	ThrottleMS       int
+	ThrottleJitterMS int
+
 	// Orchestrator selects how the engine drives a task: "single" (one agent
 	// loop, the default) or "planner-worker" (a planner picks the next surface
 	// from the coverage frontier and dispatches a bounded worker to explore it).
@@ -302,6 +309,8 @@ func Load() (Config, error) {
 		Privileged:          envBool("HUITZ_PRIVILEGED", false),
 		AutoScopeSubdomains: envBool("HUITZ_AUTOSCOPE_SUBDOMAINS", true),
 		AutoCVEResearch:     envBool("HUITZ_AUTO_CVE_RESEARCH", true),
+		ThrottleMS:          envInt("HUITZ_THROTTLE_MS", 0),
+		ThrottleJitterMS:    envInt("HUITZ_THROTTLE_JITTER_MS", 0),
 		RunUser:             strings.TrimSpace(os.Getenv("HUITZ_RUN_USER")),
 		SandboxWrap:         strings.ToLower(env("HUITZ_SANDBOX_WRAP", "none")),
 		AllowPrefixes:       parsePrefixes(os.Getenv("HUITZ_ALLOW_PREFIXES")),

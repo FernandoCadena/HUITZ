@@ -93,6 +93,11 @@ type Engine struct {
 	// run (key "taskID|product|mm"), so the same fingerprint is not researched twice
 	// whether it came from recon output or a recorded conclusion.
 	cveResearched sync.Map
+
+	// throttleMu guards throttleLast, the last tool-run time per host, used by the
+	// OPSEC per-host throttle.
+	throttleMu   sync.Mutex
+	throttleLast map[string]time.Time
 }
 
 // New builds an Engine with default wiring from config.

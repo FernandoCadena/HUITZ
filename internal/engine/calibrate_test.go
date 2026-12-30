@@ -1,6 +1,9 @@
 package engine
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestEnsureFuzzCalibration(t *testing.T) {
 	// plain FUZZ run → -ac injected
@@ -25,3 +28,20 @@ func TestEnsureFuzzCalibration(t *testing.T) {
 		t.Fatalf("no FUZZ, no change")
 	}
 }
+
+func TestArgvTargetHost(t *testing.T) {
+	cases := map[string]string{
+		"ffuf -u https://api.example.com/FUZZ -w /w.txt": "api.example.com",
+		"nmap -sV -Pn 10.0.0.5":                          "10.0.0.5",
+		"whatweb example.com":                            "example.com",
+		"gobuster dir -w /usr/share/common.txt":          "", // only a wordlist path
+		"nikto -host http://site.test:8080/":             "site.test",
+	}
+	for argv, want := range cases {
+		if got := argvTargetHost(splitArgs(argv)); got != want {
+			t.Errorf("argvTargetHost(%q) = %q, want %q", argv, got, want)
+		}
+	}
+}
+
+func splitArgs(s string) []string { return strings.Fields(s) }
