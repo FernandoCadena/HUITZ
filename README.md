@@ -97,6 +97,27 @@ cmd/huitz ── API HTTP (JSON, bearer token)
 1. **Scope** — cada acción se valida contra dominios/CIDR autorizados; la
    *never-list* (loopback, link-local/metadata, RFC1918, …) gana siempre, aun
    si el operador equivoca una regla. Una empresa sin scope no corre.
+
+   > **Metadata de nube (169.254.169.254) y las skills `cloud-*`.** La never-list
+   > bloquea que **HUITZ se conecte directamente** a la IP de metadatos (IMDS) y a
+   > rangos link-local/internos **desde su propia máquina** — porque eso leería las
+   > credenciales de nube del *host donde corre HUITZ*, no las del objetivo:
+   > auto-compromiso y falso positivo garantizado. **No** estorba al testing de nube,
+   > que se hace de otra forma:
+   > - **SSRF a IMDS:** el payload con `169.254.169.254` se envía al **target**; la
+   >   prueba es la respuesta del target o un **callback OOB** (`internal/oob`). La IP
+   >   viaja como dato en el payload, no como una conexión de HUITZ, así que **no** la
+   >   bloquea la never-list.
+   > - **Auditoría cloud (AWS/Azure/GCP):** con credenciales **autorizadas** del
+   >   operador contra las **APIs públicas** del proveedor (`*.amazonaws.com`,
+   >   `*.googleapis.com`, …), que sí son alcanzables. Ahí operan `offensive-cloud`,
+   >   `cloud-and-infra-security`, etc.
+   > - **Post-explotación:** si ya hay RCE en el target, el comando que lee la metadata
+   >   corre **en el target** (su contexto/IMDS), no en HUITZ.
+   >
+   > En resumen: el bloqueo protege a HUITZ y evita falsos positivos; el pentest de
+   > nube real pasa por el target o por las APIs del proveedor. Por eso la entrada
+   > de la never-list **no se quita**.
 2. **Guard** — `deny` (clases fuera de charter: destrucción, DoS, mass-targeting)
    es inapelable; `allow` solo por prefijo de argv bendecido; todo lo demás va a
    **aprobación humana**.

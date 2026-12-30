@@ -213,6 +213,13 @@ HUITZ_LLM_POOL='[
     <li><strong>Scope:</strong> agrega reglas <code>domain</code> (ej. <code>example.com</code> o
       <code>*.example.com</code> para incluir subdominios) o <code>cidr</code>. La
       <em>never-list</em> (loopback, RFC1918, metadata 169.254.169.254…) siempre gana.</li>
+    <li><strong>Metadata de nube y skills cloud:</strong> la never-list bloquea que
+      <em>HUITZ</em> toque <code>169.254.169.254</code> directamente (leería tus propias
+      credenciales de nube → auto-compromiso y falso positivo), pero <em>no</em> impide el
+      testing de nube. Para <strong>SSRF a IMDS</strong>, el payload con esa IP se manda al
+      <em>target</em> y la prueba es su respuesta o un <strong>callback OOB</strong>. Para
+      <strong>auditar AWS/Azure/GCP</strong>, usa credenciales autorizadas contra las APIs
+      públicas del proveedor. No se quita de la never-list.</li>
     <li><strong>Source code (SAST):</strong> ruta a un árbol de código autorizado en el host.
       Si lo pones, cada task puede activar una <strong>revisión de código</strong> previa
       que dirige el pentest dinámico (DAST) hacia sinks reales.</li>
