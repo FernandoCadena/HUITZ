@@ -33,15 +33,32 @@ type domainRule struct {
 	wildcard bool
 }
 
-// DefaultNever are ranges no engagement may ever reach: loopback, link-local
-// (incl. cloud metadata 169.254.169.254), private RFC1918 / ULA, and
-// unspecified. They are enforced regardless of scope rules.
-var DefaultNever = []string{
+// DefaultNever is the default never-list: loopback, link-local (incl. cloud
+// metadata 169.254.169.254), unspecified, and private RFC1918 / ULA. It is the
+// union of alwaysNever + privateNever and applies unless an authorized internal
+// engagement opts into private ranges (see CompileOpts / HUITZ_ALLOW_PRIVATE_RANGES);
+// even then, alwaysNever still holds.
+var DefaultNever = append(append([]string{}, alwaysNever...), privateNever...)
+
+// alwaysNever are ranges that are blocked UNCONDITIONALLY, even for an authorized
+// internal engagement: loopback, link-local (incl. cloud metadata 169.254.169.254)
+// and the unspecified address. Reaching these from HUITZ's own host would hit
+// HUITZ itself or read the operator's own cloud credentials — self-compromise and
+// guaranteed false positives, never the target. These are non-negotiable.
+var alwaysNever = []string{
 	"127.0.0.0/8", "::1/128",
 	"169.254.0.0/16", "fe80::/10",
+	"0.0.0.0/8", "::/128",
+}
+
+// privateNever are the RFC1918 / ULA private ranges. They are blocked by default
+// (external engagement: never wander into internal infra), but an AUTHORIZED
+// internal pentest legitimately targets these — HUITZ_ALLOW_PRIVATE_RANGES=1 (or a
+// task's internal mode) drops them from the never-list so a 10.x/192.168.x/172.16.x
+// target can be scoped. alwaysNever still applies.
+var privateNever = []string{
 	"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
 	"fc00::/7",
-	"0.0.0.0/8", "::/128",
 }
 
 // Compile builds a Policy from a company's scope rules plus the never-list.
@@ -54,6 +71,14 @@ func Compile(rules []domain.ScopeRule, extraNever []string) (*Policy, error) {
 // that are always reachable for queries (not targets). Each entry matches the
 // host and its subdomains (archive.org covers web.archive.org).
 func CompileWithUtility(rules []domain.ScopeRule, extraNever, utility []string) (*Policy, error) {
+	return CompileOpts(rules, extraNever, utility, false)
+}
+
+// CompileOpts is CompileWithUtility plus allowPrivate: when true, the RFC1918 / ULA
+// private ranges are NOT added to the never-list, so an AUTHORIZED internal pentest
+// can scope a private target (10.x, 172.16.x, 192.168.x). loopback and
+// link-local/metadata (alwaysNever) stay blocked regardless.
+func CompileOpts(rules []domain.ScopeRule, extraNever, utility []string, allowPrivate bool) (*Policy, error) {
 	p := &Policy{}
 	for _, u := range utility {
 		u = strings.ToLower(strings.TrimSpace(u))
@@ -76,7 +101,12 @@ func CompileWithUtility(rules []domain.ScopeRule, extraNever, utility []string) 
 			return nil, fmt.Errorf("scope rule %s: unknown kind %q", r.ID, r.Kind)
 		}
 	}
-	for _, c := range append(append([]string{}, DefaultNever...), extraNever...) {
+	never := append([]string{}, alwaysNever...)
+	if !allowPrivate {
+		never = append(never, privateNever...)
+	}
+	never = append(never, extraNever...)
+	for _, c := range never {
 		pfx, err := netip.ParsePrefix(strings.TrimSpace(c))
 		if err != nil {
 			return nil, fmt.Errorf("never-list: invalid cidr %q: %w", c, err)

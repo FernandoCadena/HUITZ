@@ -220,6 +220,10 @@ HUITZ_LLM_POOL='[
       <em>target</em> y la prueba es su respuesta o un <strong>callback OOB</strong>. Para
       <strong>auditar AWS/Azure/GCP</strong>, usa credenciales autorizadas contra las APIs
       públicas del proveedor. No se quita de la never-list.</li>
+    <li><strong>Pentest interno (IPs privadas):</strong> por defecto la never-list bloquea
+      <code>10.x</code>, <code>172.16.x</code> y <code>192.168.x</code> (engagement externo).
+      Para un interno autorizado, arranca con <code>HUITZ_ALLOW_PRIVATE_RANGES=1</code> y
+      agrega el target privado al scope. loopback y metadata siguen bloqueados.</li>
     <li><strong>Source code (SAST):</strong> ruta a un árbol de código autorizado en el host.
       Si lo pones, cada task puede activar una <strong>revisión de código</strong> previa
       que dirige el pentest dinámico (DAST) hacia sinks reales.</li>

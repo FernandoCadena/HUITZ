@@ -127,6 +127,13 @@ type Config struct {
 	// records as conclusions.
 	AutoCVEResearch bool
 
+	// AllowPrivateRanges drops the RFC1918 / ULA private ranges from the never-list
+	// so an AUTHORIZED INTERNAL pentest can scope a private target (10.x, 172.16.x,
+	// 192.168.x). Default false (external engagement). loopback and
+	// link-local/cloud-metadata stay blocked regardless. Set only for internal
+	// engagements you are authorized to test.
+	AllowPrivateRanges bool
+
 	// ThrottleMS is the minimum milliseconds between tool runs against the SAME host
 	// (0 = off). ThrottleJitterMS adds up to that many random extra milliseconds, so
 	// requests are spaced and jittered — OPSEC: avoids hammering a target or tripping
@@ -320,6 +327,7 @@ func Load() (Config, error) {
 		Privileged:          envBool("HUITZ_PRIVILEGED", false),
 		AutoScopeSubdomains: envBool("HUITZ_AUTOSCOPE_SUBDOMAINS", true),
 		AutoCVEResearch:     envBool("HUITZ_AUTO_CVE_RESEARCH", true),
+		AllowPrivateRanges:  envBool("HUITZ_ALLOW_PRIVATE_RANGES", false),
 		ThrottleMS:          envInt("HUITZ_THROTTLE_MS", 0),
 		ThrottleJitterMS:    envInt("HUITZ_THROTTLE_JITTER_MS", 0),
 		NotifyWebhook:       strings.TrimSpace(os.Getenv("HUITZ_NOTIFY_WEBHOOK")),

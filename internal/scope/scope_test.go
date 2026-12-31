@@ -202,3 +202,33 @@ func TestAllowDiscoveredHost(t *testing.T) {
 		t.Fatal("wildcard already covers subdomains")
 	}
 }
+
+func TestAllowPrivateRangesOptIn(t *testing.T) {
+	rules := []domain.ScopeRule{{Kind: "cidr", Value: "10.59.1.0/24"}}
+	// default: private target blocked by never-list even if scoped
+	def, err := CompileOpts(rules, nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if def.AllowHost("10.59.1.108").Allowed {
+		t.Fatal("private target must be blocked by default")
+	}
+	// internal mode: private target allowed
+	intl, err := CompileOpts(rules, nil, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !intl.AllowHost("10.59.1.108").Allowed {
+		t.Fatal("private target should be allowed with allowPrivate + scope rule")
+	}
+	// but metadata / loopback stay blocked even in internal mode
+	for _, ip := range []string{"169.254.169.254", "127.0.0.1"} {
+		if intl.AllowHost(ip).Allowed {
+			t.Fatalf("%s must stay blocked even in internal mode", ip)
+		}
+	}
+	// and a private IP NOT in scope is still refused (scope still applies)
+	if intl.AllowHost("192.168.1.5").Allowed {
+		t.Fatal("private IP outside scope must still be refused")
+	}
+}

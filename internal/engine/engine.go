@@ -298,7 +298,7 @@ func (e *Engine) Run(ctx context.Context, taskID string, enabledSkills []string)
 		_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskFailed, "scope: "+err.Error())
 		return err
 	}
-	policy, err := scope.CompileWithUtility(rules, nil, e.Cfg.ReconHosts)
+	policy, err := scope.CompileOpts(rules, nil, e.Cfg.ReconHosts, e.Cfg.AllowPrivateRanges)
 	if err != nil {
 		_ = e.Store.UpdateTaskState(ctx, taskID, domain.TaskFailed, "compile scope: "+err.Error())
 		return fmt.Errorf("compile scope: %w", err)

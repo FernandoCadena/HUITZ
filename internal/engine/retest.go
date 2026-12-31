@@ -44,7 +44,7 @@ func (e *Engine) Retest(ctx context.Context, findingID, by string) (domain.Retes
 	if err != nil {
 		return e.failRetest(ctx, task, rt, "scope: "+err.Error())
 	}
-	policy, err := scope.CompileWithUtility(rules, nil, e.Cfg.ReconHosts)
+	policy, err := scope.CompileOpts(rules, nil, e.Cfg.ReconHosts, e.Cfg.AllowPrivateRanges)
 	if err != nil || policy.Empty() {
 		return e.failRetest(ctx, task, rt, "no usable scope for retest")
 	}
