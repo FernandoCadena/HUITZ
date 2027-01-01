@@ -365,7 +365,8 @@ curl -s -XPOST localhost:8799/api/approvals/&lt;id&gt;/decide -H "$TOK" -d '{"ap
     <tr><td><code>tool execution is disabled</code></td><td><code>HUITZ_ALLOW_TOOL_EXEC=1</code> en la config y reinicia.</td></tr>
     <tr><td><code>subfinder not found</code> / tool faltante</td><td><code>sudo ./deploy/install-kali.sh --arsenal</code>, o instala la tool; verifica con <code>huitz doctor</code>.</td></tr>
     <tr><td>Un worker roto bloquea el run</td><td>Ya hay fallback a otro perfil sano; corrige el modelo/clave del worker o deshabilítalo.</td></tr>
-    <tr><td>Se queda en recon</td><td>El auto-chequeo de progreso avanza solo tras varios turnos sin hallazgos; verifica que el planner tenga un modelo que funcione.</td></tr>
+    <tr><td>Se queda en recon</td><td>El auto-chequeo de progreso avanza solo tras varios turnos sin hallazgos; verifica que el planner tenga un modelo que funcione. También puedes <strong>forzar avance de fase</strong> desde la tarea.</td></tr>
+    <tr><td><code>lookup api.anthropic.com … no such host</code></td><td><strong>DNS del Kali</strong>, no un bug. Típico con <strong>VPN en el host + VM en NAT</strong>. En el Kali: <code>ping -c1 1.1.1.1</code> y <code>getent hosts api.anthropic.com</code>. Si es solo DNS, fija un resolver público con <code>nmcli … ipv4.dns "1.1.1.1 8.8.8.8"</code>. Si falla el ping, conecta la VPN <em>primero</em> y reinicia la red de VMware (Fusion: <code>services.sh --stop/--start</code>), o permite tráfico LAN en la VPN, o usa <strong>Bridged</strong> (si el target no está detrás de la VPN). <strong>Alternativa offline:</strong> usa un <strong>modelo local</strong> (Ollama <code>http://127.0.0.1:11434</code>) y el motor no necesita internet.</td></tr>
   </table>
 
   <h2 id="idioma">18. Idioma EN/ES</h2>

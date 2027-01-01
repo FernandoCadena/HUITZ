@@ -290,6 +290,61 @@ huitz report "$CO" --format html --out informe.html   # o desde la CLI
 | `HUITZ_DEFAULT_USER` | `kd3n4` | Operador sembrado en el primer arranque |
 | `HUITZ_DEFAULT_PASS` | `kd3n4` | Contraseña inicial (debe cambiarse al entrar) |
 
+## Solución de problemas: red/DNS (VPN + VMware NAT) y modelo local
+
+Si el motor falla con un error como
+`dial tcp: lookup api.anthropic.com on 192.168.2.2:53: no such host`, **no es un
+bug de HUITZ**: es **DNS/ruteo del Kali**. Las llamadas al LLM salen por la red del
+SO (no por el proxy de scope), así que es el resolver del VM el que no resuelve.
+
+Es típico con **VPN en el host (macOS) + VM en modo NAT**: la NAT de VMware
+(`vmnet8`) sale por la interfaz del host; cuando la VPN toma la ruta por defecto, el
+forwarder DNS del NAT (`192.168.2.2`) se queda apuntando a lo viejo, o la VPN
+bloquea el subnet del NAT.
+
+**Diagnóstico (en el Kali):** separa DNS de ruteo.
+
+```bash
+ping -c1 1.1.1.1            # ¿hay ruta a internet?
+getent hosts api.anthropic.com   # ¿resuelve DNS?
+```
+
+- `ping` OK pero `getent` falla → **solo DNS**: fija un resolver público.
+
+  ```bash
+  sudo nmcli con mod "$(nmcli -t -f NAME con show --active | head -1)" \
+    ipv4.ignore-auto-dns yes ipv4.dns "1.1.1.1 8.8.8.8" \
+    && sudo nmcli con up "$(nmcli -t -f NAME con show --active | head -1)"
+  ```
+
+- `ping` también falla → la **VPN no rutea el NAT**. En el **macOS**: conecta la VPN
+  **primero** y luego **reinicia la red de VMware** para que `vmnet8` tome la ruta/DNS
+  nuevos (VMware Fusion):
+
+  ```bash
+  sudo "/Applications/VMware Fusion.app/Contents/Library/services/services.sh" --stop
+  sudo "/Applications/VMware Fusion.app/Contents/Library/services/services.sh" --start
+  ```
+
+  O permite **tráfico LAN/local** en el cliente VPN (añade `192.168.2.0/24` al
+  split-tunnel, desactiva el kill-switch). Si **no** necesitas que el VM pase por la
+  VPN, usa el adaptador en **Bridged**. Ojo: si tu target interno vive **detrás de la
+  VPN**, deja **NAT** (el VM hereda la VPN del host) y arregla solo el DNS.
+
+**Fallback recomendado para engagements internos sin internet estable: modelo
+local.** Así HUITZ no depende de resolver `api.anthropic.com` y la VPN queda solo
+para alcanzar el target:
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull qwen2.5:14b
+ollama serve &
+```
+
+En **Settings → LLM**: provider `ollama`, Base URL `http://127.0.0.1:11434`, modelo
+`qwen2.5:14b` (o el que bajes). El motor corre **offline**; `searchsploit` y `nuclei`
+siguen locales (solo la investigación de CVEs por web queda sin internet).
+
 ## SAST previo al pentest
 
 Si configuras `HUITZ_SOURCE_DIR` con un **código fuente autorizado**, el agente
