@@ -280,12 +280,77 @@ func (a *argvField) UnmarshalJSON(b []byte) error {
 	return fmt.Errorf("argv must be a string array or a command string")
 }
 
-// normalizeArgv splits a single element that is actually a full command line.
+// interpCRe matches a stringified "shell, -c, <script>" so we can recover the
+// script whole (it may contain commas/brackets) instead of mis-splitting it.
+var interpCRe = regexp.MustCompile(`(?s)^(bash|sh|zsh|dash|ash)\s*,\s*-c\s*,\s*(.*)$`)
+
+// normalizeArgv turns a mis-formatted single-element argv into a proper list.
+// Weak models sometimes pass the argv as ONE string that is actually a whole
+// command line ("nmap -sV host") or, worse, a stringified array
+// ("[bash, -c, <script>]") — the latter made argv[0] become "[bash," and failed
+// preflight with a confusing "bash is not installed". This recovers both.
 func normalizeArgv(arr []string) []string {
-	if len(arr) == 1 && strings.ContainsAny(arr[0], " \t") {
-		return splitArgv(arr[0])
+	if len(arr) != 1 {
+		return arr
+	}
+	s := strings.TrimSpace(arr[0])
+	// Stringified array: "[bash, -c, ...]" / "[nmap, -sV, host]".
+	if len(s) >= 2 && strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") {
+		inner := strings.TrimSpace(s[1 : len(s)-1])
+		// Keep an interpreter's -c script intact (it may contain commas).
+		if m := interpCRe.FindStringSubmatch(inner); m != nil {
+			return []string{m[1], "-c", unquoteArg(strings.TrimSpace(m[2]))}
+		}
+		if parts := splitStringifiedArray(inner); len(parts) > 0 {
+			return parts
+		}
+	}
+	if strings.ContainsAny(s, " \t") {
+		return splitArgv(s)
 	}
 	return arr
+}
+
+// unquoteArg strips one layer of matching surrounding quotes.
+func unquoteArg(s string) string {
+	if len(s) >= 2 {
+		if (s[0] == '\'' && s[len(s)-1] == '\'') || (s[0] == '"' && s[len(s)-1] == '"') {
+			return s[1 : len(s)-1]
+		}
+	}
+	return s
+}
+
+// splitStringifiedArray splits a printed list body ("a, -b, 'c d'") on top-level
+// commas (ignoring commas inside quotes) and unquotes each element.
+func splitStringifiedArray(s string) []string {
+	var out []string
+	var cur strings.Builder
+	var inSingle, inDouble bool
+	flush := func() {
+		v := unquoteArg(strings.TrimSpace(cur.String()))
+		if v != "" {
+			out = append(out, v)
+		}
+		cur.Reset()
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\'' && !inDouble:
+			inSingle = !inSingle
+			cur.WriteByte(c)
+		case c == '"' && !inSingle:
+			inDouble = !inDouble
+			cur.WriteByte(c)
+		case c == ',' && !inSingle && !inDouble:
+			flush()
+		default:
+			cur.WriteByte(c)
+		}
+	}
+	flush()
+	return out
 }
 
 // splitArgv splits a command line into argv, honoring single and double quotes
