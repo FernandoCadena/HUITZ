@@ -237,7 +237,7 @@ if [[ $ARSENAL -eq 1 ]]; then
                checksec:checksec ropgadget:ROPgadget binutils:strings \
                spiderfoot:spiderfoot recon-ng:recon-ng sherlock:sherlock \
                ffuf:ffuf feroxbuster:feroxbuster wafw00f:wafw00f amass:amass \
-               subfinder:subfinder katana:katana gau:gau \
+               subfinder:subfinder katana:katana gau:gau httpx-toolkit:httpx-toolkit \
                trivy:trivy; do
     pkg="${entry%%:*}"; bin="${entry##*:}"
     if command -v "$bin" >/dev/null 2>&1; then

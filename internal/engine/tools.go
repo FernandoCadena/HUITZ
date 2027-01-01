@@ -362,6 +362,16 @@ func (a *agent) doRunTool(ctx context.Context, input json.RawMessage) (string, c
 		_ = a.eng.Store.RecordDeadEnd(ctx, a.task.ID, dkey, "argv[0] is a target, not a program")
 		return "argv[0] is '" + prog + "', which is a target, not a program. Put the TOOL first and the target as an argument, e.g. [\"httpx\",\"" + prog + "\"] or [\"curl\",\"-I\",\"" + prog + "\"].", ctrlContinue
 	}
+	// On Kali the ProjectDiscovery httpx ships as `httpx-toolkit`; a bare `httpx`
+	// there is the unrelated Python HTTP client (usage "httpx [OPTIONS] URL") that
+	// rejects -title/-silent/-l/... and fails every recon probe. Transparently use
+	// httpx-toolkit when it is installed, so both the playbook and the model's own
+	// `httpx` calls hit the right binary.
+	if baseExe(in.Argv[0]) == "httpx" && tools.Present("httpx-toolkit") {
+		in.Argv[0] = "httpx-toolkit"
+		dkey = deadEndKey(in.Argv)
+		a.eng.audit(ctx, a.task, "tool.httpx_toolkit", "using httpx-toolkit (ProjectDiscovery) instead of httpx", nil)
+	}
 	// Preflight: the program must actually be installed on this host. This turns
 	// the weak-model habit of inventing tools (crt.sh, dnsx when absent, …) into
 	// a precise, corrective message instead of an opaque exit 127, and names an
