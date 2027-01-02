@@ -26,6 +26,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/domain"
 	"github.com/fernandocadena/huitz/internal/evidence"
 	"github.com/fernandocadena/huitz/internal/guard"
+	"github.com/fernandocadena/huitz/internal/itztli"
 	"github.com/fernandocadena/huitz/internal/llm"
 	"github.com/fernandocadena/huitz/internal/notify"
 	"github.com/fernandocadena/huitz/internal/oob"
@@ -93,6 +94,10 @@ type Engine struct {
 	webPoolMu  sync.Mutex
 	webPoolSig string
 	webPoolVal *llm.Pool
+
+	// Itztli, when set, talks to an ITZTLI endpoint manager for
+	// post-exploitation command execution on compromised hosts.
+	Itztli *itztli.Client
 
 	// cveResearched dedups CVE/exploit research per task+product+version across the
 	// run (key "taskID|product|mm"), so the same fingerprint is not researched twice

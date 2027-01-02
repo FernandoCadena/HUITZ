@@ -191,6 +191,25 @@ func buildToolSpecs() []llm.ToolSpec {
 			Schema:      obj(map[string]any{"query": str, "max": map[string]any{"type": "integer"}}, "query"),
 		},
 		{
+			Name:        "itztli_list_devices",
+			Description: "List online devices/agents managed by ITZTLI endpoint manager. Use this to discover compromised hosts available for post-exploitation (privesc, lateral movement, loot). Filter by status (online/offline), os (linux/darwin/windows) or tag. Only available when ITZTLI is configured.",
+			Schema:      obj(map[string]any{"status": str, "os": str, "tag": str}),
+		},
+		{
+			Name:        "itztli_exec",
+			Description: "Execute a command on a compromised endpoint via ITZTLI agent. REQUIRES OPERATOR APPROVAL — this runs arbitrary commands on the target. Provide the device_id (from itztli_list_devices), the command to run, and optional timeout_sec (default 300). Returns a command ID to poll with itztli_get_result. Only for post-exploitation phases (exploitation, lateral-movement, privesc).",
+			Schema: obj(map[string]any{
+				"device_id":   str,
+				"command":     str,
+				"timeout_sec": map[string]any{"type": "integer"},
+			}, "device_id", "command"),
+		},
+		{
+			Name:        "itztli_get_result",
+			Description: "Poll the result of a command sent via itztli_exec. Returns status (queued/sent/completed/failed/timeout/cancelled/lost), exit_code, stdout, stderr. Keep polling until status is terminal.",
+			Schema:      obj(map[string]any{"command_id": map[string]any{"type": "integer"}}, "command_id"),
+		},
+		{
 			Name:        "ask_operator",
 			Description: "Pause and ask the operator a question when you genuinely need a human decision, a credential hint, or a clarification that changes what you do next — not for routine progress. The task blocks until the operator answers; their answer is injected back when the task resumes. Use sparingly.",
 			Schema:      obj(map[string]any{"question": str}, "question"),
@@ -241,6 +260,12 @@ func (a *agent) dispatch(ctx context.Context, tc llm.ToolCall) (string, control)
 		return a.doRecordLoot(ctx, tc.Input)
 	case "record_chain_step":
 		return a.doRecordChainStep(ctx, tc.Input)
+	case "itztli_list_devices":
+		return a.doItztliListDevices(ctx, tc.Input)
+	case "itztli_exec":
+		return a.doItztliExec(ctx, tc.Input)
+	case "itztli_get_result":
+		return a.doItztliGetResult(ctx, tc.Input)
 	case "complete":
 		var in struct {
 			Summary string `json:"summary"`

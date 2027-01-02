@@ -165,6 +165,11 @@ var catalog = []Tool{
 	// ---- C2 / adversary simulation ----
 	{Name: "sliver", Phase: PhaseExploit, Summary: "Sliver C2 client", Offensive: true},
 
+	// ---- ITZTLI endpoint manager (post-exploitation command channel) ----
+	{Name: "itztli_list_devices", Phase: PhasePost, Summary: "ITZTLI: list online agents/endpoints for lateral movement", SafePrefixes: [][]string{{"itztli_list_devices"}}},
+	{Name: "itztli_exec", Phase: PhasePost, Summary: "ITZTLI: execute command on compromised endpoint (operator approval required)", Offensive: true},
+	{Name: "itztli_get_result", Phase: PhasePost, Summary: "ITZTLI: poll command result from ITZTLI agent", SafePrefixes: [][]string{{"itztli_get_result"}}},
+
 	// ---- utilities ----
 	{Name: "curl", Phase: PhaseUtility, Summary: "HTTP client", SafePrefixes: [][]string{{"curl"}}},
 	{Name: "openssl", Phase: PhaseUtility, Summary: "TLS inspection", SafePrefixes: [][]string{{"openssl", "s_client"}}},

@@ -204,13 +204,13 @@ func TestAllowDiscoveredHost(t *testing.T) {
 }
 
 func TestAllowPrivateRangesOptIn(t *testing.T) {
-	rules := []domain.ScopeRule{{Kind: "cidr", Value: "10.59.1.0/24"}}
+	rules := []domain.ScopeRule{{Kind: "cidr", Value: "10.20.30.0/24"}}
 	// default: private target blocked by never-list even if scoped
 	def, err := CompileOpts(rules, nil, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if def.AllowHost("10.59.1.108").Allowed {
+	if def.AllowHost("10.20.30.40").Allowed {
 		t.Fatal("private target must be blocked by default")
 	}
 	// internal mode: private target allowed
@@ -218,7 +218,7 @@ func TestAllowPrivateRangesOptIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !intl.AllowHost("10.59.1.108").Allowed {
+	if !intl.AllowHost("10.20.30.40").Allowed {
 		t.Fatal("private target should be allowed with allowPrivate + scope rule")
 	}
 	// but metadata / loopback stay blocked even in internal mode

@@ -131,6 +131,20 @@ METHOD
 		b.WriteString("- The operator provided authorized source code. BEFORE dynamic testing, call run_sast once to statically scan it: it reports vulnerable sinks with file:line, CWE and severity, saved as conclusions. Then direct your dynamic tests at those real sinks (e.g. a SQL sink on a login parameter → prove SQLi there) instead of guessing. Do this early, in recon/vuln-analysis.\n")
 	}
 
+	if a.eng.Itztli != nil {
+		b.WriteString("\nITZTLI ENDPOINT MANAGER (post-exploitation command channel)\n")
+		b.WriteString("An ITZTLI endpoint manager is configured. You can:\n")
+		b.WriteString("- itztli_list_devices: list online agents (compromised hosts) — OS, status, tags\n")
+		b.WriteString("- itztli_exec: send a command to a device (REQUIRES APPROVAL unless auto-approve)\n")
+		b.WriteString("- itztli_get_result: poll command result (stdout/stderr/exit_code)\n")
+		b.WriteString("Use it in exploitation/lateral-movement/privesc phases:\n")
+		b.WriteString("1. List devices → pick an online target\n")
+		b.WriteString("2. Run situational awareness (whoami, id, uname, ifconfig, netstat)\n")
+		b.WriteString("3. Harvest credentials (record_loot), escalate privileges, move laterally\n")
+		b.WriteString("4. Record every step (record_chain_step) and finding (record_finding)\n")
+		b.WriteString("Commands are ASYNC: itztli_exec queues, itztli_get_result polls until terminal.\n")
+	}
+
 	b.WriteString("\nTOOL CATALOG (Kali suite; ✓ = installed on this host, prefer these)\n")
 	b.WriteString(toolCatalogText())
 

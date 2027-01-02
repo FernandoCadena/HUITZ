@@ -122,7 +122,7 @@ cmd/huitz ── API HTTP (JSON, bearer token)
    > **Pentest INTERNO (RFC1918).** Por defecto la never-list también bloquea los
    > rangos privados (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, ULA) — correcto
    > para un engagement externo. Para un **pentest interno autorizado**, donde el
-   > target legítimamente es una IP privada (p. ej. `10.59.1.108`), activa
+   > target legítimamente es una IP privada (p. ej. `10.20.30.40`), activa
    > **`HUITZ_ALLOW_PRIVATE_RANGES=1`**: deja de bloquear esos rangos para que puedas
    > agregarlos al scope. **loopback y link-local/metadata siguen bloqueados** aun en
    > este modo. Úsalo solo en redes que tengas permiso de probar.

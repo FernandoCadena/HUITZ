@@ -164,6 +164,20 @@ type Config struct {
 	// when it dispatches several in one turn (planner-worker mode). Default 2.
 	MaxParallelWorkers int
 
+	// ItztliURL is the base URL of an ITZTLI endpoint manager (e.g.
+	// https://mdm.example.com:8443). When set together with ItztliToken, the
+	// engine can use ITZTLI as a post-exploitation command channel: list online
+	// devices and run commands on them. Deploy/exec of the agent binary is
+	// always operator-approved; once a session exists, the agent uses it like
+	// any other tool under scope/guard/evidence.
+	ItztliURL   string
+	ItztliToken string
+	// ItztliTLSPin is the SHA-256 SPKI pin for the ITZTLI server (optional;
+	// required when the server uses a self-signed certificate).
+	ItztliTLSPin string
+	// ItztliInsecure skips TLS verification (lab use only).
+	ItztliInsecure bool
+
 	// MCPEnabled exposes a read-only Model Context Protocol endpoint at /mcp
 	// (JSON-RPC 2.0, bearer-auth) so MCP clients can query engagements, assets,
 	// findings and verify evidence. Tool execution is never exposed over MCP; it
@@ -364,6 +378,11 @@ func Load() (Config, error) {
 		SASTMinSeverity:      strings.ToLower(env("HUITZ_SAST_MIN_SEVERITY", "medium")),
 		SandboxScopePrecheck: envBool("HUITZ_SANDBOX_SCOPE_PRECHECK", true),
 		ReconHosts:           parseReconHosts(os.Getenv("HUITZ_RECON_HOSTS")),
+
+		ItztliURL:      strings.TrimRight(strings.TrimSpace(os.Getenv("HUITZ_ITZTLI_URL")), "/"),
+		ItztliToken:    strings.TrimSpace(os.Getenv("HUITZ_ITZTLI_TOKEN")),
+		ItztliTLSPin:   strings.TrimSpace(os.Getenv("HUITZ_ITZTLI_TLS_PIN")),
+		ItztliInsecure: envBool("HUITZ_ITZTLI_INSECURE", false),
 
 		WebEnabled:          envBool("HUITZ_WEB_ENABLED", true),
 		CookieSecure:        envBool("HUITZ_COOKIE_SECURE", false),

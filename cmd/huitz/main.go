@@ -23,6 +23,7 @@ import (
 	"github.com/fernandocadena/huitz/internal/config"
 	"github.com/fernandocadena/huitz/internal/engine"
 	"github.com/fernandocadena/huitz/internal/evidence"
+	"github.com/fernandocadena/huitz/internal/itztli"
 	"github.com/fernandocadena/huitz/internal/llm"
 	"github.com/fernandocadena/huitz/internal/notify"
 	"github.com/fernandocadena/huitz/internal/oob"
@@ -200,6 +201,11 @@ func buildEngine(cfg config.Config, st *store.Store, reg *skills.Registry) (*eng
 		} else {
 			slog.Warn("NO SCOPE ENFORCEMENT: both the sandbox scope pre-check and the egress proxy are off — tools can reach any host")
 		}
+	}
+	// ITZTLI endpoint manager: optional post-exploitation command channel.
+	if cfg.ItztliURL != "" && cfg.ItztliToken != "" {
+		eng.Itztli = itztli.New(cfg.ItztliURL, cfg.ItztliToken, cfg.ItztliTLSPin, cfg.ItztliInsecure)
+		slog.Info("itztli endpoint manager configured", "url", cfg.ItztliURL)
 	}
 	return eng, nil
 }
