@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -147,6 +148,11 @@ const stallTurns = 4
 // approach; in recon it advances early, so the run does not linger there mapping
 // the same surface over and over.
 func (p *planner) progressCheck(ctx context.Context) string {
+	// Age all active hypotheses: increment turns_alive and mark stale those
+	// that exceeded their TTL without new evidence.
+	if staled, _ := p.eng.Store.AgeConclusionTurns(ctx, p.task.ID); staled > 0 {
+		slog.Info("hypotheses marked stale", "task", p.task.ID, "count", staled)
+	}
 	concl, _ := p.eng.Store.ListConclusions(ctx, p.task.ID)
 	finds, _ := p.eng.Store.ListFindings(ctx, p.task.CompanyID)
 	// Count only REAL agent progress: findings plus conclusions that are not the

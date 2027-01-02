@@ -753,6 +753,17 @@ type PhaseTransition struct {
 // a fact it is confident enough to build on (an open port, a confirmed tech, a
 // valid credential, a reachable internal host). Conclusions are the durable
 // knowledge that carries across phases and into the report.
+// HypothesisState tracks the lifecycle of a conclusion treated as a hypothesis.
+type HypothesisState string
+
+const (
+	HypOpen          HypothesisState = "open"
+	HypInvestigating HypothesisState = "investigating"
+	HypConfirmed     HypothesisState = "confirmed"
+	HypDisproved     HypothesisState = "disproved"
+	HypStale         HypothesisState = "stale"
+)
+
 type Conclusion struct {
 	ID        string `json:"id"`
 	TaskID    string `json:"task_id"`
@@ -763,8 +774,22 @@ type Conclusion struct {
 	// Confidence is the agent's confidence: "confirmed", "likely", "tentative".
 	Confidence string `json:"confidence"`
 	// Basis is the evidence/reasoning the conclusion rests on.
-	Basis     string    `json:"basis,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
+	Basis string `json:"basis,omitempty"`
+	// Probability is the belief P(true) ∈ [0,1]. Seeded from confidence
+	// (confirmed=0.95, likely=0.7, tentative=0.4). High-entropy conclusions
+	// (near 0.5) are prioritized for investigation by the planner.
+	Probability float64 `json:"probability"`
+	// HypState tracks the hypothesis lifecycle: open → investigating →
+	// confirmed or disproved. "stale" = expired without resolution.
+	HypState HypothesisState `json:"hyp_state,omitempty"`
+	// TTLTurns is how many planner turns the hypothesis survives without new
+	// evidence before going stale (0 = unlimited, default for confirmed facts).
+	TTLTurns int `json:"ttl_turns,omitempty"`
+	// TurnsAlive counts turns since creation/last update. The planner
+	// increments it each cycle and marks stale hypotheses.
+	TurnsAlive int       `json:"turns_alive,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at,omitempty"`
 }
 
 // ChainStatus tracks a step of the attack chain.

@@ -68,6 +68,11 @@ func migrate(db *sql.DB) error {
 		`ALTER TABLE companies ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE findings ADD COLUMN validates TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE conclusions ADD COLUMN probability REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE conclusions ADD COLUMN hyp_state TEXT NOT NULL DEFAULT 'open'`,
+		`ALTER TABLE conclusions ADD COLUMN ttl_turns INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE conclusions ADD COLUMN turns_alive INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE conclusions ADD COLUMN updated_at TIMESTAMP`,
 	}
 	for _, q := range alters {
 		if _, err := db.Exec(q); err != nil && !strings.Contains(err.Error(), "duplicate column") {

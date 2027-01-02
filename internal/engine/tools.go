@@ -49,6 +49,7 @@ func buildToolSpecs() []llm.ToolSpec {
 		})
 	}
 	str := map[string]any{"type": "string"}
+	num := map[string]any{"type": "number"}
 	strArr := map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 	return []llm.ToolSpec{
 		{
@@ -140,12 +141,25 @@ func buildToolSpecs() []llm.ToolSpec {
 		},
 		{
 			Name:        "record_conclusion",
-			Description: "Save a validated \"truth\": a fact you are confident enough to build on (an open port, a confirmed technology/version, a valid credential, a reachable internal host, a confirmed vulnerability). State it as a fact, set confidence (confirmed|likely|tentative) and the basis (the evidence/reasoning). These conclusions carry across phases and into the report — record them as you establish them.",
+			Description: "Save a validated \"truth\" or hypothesis. State it as a fact, set confidence (confirmed|likely|tentative) and the basis. Optional: probability (0.0-1.0, auto-set from confidence if omitted), hyp_state (open|investigating|confirmed|disproved — auto-set), ttl_turns (turns before stale, default 20 for non-confirmed). High-entropy hypotheses (P~0.5) are prioritized for investigation.",
 			Schema: obj(map[string]any{
-				"statement":  str,
-				"confidence": str,
-				"basis":      str,
+				"statement":   str,
+				"confidence":  str,
+				"basis":       str,
+				"probability": num,
+				"hyp_state":   str,
+				"ttl_turns":   num,
 			}, "statement"),
+		},
+		{
+			Name:        "update_hypothesis",
+			Description: "Update a hypothesis's belief state after new evidence. Set the conclusion id, new probability (0.0-1.0), new state (open|investigating|confirmed|disproved), and the basis for the update. Use this to confirm or disprove hypotheses as evidence accumulates — confirmed hypotheses become facts, disproved ones are dropped from the planner's queue.",
+			Schema: obj(map[string]any{
+				"id":          str,
+				"probability": num,
+				"state":       str,
+				"basis":       str,
+			}, "id", "state"),
 		},
 		{
 			Name:        "record_chain_step",
@@ -256,6 +270,8 @@ func (a *agent) dispatch(ctx context.Context, tc llm.ToolCall) (string, control)
 		return a.doAdvancePhase(ctx, tc.Input)
 	case "record_conclusion":
 		return a.doRecordConclusion(ctx, tc.Input)
+	case "update_hypothesis":
+		return a.doUpdateHypothesis(ctx, tc.Input)
 	case "record_loot":
 		return a.doRecordLoot(ctx, tc.Input)
 	case "record_chain_step":
@@ -806,6 +822,9 @@ func (a *agent) doRecordFinding(ctx context.Context, input json.RawMessage) (str
 	a.eng.audit(ctx, a.task, "finding.proposed", in.Title, map[string]string{"finding_id": f.ID, "severity": string(sev)})
 	a.eng.notifyFinding(ctx, a.task.CompanyID, a.task.ID, f)
 	msg := "finding recorded: " + f.ID
+	if n := a.suggestImpactChain(ctx, f); n > 0 {
+		msg += fmt.Sprintf(" — %d attack chain follow-up steps auto-suggested from vuln class.", n)
+	}
 	// Structural SAST→DAST link: confirm the SAST sink this dynamic finding proves.
 	if sink := strings.TrimSpace(in.Validates); sink != "" && f.Kind != domain.FindingSAST {
 		if n, _ := a.eng.Store.MarkSASTValidated(ctx, a.task.CompanyID, sink, f.ID); n > 0 {
@@ -1220,9 +1239,12 @@ func (a *agent) doAdvancePhase(ctx context.Context, input json.RawMessage) (stri
 // doRecordConclusion saves a validated "truth" derived from gathered information.
 func (a *agent) doRecordConclusion(ctx context.Context, input json.RawMessage) (string, control) {
 	var in struct {
-		Statement  string `json:"statement"`
-		Confidence string `json:"confidence"`
-		Basis      string `json:"basis"`
+		Statement   string  `json:"statement"`
+		Confidence  string  `json:"confidence"`
+		Basis       string  `json:"basis"`
+		Probability float64 `json:"probability,omitempty"`
+		HypState    string  `json:"hyp_state,omitempty"`
+		TTLTurns    int     `json:"ttl_turns,omitempty"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
 		return "invalid input: " + err.Error(), ctrlContinue
@@ -1236,6 +1258,16 @@ func (a *agent) doRecordConclusion(ctx context.Context, input json.RawMessage) (
 	default:
 		conf = "likely"
 	}
+	hypState := domain.HypothesisState(strings.ToLower(strings.TrimSpace(in.HypState)))
+	switch hypState {
+	case domain.HypOpen, domain.HypInvestigating, domain.HypConfirmed, domain.HypDisproved:
+	default:
+		if conf == "confirmed" {
+			hypState = domain.HypConfirmed
+		} else {
+			hypState = domain.HypOpen
+		}
+	}
 	phase := a.task.Phase
 	if phase == "" {
 		phase = domain.PhaseRecon
@@ -1243,20 +1275,49 @@ func (a *agent) doRecordConclusion(ctx context.Context, input json.RawMessage) (
 	c, err := a.eng.Store.AddConclusion(ctx, domain.Conclusion{
 		TaskID: a.task.ID, CompanyID: a.task.CompanyID, Phase: phase,
 		Statement: in.Statement, Confidence: conf, Basis: in.Basis,
+		Probability: in.Probability, HypState: hypState, TTLTurns: in.TTLTurns,
 	})
 	if err != nil {
 		return "could not save conclusion: " + err.Error(), ctrlContinue
 	}
 	a.eng.audit(ctx, a.task, "conclusion.recorded", in.Statement,
-		map[string]string{"confidence": conf, "phase": string(phase), "id": c.ID})
-	msg := "Conclusion saved (" + conf + "). It will carry across phases and into the report."
-	// Close the fingerprint->CVE loop automatically: when the fact names a
-	// product+version, query the local Exploit-DB (offline, no network) and record
-	// matching exploits as conclusions so the brain gets candidate CVEs for free.
+		map[string]string{"confidence": conf, "phase": string(phase), "id": c.ID,
+			"probability": fmt.Sprintf("%.2f", c.Probability), "hyp_state": string(c.HypState)})
+	msg := fmt.Sprintf("Conclusion saved (%s, P=%.2f, state=%s).", conf, c.Probability, c.HypState)
 	if n := a.autoLookupExploits(ctx, in.Statement); n > 0 {
 		msg += fmt.Sprintf(" HUITZ searched Exploit-DB and recorded %d candidate exploit(s) — review and map to a hypothesis.", n)
 	}
 	return msg, ctrlContinue
+}
+
+func (a *agent) doUpdateHypothesis(ctx context.Context, input json.RawMessage) (string, control) {
+	var in struct {
+		ID          string  `json:"id"`
+		Probability float64 `json:"probability"`
+		State       string  `json:"state"`
+		Basis       string  `json:"basis"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return "invalid input: " + err.Error(), ctrlContinue
+	}
+	if in.ID == "" {
+		return "update_hypothesis needs the conclusion id", ctrlContinue
+	}
+	state := domain.HypothesisState(strings.ToLower(strings.TrimSpace(in.State)))
+	switch state {
+	case domain.HypOpen, domain.HypInvestigating, domain.HypConfirmed, domain.HypDisproved:
+	default:
+		return "state must be one of: open, investigating, confirmed, disproved", ctrlContinue
+	}
+	if in.Probability < 0 || in.Probability > 1 {
+		return "probability must be between 0.0 and 1.0", ctrlContinue
+	}
+	if err := a.eng.Store.UpdateHypothesis(ctx, in.ID, in.Probability, state, in.Basis); err != nil {
+		return "could not update hypothesis: " + err.Error(), ctrlContinue
+	}
+	a.eng.audit(ctx, a.task, "hypothesis.updated", in.ID,
+		map[string]string{"probability": fmt.Sprintf("%.2f", in.Probability), "state": string(state)})
+	return fmt.Sprintf("Hypothesis %s updated: P=%.2f state=%s. Planner will re-prioritize.", in.ID, in.Probability, state), ctrlContinue
 }
 
 // doRecordLoot stores a piece of harvested loot (credential/token/path/log/

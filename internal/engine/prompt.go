@@ -349,13 +349,26 @@ func (a *agent) kickoff(ctx context.Context) string {
 	concl, _ := a.eng.Store.ListConclusions(ctx, a.task.ID)
 	if len(concl) > 0 {
 		b.WriteString("ESTABLISHED TRUTHS (knowledge base — build on these):\n")
-		// ListConclusions is oldest-first; show the most RECENT 40 so a long run's
-		// latest facts (fresh fingerprints, exploit candidates, loot-derived leads)
-		// are never dropped in favour of stale early-recon lines.
 		for _, c := range concl[max(0, len(concl)-40):] {
-			fmt.Fprintf(&b, "  - [%s/%s] %s\n", c.Phase, c.Confidence, c.Statement)
+			if c.HypState == domain.HypStale || c.HypState == domain.HypDisproved {
+				continue
+			}
+			fmt.Fprintf(&b, "  - [%s/%s P=%.2f %s] %s\n",
+				c.Phase, c.Confidence, c.Probability, c.HypState, c.Statement)
 		}
 		b.WriteByte('\n')
+	}
+	// Active hypotheses sorted by entropy (P closest to 0.5 first) — tells the
+	// planner which unknowns to investigate next.
+	activeHyp, _ := a.eng.Store.ListActiveHypotheses(ctx, a.task.ID)
+	if len(activeHyp) > 0 {
+		b.WriteString("HYPOTHESES TO INVESTIGATE (sorted by uncertainty — highest entropy first):\n")
+		for _, h := range activeHyp[:min(len(activeHyp), 15)] {
+			entropy := 0.5 - abs64(h.Probability-0.5)
+			fmt.Fprintf(&b, "  - [%s P=%.2f entropy=%.2f ttl=%d/%d] %s\n",
+				h.HypState, h.Probability, entropy, h.TurnsAlive, h.TTLTurns, h.Statement)
+		}
+		b.WriteString("→ Prioritize investigating the top hypotheses. Use update_hypothesis to confirm/disprove them.\n\n")
 	}
 	// Exploration frontier: what's left to probe vs what's covered, so the next
 	// move is deliberate instead of a guess.
@@ -435,6 +448,13 @@ func min(a, b int) int {
 	return b
 }
 
+func abs64(x float64) float64 {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
+
 // pathsGuidance tells the agent how to invoke tools and where real files live on
 // THIS host, so it stops inventing paths like /opt/wordlists and stops using
 // shell constructs that the one-shot sandbox cannot interpret.
@@ -474,7 +494,9 @@ func methodologyGuidance(current domain.Phase) string {
 	b.WriteString("- FINGERPRINT BEFORE EXPLOIT: never fire an exploit tool (sqlmap, metasploit/msfvenom, commix, a CVE PoC) without first establishing WHAT you are attacking — record_conclusion a product/version fact (e.g. \"nginx 1.18.0\", \"FreePBX 16.0.40\") or the applicable CVE. Map that version to a hypothesis, then exploit. Blind exploitation is blocked.\n")
 	b.WriteString("- DEAD ENDS: a command that already failed deterministically here (refused, not installed, bad format) is remembered; re-running the exact same command is blocked with its reason. Do not repeat a dead primitive — change the tool, the parameters or the surface, or mark it settled. One connectivity/channel failure = climb a rung, never retry the same rung with only a different port.\n")
 	b.WriteString("- EVIDENCE BY EFFECT: success is an observable effect on the TARGET, not an exit code. A 500 with the file written is success; a 200 with no effect is not. When you record_finding, state `effect` (the predicate that proves impact: a file that now exists, a leaked DB name/row, an OOB callback, a changed size/hash/mtime) and, when possible, `verify_cmd` that checks it independently of the exploit. If you cannot state an effect, you have not proven the finding — keep working or lower the severity.\n")
-	b.WriteString("- Phase intent: recon = enumerate the surface; vuln-analysis = identify and prioritize weaknesses; exploitation = prove impact safely; lateral-movement = reach adjacent in-scope hosts; privesc = raise privilege; reporting = consolidate. Skip a phase only via advance_phase with a rationale saying why it does not apply.\n\n")
+	b.WriteString("- Phase intent: recon = enumerate the surface; vuln-analysis = identify and prioritize weaknesses; exploitation = prove impact safely; lateral-movement = reach adjacent in-scope hosts; privesc = raise privilege; reporting = consolidate. Skip a phase only via advance_phase with a rationale saying why it does not apply.\n")
+	b.WriteString("- HYPOTHESIS-DRIVEN TESTING: every conclusion is a hypothesis with a probability P(true) ∈ [0,1] and a TTL. High-entropy hypotheses (P~0.5) need investigation first — they are the biggest unknowns. Use update_hypothesis to confirm (P→0.95, state→confirmed) or disprove (P→0.05, state→disproved) as you gather evidence. Stale hypotheses (exceeded TTL without evidence) are pruned automatically — don't waste turns on them.\n")
+	b.WriteString("- IMPACT CHAIN AUTO-SUGGEST: when you record a finding with a CWE or known vuln class (XSS, SQLi, RCE, SSRF, LFI, upload...), HUITZ auto-suggests follow-up attack chain steps based on proven exploitation patterns. Review and execute the suggested steps — they map the shortest path to maximum impact.\n\n")
 	return b.String()
 }
 
